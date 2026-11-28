@@ -28,7 +28,44 @@ has the whole list.
 
 ## How a run works
 
-<!-- DIAGRAM PLACEHOLDER (ATH-18): the diagram of how a run works goes here, above the table. The draft does not draw it; the polish pass does. -->
+<p align="center">
+  <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
+</p>
+
+Each session keeps working on the host, and only its test run goes into a
+container. Two runs go at once by default. Raise `maxRuns` in the
+[machine configuration](#machine-configuration), or set `ATHANOR_MAX_RUNS`, to
+allow more, and a run beyond the limit waits for a free slot.
+
+<details>
+<summary><strong>One run, step by step</strong></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You as You or your agent
+    participant A as athanor
+    participant L as Run slots, N per machine
+    participant D as Docker engine on this machine
+    participant C as Test container
+
+    You->>A: athanor run
+    A->>D: Find the test image by its tag, or build it from your Dockerfile
+    Note right of D: The image build has the network
+    A->>A: Snapshot the tracked files as they are now, with git, in a folder of its own
+    A->>L: Wait for a free slot
+    L-->>A: Slot n is yours
+    A->>D: docker run with --network none, --cap-drop ALL plus six back, and the limits
+    D->>C: Start a fresh container
+    A->>C: Pipe the snapshot in as a tar stream from git archive
+    C->>C: Unpack it into $HOME/work and run your command
+    C-->>A: The command's exit code
+    A->>D: Copy out any --output files, then remove the container
+    A->>L: Release the slot
+    A-->>You: The test's exit code, or one of athanor's own
+```
+
+</details>
 
 Every `athanor run` goes through the same six steps:
 
@@ -36,8 +73,8 @@ Every `athanor run` goes through the same six steps:
 | --- | --- | --- |
 | 1. Image | Finds the test image, or builds it from your Dockerfile. | The image's tag comes from the files in the build context, so the same files give the same image in every clone and worktree. The build has network access. |
 | 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore. |
-| 3. Slot | Waits for one of the machine's N slots. | N is 2 unless you set it. `athanor status` shows who holds the slots. |
-| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has no network and no folder from your machine. The snapshot is unpacked in `$HOME/work`. |
+| 3. Slot | Waits for one of the machine's N slots. | N is 2 unless you set it. `athanor status` shows who holds the slots. If a prune removed the image during the wait, athanor builds it again. |
+| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has no network, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
 | 5. Test | Runs your command in that folder. | It gets 2g of memory and 30 minutes unless you configure them. |
 | 6. Result | Exits with the test's exit code and removes the container. | A few codes are athanor's own: see [Exit codes](#exit-codes). |
 
@@ -111,9 +148,10 @@ athanor prune --days 7
 athanor serve dev           # run a server from "servers"; see "Serving a dev server"
 ```
 
-Every command takes `--json`. With `run`, `status` and `prune`, stdout then holds exactly one JSON object, and
-everything else goes to stderr; `serve` writes one JSON line for each event (see
-"Serving a dev server"). With a base, the run's result has a `base`
+Every command takes `--json`. With `run`, `status` and `prune`, stdout then
+holds exactly one JSON object, and everything else goes to stderr. `serve`
+writes one JSON line for each event (see
+[Serving a dev server](#serving-a-dev-server)). With a base, the run's result has a `base`
 field: the full ref name (`ref`), its tip (`tip`) and the merge base
 (`mergeBase`), as full ids.
 
@@ -163,18 +201,22 @@ memory run, `testExitCode` is athanor's 137, not the test's, and
 <details>
 <summary><strong>How your files reach the container: line endings, git filters and Git LFS</strong></summary>
 
-The files reach the container and the image build as committed: athanor pins
-their line endings and file modes, leaves out your global git attributes file,
-and applies your repo's own `.gitattributes` settings for `text`, `eol`,
-`ident` and `working-tree-encoding`. The step that packs them into a tar
-stream (`git archive`) runs no git content filter, so a Git LFS file arrives
-as its pointer file. It reads your git configuration and `GIT_*` variables
-(never `GIT_COMMON_DIR` or `GIT_WORK_TREE`), so a setting there, or a system
-attributes file, can change the files. The git calls that record uncommitted
-work run with your git configuration too, clean filters included
-([issue 42](https://github.com/mephistopheles4/athanor/issues/42)). With Git
-LFS, its clean filter can copy uncommitted files, and with `--untracked`
-untracked ones, into the repo's `.git/lfs` folder, where they stay.
+The files reach the container and the image build as committed:
+
+- **Pinned.** athanor pins their line endings and file modes, leaves out your
+  global git attributes file, and applies your repo's own `.gitattributes`
+  settings for `text`, `eol`, `ident` and `working-tree-encoding`.
+- **No content filters.** The step that packs them into a tar stream
+  (`git archive`) runs no git content filter, so a Git LFS file arrives as its
+  pointer file.
+- **Your git settings still count.** That step reads your git configuration
+  and `GIT_*` variables (never `GIT_COMMON_DIR` or `GIT_WORK_TREE`), so a
+  setting there, or a system attributes file, can change the files.
+- **Clean filters see uncommitted work.** The git calls that record uncommitted
+  work run with your git configuration too, clean filters included
+  ([issue 42](https://github.com/mephistopheles4/athanor/issues/42)). With Git
+  LFS, its clean filter can copy uncommitted files, and with `--untracked`
+  untracked ones, into the repo's `.git/lfs` folder, where they stay.
 
 </details>
 
@@ -577,21 +619,28 @@ for `prune`.
 <details>
 <summary><strong>What each key does</strong></summary>
 
+| Key | Default | What it sets |
+| --- | --- | --- |
+| `maxRuns` | 2 | How many `athanor run`s go at once on the machine. `ATHANOR_MAX_RUNS` overrides it for one shell or for CI. |
+| `maxServers` | 2 | How many `athanor serve` servers run at once on the machine. A positive whole number, with no environment variable. |
+| `memory`, `cpus`, `timeoutMinutes`, `processes` | 2g, none, 30, and the smaller of 1024 and `maxProcesses` | A run's limits when the repo sets none. With no `cpus` here or in the repo (and no `maxCpus`), a run has no CPU limit. |
+| `maxMemory`, `maxTimeoutMinutes` | 8g, 120 | Ceilings. A repo value above a `max*` ceiling is an error. |
+| `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
+| `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
+| `maxOutputMegabytes` | 1024 | The most a copy to `--output` reads from the container. A repo cannot set it. |
+| `pruneDays` | 30 | The default age for `athanor prune`. |
+| `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
+
 On macOS, a run limit or `maxServers` above 64 is an error.
-`ATHANOR_MAX_RUNS` overrides `maxRuns` for one shell or for CI. `maxServers`
-(default 2, a positive whole number) is how many `athanor serve` servers run
-at once on the machine; it has no environment variable. A repo value
-above a `max*` ceiling is an error. `maxMemory` and `maxTimeoutMinutes` default to
-8g and 120. `maxCpus` has no default: when you set it, it also gives a run with
-no `cpus` that many CPUs. Docker refuses a `cpus` above the CPUs the engine
-has, and the run then ends with exit 125 and Docker's message. On Docker
-Desktop the engine's CPUs are the VM's, which can be fewer than the host's, so
-keep `maxCpus` at or below the engine's CPUs. `maxOutputMegabytes` (default
-1024) is the most a copy to `--output` reads from the container; a repo cannot
-set it. `maxProcesses` (default 1024) is the ceiling for `processes`; raising
-it never raises the default, and lowering it below 1024 lowers the default.
-Every athanor on the machine reads this file, so once it holds `processes` or
-`maxProcesses`, athanor 0.1.1 and older refuse it, and every run with them. Once it holds `maxServers`, athanor 0.1.1 and older refuse it too.
+
+Docker refuses a `cpus` above the CPUs the engine has, and the run then ends
+with exit 125 and Docker's message. On Docker Desktop the engine's CPUs are the
+VM's, which can be fewer than the host's, so keep `maxCpus` at or below the
+engine's CPUs.
+
+Every athanor on the machine reads this file, so once it holds `processes`,
+`maxProcesses` or `maxServers`, athanor 0.1.1 and older refuse it, and every
+run with them.
 
 </details>
 

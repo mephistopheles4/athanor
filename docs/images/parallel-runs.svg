@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" role="img" aria-labelledby="title desc">
+  <title id="title">athanor: parallel test runs, each in its own sealed container</title>
+  <desc id="desc">Sessions A and B each send a snapshot of their working tree to athanor, take one of two run slots, and run their tests at the same time in fresh containers with no network and no host folders. Each gets its own exit code back. A third session runs at once only when maxRuns is 3. A fourth session waits for a free slot. Every container starts from one test image, built once from the Dockerfile.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#22262B"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#8A8D91"/>
+    </marker>
+    <g id="mark">
+      <rect x="0.8" y="0.8" width="22.4" height="22.4" fill="#22262B"/>
+      <path d="M13.60 7.86 A5.0 5.0 0 1 1 10.40 7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+      <path d="M10.40 7.86 V6.4 H9.4 V4.6 H14.6 V6.4 H13.60 V7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+      <path d="M8.92 16.54 Q8.62 19.4 6.0 19.4 M15.08 16.54 Q15.38 19.4 18.0 19.4" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+      <path d="M8.40 12.6 A3.6 3.6 0 0 0 15.60 12.6 Z" fill="#B45309"/>
+    </g>
+  </defs>
+
+  <g font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <!-- The sheet -->
+    <rect x="1" y="1" width="1198" height="598" fill="#FAFAF7" stroke="#22262B" stroke-width="2"/>
+    <rect x="24" y="24" width="1152" height="552" fill="none" stroke="#C9C9C2" stroke-width="1"/>
+    <g stroke="#C9C9C2" stroke-width="1">
+      <path d="M40 40 h10 M45 35 v10"/><path d="M1150 40 h10 M1155 35 v10"/>
+      <path d="M40 560 h10 M45 555 v10"/><path d="M1150 560 h10 M1155 555 v10"/>
+    </g>
+
+    <!-- Title block -->
+    <text x="56" y="66" font-size="15" font-weight="600" letter-spacing="3" fill="#22262B">ATHANOR · PARALLEL RUNS</text>
+    <text x="1144" y="66" font-size="12" letter-spacing="2" fill="#5C6066" text-anchor="end">ONE MACHINE · AT MOST N RUNS AT ONCE</text>
+
+    <!-- Column headings -->
+    <g font-size="11" letter-spacing="2" fill="#5C6066">
+      <text x="56" y="104">ON YOUR MACHINE</text>
+      <text x="346" y="104">RUN SLOT</text>
+      <text x="500" y="104">IN DOCKER · A FRESH CONTAINER PER RUN</text>
+      <text x="960" y="104">BACK TO THE SESSION</text>
+    </g>
+
+    <!-- The engine boundary -->
+    <line x1="478" y1="88" x2="478" y2="516" stroke="#8A8D91" stroke-width="1" stroke-dasharray="2 4"/>
+
+    <!-- Lane A -->
+    <rect x="56" y="120" width="230" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="1.5"/>
+    <text x="72" y="148" font-size="13" font-weight="600" letter-spacing="2" fill="#22262B">SESSION A</text>
+    <text x="72" y="172" font-size="11.5" fill="#5C6066">worktree: fix-login</text>
+    <text x="72" y="190" font-size="11.5" fill="#5C6066">edits not committed yet</text>
+    <line x1="286" y1="164" x2="344" y2="164" stroke="#22262B" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="315" y="156" font-size="10" fill="#5C6066" text-anchor="middle">snapshot</text>
+    <rect x="346" y="120" width="110" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="1.5"/>
+    <text x="401" y="150" font-size="13" font-weight="600" letter-spacing="2" fill="#22262B" text-anchor="middle">SLOT 1</text>
+    <rect x="366" y="166" width="70" height="7" fill="#B45309"/>
+    <text x="401" y="194" font-size="11" fill="#5C6066" text-anchor="middle">held by A</text>
+    <line x1="456" y1="164" x2="498" y2="164" stroke="#22262B" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <rect x="500" y="120" width="420" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="3"/>
+    <use href="#mark" transform="translate(514 133) scale(1.6)"/>
+    <text x="566" y="152" font-size="13" fill="#22262B">$HOME/work › npm test</text>
+    <text x="904" y="152" font-size="11" fill="#5C6066" text-anchor="end">2g · 30 min</text>
+    <g font-size="10" letter-spacing="1" fill="#22262B">
+      <rect x="566" y="168" width="84" height="20" fill="none" stroke="#22262B" stroke-width="1"/>
+      <text x="608" y="182" text-anchor="middle">NO NETWORK</text>
+      <rect x="658" y="168" width="122" height="20" fill="none" stroke="#22262B" stroke-width="1"/>
+      <text x="719" y="182" text-anchor="middle">NO HOST FOLDERS</text>
+      <rect x="788" y="168" width="116" height="20" fill="none" stroke="#22262B" stroke-width="1"/>
+      <text x="846" y="182" text-anchor="middle">6 CAPABILITIES</text>
+    </g>
+    <line x1="920" y1="164" x2="958" y2="164" stroke="#22262B" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <rect x="960" y="120" width="184" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="1.5"/>
+    <text x="976" y="160" font-size="20" font-weight="600" fill="#22262B">exit 0</text>
+    <text x="976" y="186" font-size="11.5" fill="#5C6066">passed</text>
+
+    <!-- Lane B -->
+    <rect x="56" y="232" width="230" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="1.5"/>
+    <text x="72" y="260" font-size="13" font-weight="600" letter-spacing="2" fill="#22262B">SESSION B</text>
+    <text x="72" y="284" font-size="11.5" fill="#5C6066">worktree: new-api</text>
+    <text x="72" y="302" font-size="11.5" fill="#5C6066">same repo, same time</text>
+    <line x1="286" y1="276" x2="344" y2="276" stroke="#22262B" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="315" y="268" font-size="10" fill="#5C6066" text-anchor="middle">snapshot</text>
+    <rect x="346" y="232" width="110" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="1.5"/>
+    <text x="401" y="262" font-size="13" font-weight="600" letter-spacing="2" fill="#22262B" text-anchor="middle">SLOT 2</text>
+    <rect x="366" y="278" width="70" height="7" fill="#B45309"/>
+    <text x="401" y="306" font-size="11" fill="#5C6066" text-anchor="middle">held by B</text>
+    <line x1="456" y1="276" x2="498" y2="276" stroke="#22262B" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <rect x="500" y="232" width="420" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="3"/>
+    <use href="#mark" transform="translate(514 245) scale(1.6)"/>
+    <text x="566" y="264" font-size="13" fill="#22262B">$HOME/work › npm test</text>
+    <text x="904" y="264" font-size="11" fill="#5C6066" text-anchor="end">2g · 30 min</text>
+    <g font-size="10" letter-spacing="1" fill="#22262B">
+      <rect x="566" y="280" width="84" height="20" fill="none" stroke="#22262B" stroke-width="1"/>
+      <text x="608" y="294" text-anchor="middle">NO NETWORK</text>
+      <rect x="658" y="280" width="122" height="20" fill="none" stroke="#22262B" stroke-width="1"/>
+      <text x="719" y="294" text-anchor="middle">NO HOST FOLDERS</text>
+      <rect x="788" y="280" width="116" height="20" fill="none" stroke="#22262B" stroke-width="1"/>
+      <text x="846" y="294" text-anchor="middle">6 CAPABILITIES</text>
+    </g>
+    <line x1="920" y1="276" x2="958" y2="276" stroke="#22262B" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <rect x="960" y="232" width="184" height="88" fill="#FFFFFF" stroke="#22262B" stroke-width="1.5"/>
+    <text x="976" y="272" font-size="20" font-weight="600" fill="#B45309">exit 1</text>
+    <text x="976" y="298" font-size="11.5" fill="#5C6066">a test failed, alone</text>
+
+    <!-- Lane C: optional -->
+    <rect x="56" y="344" width="230" height="88" fill="none" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="72" y="372" font-size="13" font-weight="600" letter-spacing="2" fill="#8A8D91">SESSION C</text>
+    <rect x="190" y="358" width="82" height="20" fill="#FAFAF7" stroke="#B45309" stroke-width="1"/>
+    <text x="231" y="372" font-size="10" letter-spacing="1" fill="#B45309" text-anchor="middle">OPTIONAL</text>
+    <text x="72" y="396" font-size="11.5" fill="#8A8D91">a third at once, only</text>
+    <text x="72" y="414" font-size="11.5" fill="#8A8D91">with maxRuns: 3</text>
+    <line x1="286" y1="388" x2="344" y2="388" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+    <rect x="346" y="344" width="110" height="88" fill="none" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="401" y="374" font-size="13" font-weight="600" letter-spacing="2" fill="#8A8D91" text-anchor="middle">SLOT 3</text>
+    <rect x="366" y="390" width="70" height="7" fill="none" stroke="#B45309" stroke-width="1" stroke-dasharray="3 2"/>
+    <text x="401" y="418" font-size="11" fill="#8A8D91" text-anchor="middle">if you add it</text>
+    <line x1="456" y1="388" x2="498" y2="388" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+    <rect x="500" y="344" width="420" height="88" fill="none" stroke="#8A8D91" stroke-width="2" stroke-dasharray="8 5"/>
+    <text x="566" y="376" font-size="13" fill="#8A8D91">$HOME/work › npm test</text>
+    <text x="566" y="404" font-size="11.5" fill="#8A8D91">the same sealed container, one more at a time</text>
+    <line x1="920" y1="388" x2="958" y2="388" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+    <rect x="960" y="344" width="184" height="88" fill="none" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="976" y="384" font-size="20" font-weight="600" fill="#8A8D91">exit 0</text>
+    <text x="976" y="410" font-size="11.5" fill="#8A8D91">passed</text>
+
+    <!-- The band: a waiting session, the shared image, the end of a run -->
+    <rect x="56" y="456" width="230" height="56" fill="none" stroke="#22262B" stroke-width="1" stroke-dasharray="2 3"/>
+    <text x="72" y="479" font-size="13" font-weight="600" letter-spacing="2" fill="#22262B">SESSION D</text>
+    <text x="72" y="499" font-size="11.5" fill="#5C6066">every slot held: it waits</text>
+    <line x1="286" y1="484" x2="344" y2="484" stroke="#22262B" stroke-width="1" stroke-dasharray="2 3"/>
+    <text x="346" y="488" font-size="11" fill="#5C6066">its turn next</text>
+
+    <rect x="500" y="456" width="420" height="56" fill="#EFEEE8" stroke="#22262B" stroke-width="1.5"/>
+    <text x="516" y="479" font-size="12" font-weight="600" letter-spacing="2" fill="#22262B">TEST IMAGE</text>
+    <text x="516" y="499" font-size="11.5" fill="#5C6066">built once from your Dockerfile, used by every run</text>
+    <text x="904" y="479" font-size="11" fill="#5C6066" text-anchor="end">↑ every container</text>
+
+    <text x="960" y="479" font-size="11.5" fill="#5C6066">then the container goes</text>
+    <text x="960" y="499" font-size="11.5" fill="#5C6066">and the slot is free</text>
+
+    <!-- Legend -->
+    <line x1="56" y1="546" x2="84" y2="546" stroke="#22262B" stroke-width="1.5"/>
+    <text x="92" y="550" font-size="11" fill="#5C6066">the default: 2 runs at once</text>
+    <line x1="310" y1="546" x2="338" y2="546" stroke="#8A8D91" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="346" y="550" font-size="11" fill="#5C6066">more with maxRuns or ATHANOR_MAX_RUNS</text>
+    <text x="1144" y="550" font-size="10" letter-spacing="1" fill="#5C6066" text-anchor="end">THE BUILD HAS THE NETWORK. THE TEST RUN DOES NOT.</text>
+  </g>
+</svg>
