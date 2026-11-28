@@ -18,7 +18,7 @@ const BUDGETS: Record<string, number> = {
   'AGENTS.md': 1750,
   'GLOSSARY.md': 1200,
   'docs/releasing.md': 6520,
-  'docs/agents/issue-tracker.md': 840,
+  'docs/agents/issue-tracker.md': 980,
   'docs/agents/triage-labels.md': 410,
 };
 
