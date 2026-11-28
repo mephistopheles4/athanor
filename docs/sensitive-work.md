@@ -64,7 +64,11 @@
   release uses a third, long-lived one: the owner's gh login, kept in the
   system keyring, which can publish releases, create tags, change the tag
   rulesets and immutable releases, push branches, edit workflows and read
-  the repo's private security advisories (accepted class "The release and CI supply chain"). The owner's
+  the repo's private security advisories (accepted class "The release and CI supply chain"). Each of
+  the owner's agent apps has a long-lived private key, kept in the owner's
+  Windows Credential Manager, that mints short-lived tokens for pushing
+  branches and opening PRs; sessions run those PRs on the owner's machine
+  (`docs/agents/issue-tracker.md`; same class). The owner's
   npm session token sits in the user npm configuration from login to logout,
   unencrypted at file level. It relies on the machine's disk encryption, which
   the owner confirmed is on (2026-10-24), and on npm's two-factor check on

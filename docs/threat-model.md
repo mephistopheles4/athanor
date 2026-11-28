@@ -148,7 +148,8 @@ the README's advice for each.
 
 ### Release and CI
 
-**Crosses:** in, dev packages, actions and the update bot's pull requests; out,
+**Crosses:** in, dev packages, actions, the update bot's pull requests and the
+agent apps' pull requests, which sessions check out on the owner's machine; out,
 the tag, the staged package, the published version and the GitHub release.
 
 **Controls:**
@@ -199,8 +200,14 @@ uses the same compiler). Any tag already pushed can still be released. An
 action in `publish` could stage the owner's reviewed release candidate under
 `latest` if `npm stage view` shows no dist-tag. No repository setting limits who
 publishes a GitHub release, which Zenodo then archives for good. A deprecated
-version still installs. The class rests on no other collaborator or deploy key
-being able to write to the repo. Whoever
+version still installs. The class rests on only the owner, the owner's agent
+apps and the update bot being able to write to the repo (collaborators and
+deploy keys read from GitHub when this page was written; installed apps and
+their permissions not read).
+Sessions check out the agent apps' PRs on the owner's machine before any merge
+(`docs/agents/issue-tracker.md`), so any session that can push as an app, and
+anyone holding an app's key, can run code there that reads what a merged
+hijacked compiler can, and the apps' keys. Whoever
 controls the owner's GitHub account or can push a branch can stage a version;
 against whoever holds the account, only stage-only publishing and npm
 two-factor approval hold.
@@ -237,8 +244,9 @@ athanor exposes on the network, and release and CI.
 - **Third parties relied on:** Docker, Docker Desktop and its VM, git, Node,
   npm, GitHub, the operating system, and the agent harness and its model
   provider: what athanor prints goes to its caller and, for an agent session,
-  on to that provider. The root of trust is the owner's account and npm
-  two-factor approval.
+  on to that provider. The root of trust is the owner's account, the owner's
+  agent apps and every session that can push as them, and npm two-factor
+  approval.
 
 athanor's own guards hold no boundary above, and only the owner's spec loosens
 one (ADR 0038). Among those that stay: no shell (ADR 0002); the archive step's
@@ -290,8 +298,8 @@ Positions are judgement, after the controls.
   engine or builder, or plain tcp, receives your work, history and arguments,
   can ask for your registry login and decides the result and what comes back;
   the user chooses whom to trust.
-- **The release and CI supply chain.** A hijacked dev package, action or account
-  can shape, sign, read or act as what the owner's account can; nothing goes
+- **The release and CI supply chain.** A hijacked dev package, action, account
+  or agent app can shape, sign, read or act as what the owner's account can; nothing goes
   live on npm without the owner's look and two-factor approval; it has no
   README line.
 
