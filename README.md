@@ -2,69 +2,245 @@
 
 # athanor
 
+**Your tests, sealed.**
+
 Run a repo's tests on your current work in a fresh Linux container, with at
 most N runs at once on the machine.
 
-athanor is for many coding-agent sessions on one machine. Each session stays
-on the host; only the test run goes into the container. Two suites can't
-break each other through the file system or ports, and the machine stays
-usable.
+athanor is for many coding-agent sessions on one machine. When every session
+runs its tests on the host, two suites can collide on a port or a file, and
+several at once can use up the machine. With athanor, each session stays on
+the host and only the test run goes into a container. Two suites can't break
+each other through the file system or ports, and the machine stays usable.
 
-athanor is for repos you trust to build. The test run has no network, but the
-image build runs the repo's own Dockerfile with network access.
+You don't have to commit first. A run tests your tracked files as they are in
+the working tree, staged or not, and never changes your working tree, index,
+refs or stash list.
 
-## Install
+athanor is for repos you trust to build. It is not a sandbox: the test run has
+no network, but the image build runs the repo's own Dockerfile with network
+access. [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
+has the whole list.
 
-Needs Node 24 or later, git 2.32 or later, and a Docker engine (Docker Desktop
-on Windows and macOS). athanor is tested on Node 24, and on Node 26 on Linux
-only. On macOS, athanor is tested only in CI, on Apple Silicon and without a
-Docker engine. Docker Desktop, Colima and OrbStack are expected to work there,
-but none is checked on a Mac, and nor is an Intel Mac.
+- Start here: [How a run works](#how-a-run-works), [Quick start](#quick-start), [Use](#use)
+- Configure: [Set up a repo](#set-up-a-repo), [An outside configuration](#an-outside-configuration), [Serving a dev server](#serving-a-dev-server), [Machine configuration](#machine-configuration)
+- Before you rely on it: [Platforms and the Docker engine](#platforms-and-the-docker-engine), [Release candidates](#release-candidates), [Disk](#disk), [Proxy settings](#proxy-settings), [Secrets](#secrets), [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 
-athanor uses the Docker engine and buildx builder you have configured
-(`DOCKER_HOST`, the Docker context and the buildx builder) when they are on
-this machine: a unix socket, Docker Desktop's local pipe, or tcp to a loopback
-address. `athanor run` refuses an engine or builder on another machine,
-because your build context and your snapshot, uncommitted changes included,
-would go to that machine. To use one anyway (an ssh engine, a build box, a
-remote builder, or CI running Docker inside Docker on another host), set
-`"allowRemoteDocker": true` in the machine configuration; each run then names
-the engine or builder before it builds.
+## How a run works
 
-A plain `tcp://` engine or builder without TLS verification is refused too,
-because your work and the test output would cross the network unencrypted.
-Use `ssh://`, tcp with TLS verification, or a local engine; loopback addresses
-pass. On a network you trust (a home lab, an office build box, a VM on this
-machine, or CI running Docker inside Docker), set `"allowPlainTcp": true` in
-the machine configuration; plain tcp to another host needs both keys. A repo
-cannot set either. The machine configuration is read from the state folder,
-which `ATHANOR_HOME` moves, so whoever sets a run's environment also chooses
-which machine configuration it reads.
+<p align="center">
+  <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
+</p>
 
-Don't run athanor on a Docker engine shared with people you don't trust:
-anyone with access to the engine can read your runs and change their results.
-Teammates you trust on an office build box are fine.
+Each session keeps working on the host, and only its test run goes into a
+container. Two runs go at once by default. Raise `maxRuns` in the
+[machine configuration](#machine-configuration), or set `ATHANOR_MAX_RUNS`, to
+allow more, and a run beyond the limit waits for a free slot.
 
-```bash
-npm install --save-dev @mephistopheles4/athanor
+<details>
+<summary><strong>One run, step by step</strong></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You as You or your agent
+    participant A as athanor
+    participant L as Run slots, N per machine
+    participant D as Docker engine on this machine
+    participant C as Test container
+
+    You->>A: athanor run
+    A->>D: Find the test image by its tag, or build it from your Dockerfile
+    Note right of D: The image build has the network
+    A->>A: Snapshot the tracked files as they are now, with git, in a folder of its own
+    A->>L: Wait for a free slot
+    L-->>A: Slot n is yours
+    A->>D: docker run with --network none, --cap-drop ALL plus six back, and the limits
+    D->>C: Start a fresh container
+    A->>C: Pipe the snapshot in as a tar stream from git archive
+    C->>C: Unpack it into $HOME/work and run your command
+    C-->>A: The command's exit code
+    A->>D: Copy out any --output files, then remove the container
+    A->>L: Release the slot
+    A-->>You: The test's exit code, or one of athanor's own
 ```
 
-The command is `athanor`.
+</details>
 
-### Release candidates
+Every `athanor run` goes through the same six steps:
 
-Before a stable version ships, a release candidate may be published as
-`X.Y.Z-rc.N`, such as `0.3.0-rc.1`, under the npm dist-tag `next`. A plain
-`npm install @mephistopheles4/athanor` and `@latest` never receive one. To try
-one, install `@mephistopheles4/athanor@next`, or pin the exact version,
-`@mephistopheles4/athanor@0.3.0-rc.1`.
+| Step | What athanor does | What to know |
+| --- | --- | --- |
+| 1. Image | Finds the test image, or builds it from your Dockerfile. | The image's tag comes from the files in the build context, so the same files give the same image in every clone and worktree. The build has network access. |
+| 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore. |
+| 3. Slot | Waits for one of the machine's N slots. | N is 2 unless you set it. `athanor status` shows who holds the slots. If a prune removed the image during the wait, athanor builds it again. |
+| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has no network, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
+| 5. Test | Runs your command in that folder. | It gets 2g of memory and 30 minutes unless you configure them. |
+| 6. Result | Exits with the test's exit code and removes the container. | A few codes are athanor's own: see [Exit codes](#exit-codes). |
 
-A repo opts in by pinning the exact rc in mise, for example
-`mise use npm:@mephistopheles4/athanor@0.3.0-rc.1`. A mise pin that names no
-rc (`latest`, or a prefix such as `0.3`) resolves to a stable release. A
-published rc never changes, and the stable version may differ from it, so move
-the pin to the stable version when it ships. `@next` keeps pointing at the last
-rc until a newer one is published.
+For a dev server you want to open in a browser while you edit, there is
+`athanor serve`: see [Serving a dev server](#serving-a-dev-server).
+
+## Quick start
+
+1. **Prerequisites.** Node 24 or later, git 2.32 or later, and a Docker engine
+   (Docker Desktop on Windows and macOS).
+   [Platforms and the Docker engine](#platforms-and-the-docker-engine) has the
+   platforms athanor is tested on and the rules for an engine on another
+   machine.
+2. **Install.**
+
+   ```bash
+   npm install --save-dev @mephistopheles4/athanor
+   ```
+
+   The command is `athanor`.
+3. **Write a Dockerfile for the test image.** Give it a folder of its own, such
+   as `test/container/`: every tracked file in that folder goes into the build
+   and keys the image. The Dockerfile installs what the tests need, and the
+   repo's files arrive later, in the snapshot. For a Node repo:
+
+   ```dockerfile
+   FROM node:24-alpine
+   USER node
+   WORKDIR /home/node/work
+   COPY --chown=node:node package.json package-lock.json ./
+   RUN npm ci
+   ```
+
+4. **Add `athanor.json` at the repo root.** `inputs` lists the files outside
+   the Dockerfile's folder that the build needs.
+
+   ```json
+   {
+     "dockerfile": "test/container/Dockerfile",
+     "inputs": ["package.json", "package-lock.json"],
+     "commands": { "test": ["npm", "test"] }
+   }
+   ```
+
+5. **Run.** Add the Dockerfile to git first, since the build takes only
+   tracked files. `git add` is enough.
+
+   ```bash
+   athanor run
+   ```
+
+   The first run builds the image and says so, and later runs reuse it.
+   `athanor run` exits with your test command's exit code.
+
+athanor tests itself this way: its own [athanor.json](athanor.json) and
+[test/container/Dockerfile](test/container/Dockerfile) are a working example.
+
+## Use
+
+```bash
+athanor run                 # run the "test" command
+athanor run fast            # run another named command
+athanor run --untracked     # include untracked, non-ignored files
+athanor run -- node --test test/one.test.mjs
+athanor run mutation -- --mutate src/a.ts   # arguments for a command that sets "args": true
+athanor run mutation --output <your profile>/athanor-reports/mutation-1
+athanor run check --base origin/main   # carry a base for a check that compares with it
+athanor status              # who holds the slots, which containers exist
+athanor prune --dry-run     # list images unused for 30 days
+athanor prune --days 7
+athanor serve dev           # run a server from "servers"; see "Serving a dev server"
+```
+
+Every command takes `--json`. With `run`, `status` and `prune`, stdout then
+holds exactly one JSON object, and everything else goes to stderr. `serve`
+writes one JSON line for each event (see
+[Serving a dev server](#serving-a-dev-server)). With a base, the run's result has a `base`
+field: the full ref name (`ref`), its tip (`tip`) and the merge base
+(`mergeBase`), as full ids.
+
+After a command name, everything after `--` is an argument for that command,
+passed as literal words, `--json` included; with no name, `--` starts a whole
+command, as `athanor run -- <cmd…>`. For Stryker, scope a run with
+`-- --mutate src/a.ts`: a bare path would be read as its config file. Don't
+pass secrets as arguments.
+
+A run tests your tracked files as they are in the working tree, staged or
+not (a file added with `git add -N` counts), and tells you how many untracked
+files it left out. It never changes your working tree, index, refs or stash
+list; it writes outside the state folder only into an `--output` folder.
+
+<details>
+<summary><strong>Copying outputs out with <code>--output</code></strong></summary>
+
+`--output <dir>` copies the command's `outputs` out of the stopped container
+into `<dir>`, a folder athanor makes and that must not exist yet. It copies
+after a test that passed, failed or met the memory limit (the outcome
+stays `memory`, exit 137, and a report cut off by the kill may be partly
+written), and not after a timeout, an interrupt or an error. In the example, `<your profile>` is `$HOME` on Linux and
+macOS and `%USERPROFILE%` on Windows, and `athanor-reports` must exist already; athanor
+makes only the last folder:
+
+- Pick a parent under your user profile and outside any folder a sync client
+  mirrors. On Windows the folder inherits its parent's access rules. On Linux
+  and macOS your umask sets its mode, which often lets other accounts read it:
+  pick a parent only you can open, or run with a umask of 077.
+- A folder inside the repo shows up as untracked files, so add it to
+  `.gitignore`.
+- A folder is complete only when the run's result reports `outputs`: a run
+  killed hard in the middle of a copy can leave a partial folder. With
+  `--json`, the result's `outputs` field reports the copy: `dir`, `files`,
+  `bytes`, `skipped` (links and devices) and
+  `missing` (declared paths the container did not have).
+
+athanor copies regular files and folders, checks every name, and refuses the
+whole copy on a bad one; links, devices and FIFOs are skipped. A copy reads at
+most `maxOutputMegabytes`, 100 000 entries and 10 minutes. A copy that fails
+ends the run with exit 125 and the test's own exit in `testExitCode`; after a
+memory run, `testExitCode` is athanor's 137, not the test's, and
+`containerExitCode` holds the container's own exit.
+
+</details>
+
+<details>
+<summary><strong>How your files reach the container: line endings, git filters and Git LFS</strong></summary>
+
+The files reach the container and the image build as committed:
+
+- **Pinned.** athanor pins their line endings and file modes, leaves out your
+  global git attributes file, and applies your repo's own `.gitattributes`
+  settings for `text`, `eol`, `ident` and `working-tree-encoding`.
+- **No content filters.** The step that packs them into a tar stream
+  (`git archive`) runs no git content filter, so a Git LFS file arrives as its
+  pointer file.
+- **Your git settings still count.** That step reads your git configuration
+  and `GIT_*` variables (never `GIT_COMMON_DIR` or `GIT_WORK_TREE`), so a
+  setting there, or a system attributes file, can change the files.
+- **Clean filters see uncommitted work.** The git calls that record uncommitted
+  work run with your git configuration too, clean filters included
+  ([issue 42](https://github.com/mephistopheles4/athanor/issues/42)). With Git
+  LFS, its clean filter can copy uncommitted files, and with `--untracked`
+  untracked ones, into the repo's `.git/lfs` folder, where they stay.
+
+</details>
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| the test's own | the test command ran and exited with it |
+| 124 | the time limit ended the run |
+| 125 | athanor could not run the test: configuration, build, Docker, snapshot or environment; or the test ran but its outputs could not be copied (`testExitCode`: the test's exit, or athanor's 137 after a memory run) |
+| 130 | an interrupt ended the run |
+| 137 | with outcome `memory`, the memory limit killed a process in the container: the test itself, or another process before the test exited |
+
+The JSON `outcome` field (`pass`, `fail`, `timeout`, `memory`,
+`interrupted`, `error`) tells a test's own 124, 125 or 130 apart from
+athanor's.
+
+Docker reports a memory kill for the whole container, not for one process,
+so any kill during the run makes the outcome `memory`. The JSON
+`containerExitCode` field, set only then, is the container's own exit: 137
+when the test itself was killed, or exited 137 on its own, and otherwise the
+test's exit after another process, such as a worker, was killed. In that case the
+line athanor prints at the end of the run says so, and the test's result may
+be incomplete.
 
 ## Set up a repo
 
@@ -120,6 +296,12 @@ pipe in its place makes the run wait: stop it and put a file there.
   `maxProcesses`. athanor 0.1.1 and older do not know it, and refuse a
   configuration that sets it with an unknown-key error.
 
+The image must have `sh` and `tar`, and its user must be able to write
+`$HOME/work`. An `ENTRYPOINT`, if any, must run the arguments it is given.
+
+<details>
+<summary><strong>A command with its own limits, arguments and outputs</strong></summary>
+
 A command can be an object, to give it limits, arguments or outputs of its own:
 
 ```json
@@ -141,6 +323,11 @@ a repo-relative path. `memory`, `cpus`, `timeoutMinutes` and `processes` take th
 command's own value first, then the repo's top level, then the machine
 configuration, then the default. The machine's `max*` ceilings hold for a
 command's own value.
+
+</details>
+
+<details>
+<summary><strong>A command that compares your branch with a base</strong></summary>
 
 A command can also carry a base, for a check that compares the branch with
 it, such as a version-bump rule:
@@ -179,6 +366,11 @@ check run on the host, reading only commits, would not.
   that adopts the key needs 0.2.0 or later: an older athanor refuses the
   unknown key.
 
+</details>
+
+<details>
+<summary><strong>Sizing a mutation run, and reading the engine's process limit</strong></summary>
+
 A mutation run's memory and processes grow with its runners: in one measured
 Stryker run, about 1.3 GiB of memory and about 65 processes per runner at peak.
 Give that command its own `memory` and `processes`, and raise `maxMemory` and
@@ -191,8 +383,10 @@ container prints both. A run that hits its process limit shows "Resource
 temporarily unavailable", a failed thread or process start, or a native crash
 early in the run; raise `processes` for that command.
 
-The image must have `sh` and `tar`, and its user must be able to write
-`$HOME/work`. An `ENTRYPOINT`, if any, must run the arguments it is given.
+</details>
+
+<details>
+<summary><strong>Chromium, Chrome and Linux capabilities in the test container</strong></summary>
 
 Start Chromium or Chrome in the container with `--no-sandbox`, or your repo's
 own equivalent such as a wrapper script that adds it. Docker's default seccomp
@@ -207,6 +401,8 @@ A test keeps six Linux capabilities (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`,
 that needs one of the eight, such as `MKNOD` or `NET_RAW`, fails with a
 permission error, and no configuration gives one back yet. If your tests need one of them, open
 an issue naming the capability.
+
+</details>
 
 ## An outside configuration
 
@@ -227,6 +423,9 @@ machine configuration limits it the same way. It may sit anywhere, inside the
 repo included, and needs no git. It is used instead of the repo's own
 configuration, which is not merged with it. Every run says so on stderr, such as
 `athanor: using the configuration from ATHANOR_CONFIG, not the repo's athanor.json.`
+
+<details>
+<summary><strong>Paths on the configuration side</strong></summary>
 
 In an outside configuration, `dockerfile`, `context` and each `inputs` entry is
 either a repo-relative string, as above, or `{ "config": "<path>" }`: a path
@@ -268,100 +467,7 @@ under the folder that holds the configuration file. That folder is the
   the repo has a configuration of its own, `replaced` (`athanor.json` or
   `package.json`).
 
-## Use
-
-```bash
-athanor run                 # run the "test" command
-athanor run fast            # run another named command
-athanor run --untracked     # include untracked, non-ignored files
-athanor run -- node --test test/one.test.mjs
-athanor run mutation -- --mutate src/a.ts   # arguments for a command that sets "args": true
-athanor run mutation --output <your profile>/athanor-reports/mutation-1
-athanor run check --base origin/main   # carry a base for a check that compares with it
-athanor status              # who holds the slots, which containers exist
-athanor prune --dry-run     # list images unused for 30 days
-athanor prune --days 7
-athanor serve dev           # run a server from "servers"; see "Serving a dev server"
-```
-
-Every command takes `--json`. With `run`, `status` and `prune`, stdout then holds exactly one JSON object, and
-everything else goes to stderr; `serve` writes one JSON line for each event (see
-"Serving a dev server"). With a base, the run's result has a `base`
-field: the full ref name (`ref`), its tip (`tip`) and the merge base
-(`mergeBase`), as full ids.
-
-After a command name, everything after `--` is an argument for that command,
-passed as literal words, `--json` included; with no name, `--` starts a whole
-command, as `athanor run -- <cmd…>`. For Stryker, scope a run with
-`-- --mutate src/a.ts`: a bare path would be read as its config file. Don't
-pass secrets as arguments.
-
-`--output <dir>` copies the command's `outputs` out of the stopped container
-into `<dir>`, a folder athanor makes and that must not exist yet. It copies
-after a test that passed, failed or met the memory limit (the outcome
-stays `memory`, exit 137, and a report cut off by the kill may be partly
-written), and not after a timeout, an interrupt or an error. In the example, `<your profile>` is `$HOME` on Linux and
-macOS and `%USERPROFILE%` on Windows, and `athanor-reports` must exist already; athanor
-makes only the last folder:
-
-- Pick a parent under your user profile and outside any folder a sync client
-  mirrors. On Windows the folder inherits its parent's access rules. On Linux
-  and macOS your umask sets its mode, which often lets other accounts read it:
-  pick a parent only you can open, or run with a umask of 077.
-- A folder inside the repo shows up as untracked files, so add it to
-  `.gitignore`.
-- A folder is complete only when the run's result reports `outputs`: a run
-  killed hard in the middle of a copy can leave a partial folder. With
-  `--json`, the result's `outputs` field reports the copy: `dir`, `files`,
-  `bytes`, `skipped` (links and devices) and
-  `missing` (declared paths the container did not have).
-
-athanor copies regular files and folders, checks every name, and refuses the
-whole copy on a bad one; links, devices and FIFOs are skipped. A copy reads at
-most `maxOutputMegabytes`, 100 000 entries and 10 minutes. A copy that fails
-ends the run with exit 125 and the test's own exit in `testExitCode`; after a
-memory run, `testExitCode` is athanor's 137, not the test's, and
-`containerExitCode` holds the container's own exit.
-
-A run tests your tracked files as they are in the working tree, staged or
-not (a file added with `git add -N` counts), and tells you how many untracked
-files it left out. It never changes your working tree, index, refs or stash
-list; it writes outside the state folder only into an `--output` folder.
-
-The files reach the container and the image build as committed: athanor pins
-their line endings and file modes, leaves out your global git attributes file,
-and applies your repo's own `.gitattributes` settings for `text`, `eol`,
-`ident` and `working-tree-encoding`. The step that packs them into a tar
-stream (`git archive`) runs no git content filter, so a Git LFS file arrives
-as its pointer file. It reads your git configuration and `GIT_*` variables
-(never `GIT_COMMON_DIR` or `GIT_WORK_TREE`), so a setting there, or a system
-attributes file, can change the files. The git calls that record uncommitted
-work run with your git configuration too, clean filters included
-([issue 42](https://github.com/mephistopheles4/athanor/issues/42)). With Git
-LFS, its clean filter can copy uncommitted files, and with `--untracked`
-untracked ones, into the repo's `.git/lfs` folder, where they stay.
-
-### Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| the test's own | the test command ran and exited with it |
-| 124 | the time limit ended the run |
-| 125 | athanor could not run the test: configuration, build, Docker, snapshot or environment; or the test ran but its outputs could not be copied (`testExitCode`: the test's exit, or athanor's 137 after a memory run) |
-| 130 | an interrupt ended the run |
-| 137 | with outcome `memory`, the memory limit killed a process in the container: the test itself, or another process before the test exited |
-
-The JSON `outcome` field (`pass`, `fail`, `timeout`, `memory`,
-`interrupted`, `error`) tells a test's own 124, 125 or 130 apart from
-athanor's.
-
-Docker reports a memory kill for the whole container, not for one process,
-so any kill during the run makes the outcome `memory`. The JSON
-`containerExitCode` field, set only then, is the container's own exit: 137
-when the test itself was killed, or exited 137 on its own, and otherwise the
-test's exit after another process, such as a worker, was killed. In that case the
-line athanor prints at the end of the run says so, and the test's result may
-be incomplete.
+</details>
 
 ## Serving a dev server
 
@@ -428,6 +534,9 @@ What the container gets:
 - The same limits, six kept capabilities, `no-new-privileges` and proxy
   blanks as a run's container, and no time limit.
 
+<details>
+<summary><strong>Running and stopping a server, and its exit codes</strong></summary>
+
 On Docker Desktop for Windows, a change on the host doesn't wake a file
 watcher inside the container, so make the dev server poll: in the example,
 `CHOKIDAR_USEPOLLING=1` before the command, or Vite's `server.watch.usePolling`.
@@ -454,6 +563,11 @@ kill ends the container's input, and the server stops within a few seconds.
 | 137 | `memory` | Docker reports the memory limit killed a process |
 | 125 | `error` | athanor could not serve: configuration, build, Docker, a port in use, or a published port Docker did not report |
 
+</details>
+
+<details>
+<summary><strong>Output with <code>--json</code></strong></summary>
+
 With `--json`, stdout holds one JSON object per line. The first is
 `{ "schema": 1, "event": "serving", "server", "url", "port", "lock" }`, written once the port is
 published. The last, always, is `{ "schema": 1, "event": "ended", "outcome", "exitCode", "ranMs"?, "message"? }`.
@@ -462,6 +576,11 @@ started (the container printed athanor's start marker). In `serving`, `server` i
 number; in `athanor status --json`, `server` is the lock number. A failure before `serving` writes only the `ended` line, with
 `outcome: "error"`, a bad flag or a configuration error included. `serve` never
 writes `run`'s error object.
+
+</details>
+
+<details>
+<summary><strong>Server locks, the engine a server needs, and older versions</strong></summary>
 
 A server holds no run slot, so a server doesn't make a test run wait. It holds
 a server lock instead: `maxServers` in the machine configuration (default 2)
@@ -480,6 +599,8 @@ or a machine file that adds `maxServers`, needs 0.2.0 or later wherever
 athanor runs on it, CI included: an older athanor refuses the unknown key and
 runs nothing.
 
+</details>
+
 ## Machine configuration
 
 An optional `~/.athanor/config.json` (or `$ATHANOR_HOME/config.json`):
@@ -491,21 +612,37 @@ An optional `~/.athanor/config.json` (or `$ATHANOR_HOME/config.json`):
   "processes": 1024, "maxProcesses": 1024, "maxServers": 2 }
 ```
 
+It holds the run limit, the default limits of a run, the ceilings a repo's
+values are held to, the size cap for a copy to `--output`, and the default age
+for `prune`.
+
+<details>
+<summary><strong>What each key does</strong></summary>
+
+| Key | Default | What it sets |
+| --- | --- | --- |
+| `maxRuns` | 2 | How many `athanor run`s go at once on the machine. `ATHANOR_MAX_RUNS` overrides it for one shell or for CI. |
+| `maxServers` | 2 | How many `athanor serve` servers run at once on the machine. A positive whole number, with no environment variable. |
+| `memory`, `cpus`, `timeoutMinutes`, `processes` | 2g, none, 30, and the smaller of 1024 and `maxProcesses` | A run's limits when the repo sets none. With no `cpus` here or in the repo (and no `maxCpus`), a run has no CPU limit. |
+| `maxMemory`, `maxTimeoutMinutes` | 8g, 120 | Ceilings. A repo value above a `max*` ceiling is an error. |
+| `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
+| `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
+| `maxOutputMegabytes` | 1024 | The most a copy to `--output` reads from the container. A repo cannot set it. |
+| `pruneDays` | 30 | The default age for `athanor prune`. |
+| `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
+
 On macOS, a run limit or `maxServers` above 64 is an error.
-`ATHANOR_MAX_RUNS` overrides `maxRuns` for one shell or for CI. `maxServers`
-(default 2, a positive whole number) is how many `athanor serve` servers run
-at once on the machine; it has no environment variable. A repo value
-above a `max*` ceiling is an error. `maxMemory` and `maxTimeoutMinutes` default to
-8g and 120. `maxCpus` has no default: when you set it, it also gives a run with
-no `cpus` that many CPUs. Docker refuses a `cpus` above the CPUs the engine
-has, and the run then ends with exit 125 and Docker's message. On Docker
-Desktop the engine's CPUs are the VM's, which can be fewer than the host's, so
-keep `maxCpus` at or below the engine's CPUs. `maxOutputMegabytes` (default
-1024) is the most a copy to `--output` reads from the container; a repo cannot
-set it. `maxProcesses` (default 1024) is the ceiling for `processes`; raising
-it never raises the default, and lowering it below 1024 lowers the default.
-Every athanor on the machine reads this file, so once it holds `processes` or
-`maxProcesses`, athanor 0.1.1 and older refuse it, and every run with them. Once it holds `maxServers`, athanor 0.1.1 and older refuse it too.
+
+Docker refuses a `cpus` above the CPUs the engine has, and the run then ends
+with exit 125 and Docker's message. On Docker Desktop the engine's CPUs are the
+VM's, which can be fewer than the host's, so keep `maxCpus` at or below the
+engine's CPUs.
+
+Every athanor on the machine reads this file, so once it holds `processes`,
+`maxProcesses` or `maxServers`, athanor 0.1.1 and older refuse it, and every
+run with them.
+
+</details>
 
 The state folder holds copies of your uncommitted files while a run lasts, and
 for up to a day after a run that was killed hard. With a base, it also holds a
@@ -515,6 +652,58 @@ for up to a day after a run that was killed hard. athanor sets no private mode
 on the folder: on Linux and macOS your umask does, which often lets other
 accounts read it. Run `mkdir -p ~/.athanor && chmod 700 ~/.athanor`, with your
 `ATHANOR_HOME` folder in place of `~/.athanor` if you set one.
+
+## Platforms and the Docker engine
+
+athanor needs Node 24 or later, git 2.32 or later, and a Docker engine (Docker
+Desktop on Windows and macOS). It is tested on Node 24, and on Node 26 on Linux
+only. On macOS, athanor is tested only in CI, on Apple Silicon and without a
+Docker engine. Docker Desktop, Colima and OrbStack are expected to work there,
+but none is checked on a Mac, and nor is an Intel Mac.
+
+athanor uses the Docker engine and buildx builder you have configured
+(`DOCKER_HOST`, the Docker context and the buildx builder) when they are on
+this machine: a unix socket, Docker Desktop's local pipe, or tcp to a loopback
+address. `athanor run` refuses an engine or builder on another machine,
+because your build context and your snapshot, uncommitted changes included,
+would go to that machine. To use one anyway (an ssh engine, a build box, a
+remote builder, or CI running Docker inside Docker on another host), set
+`"allowRemoteDocker": true` in the machine configuration; each run then names
+the engine or builder before it builds.
+
+<details>
+<summary><strong>A plain tcp engine or builder</strong></summary>
+
+A plain `tcp://` engine or builder without TLS verification is refused too,
+because your work and the test output would cross the network unencrypted.
+Use `ssh://`, tcp with TLS verification, or a local engine; loopback addresses
+pass. On a network you trust (a home lab, an office build box, a VM on this
+machine, or CI running Docker inside Docker), set `"allowPlainTcp": true` in
+the machine configuration; plain tcp to another host needs both keys. A repo
+cannot set either. The machine configuration is read from the state folder,
+which `ATHANOR_HOME` moves, so whoever sets a run's environment also chooses
+which machine configuration it reads.
+
+</details>
+
+Don't run athanor on a Docker engine shared with people you don't trust:
+anyone with access to the engine can read your runs and change their results.
+Teammates you trust on an office build box are fine.
+
+## Release candidates
+
+Before a stable version ships, a release candidate may be published as
+`X.Y.Z-rc.N`, such as `0.3.0-rc.1`, under the npm dist-tag `next`. A plain
+`npm install @mephistopheles4/athanor` and `@latest` never receive one. To try
+one, install `@mephistopheles4/athanor@next`, or pin the exact version,
+`@mephistopheles4/athanor@0.3.0-rc.1`.
+
+A repo opts in by pinning the exact rc in mise, for example
+`mise use npm:@mephistopheles4/athanor@0.3.0-rc.1`. A mise pin that names no
+rc (`latest`, or a prefix such as `0.3`) resolves to a stable release. A
+published rc never changes, and the stable version may differ from it, so move
+the pin to the stable version when it ships. `@next` keeps pointing at the last
+rc until a newer one is published.
 
 ## Disk
 
