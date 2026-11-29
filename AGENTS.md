@@ -125,8 +125,7 @@ workflows' own rules and the docker tier. Every test sets its own `ATHANOR_HOME`
 prefix, so tests never touch a live machine's slots, configuration or image
 marks.
 
-Each test is named by the acceptance claim it backs, such as `F5`. The spec or pull request that set the claim says how it is checked. To find it, read the test file's header, which may name it, or search the tracker for the claim's id. A new spec takes a letter that no earlier claim uses; a search of the tracker shows which are taken. `ci-windows` runs the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own. `test/fast/docs.test.ts` holds a word budget for each agent-facing doc: an over-budget doc loses history and duplicates, never an instruction in force; a doc that needs more words for one raises its number and says why in the pull request.
-
+Each test is named by the acceptance claim it backs, such as `F5`. The spec or pull request that set the claim says how it is checked. To find it, read the test file's header, which may name it, or search the tracker for the claim's id. A new spec takes a letter that no earlier claim uses; a search of the tracker shows which are taken. `ci-windows` runs the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own.
 ## Releases
 
 Releases after the first are staged by `.github/workflows/release.yml`, which
@@ -155,8 +154,7 @@ Read changes to `docs/spec/` closely.
 ## Security
 
 The threat model is [docs/threat-model.md](docs/threat-model.md), boundaries
-first and at most 3,000 words (a fast-tier test holds the cap; raising it is a
-spec change). Read it before you rule on a security finding. A change that
-alters a defence it names updates it in the same pull request. The list of
-sensitive work is [docs/sensitive-work.md](docs/sensitive-work.md). Report a
-hole privately, as [SECURITY.md](SECURITY.md) says.
+first. Read it before you rule on a security finding. A change that alters a
+defence it names updates it in the same pull request. The list of sensitive
+work is [docs/sensitive-work.md](docs/sensitive-work.md). Report a hole
+privately, as [SECURITY.md](SECURITY.md) says.

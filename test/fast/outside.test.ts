@@ -250,7 +250,6 @@ test('OC12 status and prune have no --config, the docker run options are unchang
   }
 });
 
-// Y5 and X3, the other half of this claim, are their own tests.
 test('OC13 the README, the glossary, the threat model and the sensitive-work list name the outside configuration', async (t) => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   for (const doc of ['README.md', 'GLOSSARY.md', 'docs/threat-model.md', 'docs/sensitive-work.md']) {
