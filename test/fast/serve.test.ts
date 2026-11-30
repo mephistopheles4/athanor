@@ -331,6 +331,63 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     b.abort();
     await Promise.all([a.result, b.result]);
   });
+  await t.test('maxServers 2: a serve that starts during another\'s slow sweep waits for it and gets the free lock', async (t) => {
+    const home = isolate(t);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
+    const repo = serverRepo(t);
+    const prefix = uniquePrefix();
+    // A's sweep holds lock 2 for 4 seconds, past the 1-second retry.
+    const dockerA = fake(t, { containerInspectMs: 4000 });
+    const dockerB = fake(t);
+    const a = serveIn(t, repo, dockerA, { prefix });
+    const sweeping = (): boolean => dockerA.calls().some((c) => c.args.includes('inspect') && c.args.at(-1) === `${prefix}-server-2`);
+    for (const until = Date.now() + 20_000; !sweeping(); await sleep(20)) assert.ok(Date.now() < until, 'A began its sweep');
+    const b = serveIn(t, repo, dockerB, { prefix });
+    await Promise.all([a.ready, b.ready]);
+    const results = [a.serving(), b.serving()];
+    if (!b.serving()) assert.fail(`B did not serve: ${(await b.result).message}`);
+    assert.ok(a.serving(), 'A serves');
+    assert.deepEqual(results.map((s) => s!.lock).sort(), [1, 2]);
+    a.abort();
+    b.abort();
+    await Promise.all([a.result, b.result]);
+  });
+  // Lock 1 held by a server, lock 2 by a sweep that never lets go.
+  const holdWithSweep = async (t: TestContext, prefix: string) => {
+    const info = { pid: process.pid, started: Date.now(), repo: 'x', name: 'other' };
+    const server = await tryServerLock(prefix, 1, 2, info);
+    const sweep = await tryServerLock(prefix, 2, 2, info);
+    sweep!.update({ sweep: true });
+    t.after(async () => { await server!.release(); await sweep!.release(); });
+  };
+  await t.test('maxServers 2: a stop while waiting on a sweep ends stopped 130, at once', async (t) => {
+    const home = isolate(t);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
+    const repo = serverRepo(t);
+    const prefix = uniquePrefix();
+    await holdWithSweep(t, prefix);
+    const waiting = serveIn(t, repo, fake(t), { prefix });
+    // Past the one retry, so only the wait on the sweep keeps it going.
+    await sleep(2000);
+    const stoppedAt = Date.now();
+    waiting.abort();
+    const result = await waiting.result;
+    assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
+    assert.ok(Date.now() - stoppedAt < 1000, 'ended within a second of the stop');
+  });
+  await t.test('maxServers 2: the wait on a sweep that never lets go ends at its limit, then one retry and 125', async (t) => {
+    const home = isolate(t);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
+    const repo = serverRepo(t);
+    const prefix = uniquePrefix();
+    await holdWithSweep(t, prefix);
+    const began = Date.now();
+    const result = await Promise.race([serveIn(t, repo, fake(t), { prefix, sweepWaitMs: 1500 }).result, sleep(10_000).then(() => 'hung' as const)]);
+    if (result === 'hung') assert.fail('the wait did not end at its limit');
+    assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
+    assert.match(result.message!, /all 2 servers are in use/);
+    assert.ok(Date.now() - began >= 2500, 'the wait, then the retry');
+  });
 });
 
 test('E8 The sweep: a leftover whose lock is free is removed, a live one is not, an unlabelled one stops serve', async (t) => {
@@ -491,6 +548,16 @@ test('E9 status and prune: a server shows in status, an unheld container is an o
     assert.deepEqual(Object.keys(s), ['schema', 'limit', 'limitSource', 'slots', 'containers', 'serverLimit', 'serverLimitSource', 'servers', 'serverContainers']);
     assert.deepEqual([s.limit, s.limitSource, s.slots.length, s.containers], [2, 'default', 2, []]);
     assert.deepEqual(s.servers, [{ server: 1 }, { server: 2 }]);
+  });
+  await t.test('a lock held by a sweep shows as held, and its sweep mark stays out of status', async (t) => {
+    isolate(t);
+    const prefix = uniquePrefix();
+    const started = Date.now();
+    const sweep = await tryServerLock(prefix, 2, 2, { pid: process.pid, started, repo: 'x', name: 'dev' });
+    t.after(() => sweep!.release());
+    sweep!.update({ sweep: true });
+    const s = await status({ docker: fake(t).docker, prefix });
+    assert.deepEqual(s.servers, [{ server: 1 }, { server: 2, pid: process.pid, started, repo: 'x', name: 'dev', held: true }]);
   });
   await t.test('prune keeps the image of a server container past pruneDays', async (t) => {
     const home = isolate(t);

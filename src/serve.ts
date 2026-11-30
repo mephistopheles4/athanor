@@ -17,7 +17,7 @@ import {
   removeServerContainer, readExit,
 } from './docker.js';
 import type { DockerCommand } from './docker.js';
-import { tryServerLock } from './slots.js';
+import { tryServerLock, askServer } from './slots.js';
 import type { ServerLock } from './slots.js';
 import { start } from './proc.js';
 import { markerFilter } from './container-run.js';
@@ -51,6 +51,8 @@ export interface ServeOptions {
   portWaitMs?: number;
   /** @internal For tests (ADR 0003): how often to ask for the published port, in milliseconds. */
   portPollMs?: number;
+  /** @internal For tests (ADR 0003): the longest wait for other serves' sweeps, in milliseconds. */
+  sweepWaitMs?: number;
 }
 
 export interface Serving {
@@ -78,7 +80,12 @@ export interface ServeResult {
 }
 
 const PORT_WAIT_MS = 30_000;
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+// Ends early when the signal stops it.
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((resolve) => {
+  const onAbort = (): void => { clearTimeout(timer); resolve(); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
 
 function stopped(partial: ServeResult): ServeResult {
   return { ...partial, outcome: 'stopped', exitCode: EXIT.interrupted };
@@ -194,8 +201,10 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
     if (unsafe(workdir)) throw new AthanorError('The image\'s WORKDIR holds a comma, a double quote or a control character, which the mount cannot carry. Change WORKDIR in the Dockerfile, then run again.');
 
     // A server lock, and the sweep of the containers whose callers were killed.
-    lock = await takeLock({ prefix, limit, docker, env: pinned, info: { pid: process.pid, started: Date.now(), repo: basename(root), name } });
+    lock = await takeLock({ prefix, limit, docker, env: pinned, info: { pid: process.pid, started: Date.now(), repo: basename(root), name },
+      sweepWaitMs: options.sweepWaitMs ?? SWEEP_WAIT_MS, ...(signal ? { signal } : {}) });
     if (!lock) {
+      if (signal?.aborted) return stopped(partial);
       throw new AthanorError(`all ${limit} servers are in use. athanor status shows them; stop one, or raise maxServers in the machine configuration (${machine.file}).`);
     }
     partial.lock = lock.server;
@@ -220,35 +229,60 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
   }
 }
 
+// The longest a serve waits for other serves' sweeps to let go of their locks.
+const SWEEP_WAIT_MS = 30_000;
+
 // Take one of the server locks 1..limit, and remove the leftover container of
 // every other lock it can take (S2 point 6). A lock it cannot take is left
-// alone. When every lock is held, it tries once more after a second, since
-// another serve's sweep may hold one for a moment. Null when none is free.
+// alone. A lock held for the sweep answers `sweep: true` and is let go as soon
+// as its container is cleared. When every lock is held and another serve's
+// sweep holds one, it tries again every quarter second, for up to 30 seconds;
+// otherwise it tries once more after a second, since a sweep may hold a lock
+// it has not marked yet. Null when none is free, or when the signal stops it.
 async function takeLock(o: {
   prefix: string; limit: number; docker: DockerCommand; env: NodeJS.ProcessEnv;
-  info: { pid: number; started: number; repo: string; name: string };
+  info: { pid: number; started: number; repo: string; name: string }; sweepWaitMs: number; signal?: AbortSignal;
 }): Promise<ServerLock | null> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const until = Date.now() + o.sweepWaitMs;
+  let retried = false;
+  for (;;) {
     let mine: ServerLock | null = null;
-    const others: ServerLock[] = [];
     for (let n = 1; n <= o.limit; n++) {
       const held = await tryServerLock(o.prefix, n, o.limit, o.info);
       if (!held) continue;
-      if (!mine) mine = held;
-      else others.push(held);
-    }
-    try {
-      for (const other of others) await clearServerContainer(o.docker, serverContainerName(o.prefix, other.server), o.env);
-    } catch (error) {
-      await mine?.release();
-      throw error;
-    } finally {
-      for (const other of others) await other.release();
+      if (!mine) {
+        mine = held;
+        continue;
+      }
+      // Marked before any await, so no one who asks sees it unmarked.
+      held.update({ sweep: true });
+      try {
+        await clearServerContainer(o.docker, serverContainerName(o.prefix, held.server), o.env);
+      } catch (error) {
+        await mine.release();
+        throw error;
+      } finally {
+        await held.release();
+      }
     }
     if (mine) return mine;
-    if (attempt === 0) await sleep(1000);
+    if (o.signal?.aborted) return null;
+    if (Date.now() < until && await anySweep(o.prefix, o.limit)) {
+      await sleep(250, o.signal);
+      continue;
+    }
+    if (retried) return null;
+    retried = true;
+    await sleep(1000, o.signal);
   }
-  return null;
+}
+
+// Whether any server lock 1..limit is held by a serve's sweep. The locks are
+// asked at once, so a holder that never answers costs half a second, not
+// half a second each.
+async function anySweep(prefix: string, limit: number): Promise<boolean> {
+  const asked = await Promise.all(Array.from({ length: limit }, (_, i) => askServer(prefix, i + 1, 500)));
+  return asked.some((r) => r.held && r.answer?.sweep === true);
 }
 
 interface RunServer {

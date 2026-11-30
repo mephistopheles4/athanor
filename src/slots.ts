@@ -134,14 +134,16 @@ export function ask(prefix: string, slot: number, timeoutMs = 1000): Promise<Ask
   return askLock(prefix, slot, 'slot', isHolderAnswer, timeoutMs);
 }
 
-export type ServerAnswer = HolderInfo & { server: number; limit: number; name: string; port?: number };
+// `sweep` is true while a starting serve holds the lock only to clear its leftover container.
+export type ServerAnswer = HolderInfo & { server: number; limit: number; name: string; port?: number; sweep?: boolean };
 export type AskedServer = { held: false } | { held: true; answer?: ServerAnswer };
 
 const isServerAnswer = (v: any): v is ServerAnswer =>
   v !== null && typeof v === 'object' && !Array.isArray(v) &&
   Number.isInteger(v.server) && Number.isInteger(v.pid) && typeof v.started === 'number' && Number.isFinite(new Date(v.started).getTime()) &&
   typeof v.repo === 'string' && typeof v.name === 'string' && Number.isInteger(v.limit) &&
-  (v.port === undefined || (Number.isInteger(v.port) && v.port >= 1 && v.port <= 65535));
+  (v.port === undefined || (Number.isInteger(v.port) && v.port >= 1 && v.port <= 65535)) &&
+  (v.sweep === undefined || typeof v.sweep === 'boolean');
 
 // Ask server lock n's holder, as ask does for a slot.
 export function askServer(prefix: string, n: number, timeoutMs = 1000): Promise<AskedServer> {
