@@ -1,12 +1,13 @@
 # Issue tracker: Linear
 
-Issues live on Linear, in team `athanor` (key `ATH`), project `athanor`. Pull
-requests stay on GitHub, `mephistopheles4/athanor`; pass
+Issues live on Linear, in team `athanor` (key `ATH`), project `athanor`
+(`P-ATH-4`). Pull requests stay on GitHub, `mephistopheles4/athanor`; pass
 `-R mephistopheles4/athanor` to every `gh` command that takes it.
 
 <!-- toc -->
 
 - [Conventions](#conventions)
+- [Workflow states](#workflow-states)
 - [One issue per ticket](#one-issue-per-ticket)
 - [Older GitHub issues](#older-github-issues)
 - [Before ruling on security](#before-ruling-on-security)
@@ -19,8 +20,9 @@ requests stay on GitHub, `mephistopheles4/athanor`; pass
 - **Read an item** with the Linear connector's `get_issue`, then
   `list_comments` for its discussion, every page.
 - **Post** through the connector, as its app, Mephisto's Homunculus: new issues
-  and comments, never a rewrite of posted text. Without the connector, post
-  nothing to Linear.
+  and comments, never a rewrite of posted text (updating `assignee` or workflow
+  `state` with `save_issue` is fine). Without the connector, post nothing to
+  Linear.
 - **Create an issue** with `save_issue`, with that team and project.
 - **Labels:** `save_issue` with `addLabels` or `removeLabels`; `labels`
   replaces the whole set.
@@ -28,6 +30,26 @@ requests stay on GitHub, `mephistopheles4/athanor`; pass
   `pr-ATH-<n>`. Public text cites the id with no link.
 - **Sign what you post** with your session's short label, such as `build-12`,
   never a path, a session id or a link.
+
+## Workflow states
+
+Sessions move Linear issue workflow states autonomously across the `athanor`
+team's workflow with `save_issue` (when the team has that state; skip cleanly
+if not):
+
+- **`Todo`:** when queued for an active run or orchestration (optional; starting
+  from `Backlog` is fine).
+- **`In Progress`:** as soon as a session claims or starts work on the issue
+  (alongside assigning the owner).
+- **`In Review`:** as soon as the PR is marked Ready for review (waiting on the
+  owner's review and merge).
+- **`Done`:** when the PR merges (or work finishes with no PR), if GitHub–Linear
+  integration has not already moved it.
+- **Back to `Todo`** (or `Backlog` if it came from there): if work stops before
+  a PR is ready, leaving a note in the record.
+
+Project-specific workflow states or labels can be overridden here in this
+repo's `docs/agents/issue-tracker.md`.
 
 ## One issue per ticket
 
