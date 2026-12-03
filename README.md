@@ -585,7 +585,9 @@ writes `run`'s error object.
 A server holds no run slot, so a server doesn't make a test run wait. It holds
 a server lock instead: `maxServers` in the machine configuration (default 2)
 is how many run at once on the machine. With every lock held, `serve` exits
-125 at once and says so. `athanor status` lists the held locks and any server
+125 at once and says so. A lock that another starting `serve` holds only for a
+moment, to clear a leftover container, doesn't count: `serve` waits for it, up
+to 30 seconds. `athanor status` lists the held locks and any server
 container. If you lower `maxServers` below a container's lock number, the next
 `serve` doesn't sweep it; remove it with `docker rm -f -v <name>`.
 
