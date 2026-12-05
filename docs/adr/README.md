@@ -11,7 +11,7 @@ changed one gets a new record that names the one it replaces.
 | [0004](0004-the-os-lock.md) | The slot lock is the OS lock (amended by 0037) |
 | [0005](0005-the-container-gets-nothing-from-the-host.md) | The container gets nothing from the host (superseded by 0015) |
 | [0006](0006-the-image-is-built-from-the-hashed-set.md) | The image is built from exactly the files that key its tag |
-| [0007](0007-snapshots-never-write-the-repo.md) | Snapshots never write the repo (extended by 0023) |
+| [0007](0007-snapshots-never-write-the-repo.md) | Snapshots never write the repo (extended by 0023; amended by 0042) |
 | [0008](0008-local-docker-only.md) | Local Docker only (superseded by 0012) |
 | [0009](0009-machine-configuration-and-ceilings.md) | Machine configuration, with ceilings (superseded in part by 0017, extended by 0023) |
 | [0010](0010-inputs-keep-their-repo-relative-path.md) | An inputs file keeps its repo-relative path |
@@ -42,3 +42,4 @@ changed one gets a new record that names the one it replaces.
 | [0039](0039-an-outside-configuration-is-a-second-source-of-build-files.md) | An outside configuration is a second source of build files (amends 0006 and 0038; extends 0010) |
 | [0040](0040-two-node-lines-the-floor-and-the-newest-lts.md) | Two Node lines: the floor and the newest LTS |
 | [0041](0041-no-word-caps-on-docs.md) | No word caps on docs (amends 0036) |
+| [0042](0042-a-snapshots-git-calls-take-the-hosts-git-settings.md) | A snapshot's git calls take the host's git settings (amends 0007) |

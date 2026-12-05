@@ -212,11 +212,11 @@ The files reach the container and the image build as committed:
 - **Your git settings still count.** That step reads your git configuration
   and `GIT_*` variables (never `GIT_COMMON_DIR` or `GIT_WORK_TREE`), so a
   setting there, or a system attributes file, can change the files.
-- **Clean filters see uncommitted work.** The git calls that record uncommitted
-  work run with your git configuration too, clean filters included
-  ([issue 42](https://github.com/mephistopheles4/athanor/issues/42)). With Git
-  LFS, its clean filter can copy uncommitted files, and with `--untracked`
-  untracked ones, into the repo's `.git/lfs` folder, where they stay.
+- **Clean filters see uncommitted work.** Like the packing step, the git calls
+  that record uncommitted work use your git configuration and `GIT_*`
+  variables, clean filters included (ADR 0042). With Git LFS, its clean filter
+  can copy uncommitted files, and with `--untracked` untracked ones, into the
+  repo's `.git/lfs` folder, where they stay.
 
 </details>
 
@@ -841,13 +841,13 @@ full class.
   times your largest run limit well below your
   engine's process limit ([Set up a repo](#set-up-a-repo) shows how to read
   it). Out of scope: machine load is the machine's.
-- **Your git configuration.** The git calls that record uncommitted work run
-  your clean filters (files added with `git add -N` included), and Git LFS
+- **Your git configuration.** The git calls that record uncommitted work take
+  your `GIT_*` variables and run your clean filters (files added with `git add -N` included), and Git LFS
   can copy uncommitted files into `.git/lfs`
   (see [Use](#use)). The step that packs your files reads your git settings, so
   one there can change what the container and the build get. In a repo with a clean filter such as Git LFS, commit
-  work before a run, or know that the filter sees it. Out of scope: your git
-  configuration is the machine's.
+  your work before a run if the filter must not see it. Out of scope: your git
+  configuration and environment are the machine's (ADR 0042).
 - **What a copied file holds.** With `--output`, a report the test code wrote
   lands on your machine as written, and athanor checks names and types, never
   content. Opening it, or a viewer previewing it, does what it holds. Showing

@@ -222,7 +222,8 @@ athanor exposes on the network, and release and CI.
 - **The machine.** Every program, process, account, file and memory made there
   is the machine's, held by its own controls (antivirus, account isolation, disk
   encryption). That covers other local programs and accounts (they can take
-  slot names, fake `status`, or swap a file a run reads), the records athanor
+  slot names, fake `status`, or swap a file a run reads), the git settings and
+  `GIT_*` variables the snapshot's git calls take (ADR 0042), the records athanor
   leaves behind (the state folder, `--output` folders and their parents' access
   rules, leftover containers, a clean filter's writes in the repo's git folder,
   and paths in messages), and machine load: CPU, the engine's process table, a
@@ -305,4 +306,5 @@ Positions are judgement, after the controls.
 
 ## Open issues
 
-- **#42:** the snapshot's git calls still run the host's content filters.
+None. Issue 42 (ATH-2), the snapshot's git calls running the host's content
+filters and `GIT_*` variables, is settled as the machine's (ADR 0042).
