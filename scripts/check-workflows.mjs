@@ -228,6 +228,7 @@ for (const name of readdirSync(folder).filter((n) => /\.ya?ml$/.test(n)).sort())
 if (problems.length > 0) {
   for (const p of problems) console.error(p);
   console.error(`${problems.length} workflow rule${problems.length === 1 ? '' : 's'} broken.`);
+  console.error('NEXT: Fix each line named above, then run node scripts/check-workflows.mjs again.');
   process.exit(1);
 }
 console.log(`${files} workflow file${files === 1 ? '' : 's'} checked; every rule kept.`);

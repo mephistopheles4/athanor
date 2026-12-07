@@ -15,21 +15,25 @@ const root = resolve(process.argv[2] ?? here);
 const tsc = join(here, 'node_modules', 'typescript', 'bin', 'tsc');
 
 if (!existsSync(tsc)) {
-  console.error('build: the TypeScript compiler is not installed. Run npm ci --ignore-scripts at the repo root, then run again.');
+  console.error('build: the TypeScript compiler is not installed.');
+  console.error('NEXT: Run npm ci --ignore-scripts at the repo root, then run again.');
   process.exit(1);
 }
 try {
   rmSync(join(root, 'dist'), { recursive: true, force: true, maxRetries: 5 });
 } catch (err) {
-  console.error(`build: could not clear dist/ (${err.code ?? err.message}). Close whatever holds a file in it, then run again.`);
+  console.error(`build: could not clear dist/ (${err.code ?? err.message}).`);
+  console.error('NEXT: Close whatever holds a file in it, then run again.');
   process.exit(1);
 }
 const r = spawnSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.json'), '--typeRoots', join(here, 'node_modules', '@types')], { cwd: root, stdio: 'inherit', shell: false });
 if (r.error) {
-  console.error(`build: the compiler could not start (${r.error.code ?? r.error.message}). Run npm ci --ignore-scripts at the repo root, then run again.`);
+  console.error(`build: the compiler could not start (${r.error.code ?? r.error.message}).`);
+  console.error('NEXT: Run npm ci --ignore-scripts at the repo root, then run again.');
   process.exit(1);
 }
 if (r.status !== 0) {
-  console.error('build: the compile failed. Fix the errors above, then run again.');
+  console.error('build: the compile failed.');
+  console.error('NEXT: Fix the errors above, then run again.');
   process.exit(1);
 }

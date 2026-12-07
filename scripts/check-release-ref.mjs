@@ -12,9 +12,18 @@ import { readFileSync } from 'node:fs';
 const VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$/;
 const FORMS = 'X.Y.Z (a stable release, dist-tag latest) or X.Y.Z-rc.N (a release candidate, dist-tag next), with whole numbers, no leading zeros and N at least 1';
 
-function refuse(message) {
+// A refusal: what failed, then what to do instead on a NEXT: line.
+function refuse(message, next) {
   console.error(message);
+  console.error(`NEXT: ${next}`);
   process.exit(1);
+}
+
+// A wrong call.
+function usage() {
+  console.error('usage: node scripts/check-release-ref.mjs --ref <ref> --package <path to package.json>');
+  console.error('NEXT: Give both, such as --ref refs/tags/v1.2.3 --package package.json.');
+  process.exit(2);
 }
 
 // The inputs are shown quoted, so a control character or a newline can't
@@ -26,21 +35,19 @@ const given = new Map();
 for (let i = 0; i < args.length; i += 2) {
   const key = args[i];
   if ((key !== '--ref' && key !== '--package') || given.has(key) || i + 1 >= args.length) {
-    console.error('usage: node scripts/check-release-ref.mjs --ref <ref> --package <path to package.json>');
-    process.exit(2);
+    usage();
   }
   given.set(key, args[i + 1]);
 }
 if (!given.has('--ref') || !given.has('--package')) {
-  console.error('usage: node scripts/check-release-ref.mjs --ref <ref> --package <path to package.json>');
-  process.exit(2);
+  usage();
 }
 const ref = given.get('--ref');
 const packagePath = given.get('--package');
 
 const PREFIX = 'refs/tags/v';
 if (!ref.startsWith(PREFIX)) {
-  refuse(`The release starts only on a tag named v plus the version, such as refs/tags/v1.2.3. This run is on ${shown(ref)}, which is not a tag of that form. Push the tag, or bump the version and tag anew.`);
+  refuse(`The release starts only on a tag named v plus the version, such as refs/tags/v1.2.3. This run is on ${shown(ref)}, which is not a tag of that form.`, 'Push the tag, or bump the version and tag anew.');
 }
 
 let version;
@@ -48,14 +55,14 @@ try {
   const manifest = JSON.parse(readFileSync(packagePath, 'utf8'));
   version = manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest) ? manifest.version : undefined;
 } catch {
-  refuse(`Could not read a version from ${shown(packagePath)}. The release needs a package.json that holds valid JSON with a version.`);
+  refuse(`Could not read a version from ${shown(packagePath)}.`, 'Give a package.json that holds valid JSON with a version.');
 }
 if (typeof version !== 'string' || !VERSION.test(version)) {
-  refuse(`The version in package.json, ${shown(version)}, is not a release version. A release version is ${FORMS}. Fix the version in package.json, merge it, and tag anew.`);
+  refuse(`The version in package.json, ${shown(version)}, is not a release version. A release version is ${FORMS}.`, 'Fix the version in package.json, merge it, and tag anew.');
 }
 
 const tag = ref.slice('refs/tags/'.length);
 if (tag !== `v${version}`) {
-  refuse(`The tag is ${shown(tag)}, but package.json's version is ${shown(version)}, so the tag must be ${shown(`v${version}`)}. The tag stays: bump the version in package.json, merge it, and tag the new version.`);
+  refuse(`The tag is ${shown(tag)}, but package.json's version is ${shown(version)}, so the tag must be ${shown(`v${version}`)}. The tag stays.`, 'Bump the version in package.json, merge it, and tag the new version.');
 }
 console.log(`version ${version}, dist-tag ${version.includes('-') ? 'next' : 'latest'}`);

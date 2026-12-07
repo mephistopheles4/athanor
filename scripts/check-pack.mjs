@@ -15,23 +15,27 @@ const required = 'package/dist/index.d.ts';
 const [arg] = process.argv.slice(2);
 if (!arg) {
   console.error('usage: node scripts/check-pack.mjs <tarball>');
+  console.error('NEXT: Give the path of the tarball npm pack wrote.');
   process.exit(2);
 }
 const tarball = resolve(arg);
 const listed = spawnSync('tar', ['-tzf', basename(tarball)], { cwd: dirname(tarball), encoding: 'utf8', shell: false });
 if (listed.error || listed.status !== 0) {
-  console.error(`Could not list ${arg} with tar: ${listed.error?.message ?? listed.stderr.trim()}. Check that the file is a gzipped tarball and that tar is on the PATH.`);
+  console.error(`Could not list ${arg} with tar: ${listed.error?.message ?? listed.stderr.trim()}.`);
+  console.error('NEXT: Check that the file is a gzipped tarball and that tar is on the PATH.');
   process.exit(1);
 }
 const entries = listed.stdout.split(/\r?\n/).filter((line) => line !== '');
 const unexpected = entries.filter((entry) => !allowed.test(entry));
 let failed = false;
 if (unexpected.length > 0) {
-  console.error(`The package holds files that must not ship: ${unexpected.join(', ')}. Only bin/*.mjs, the .js, .mjs, .d.ts and .d.mts files directly under dist/, README.md, LICENSE and package.json may ship. Check the files list in package.json and what the build wrote to dist/.`);
+  console.error(`The package holds files that must not ship: ${unexpected.join(', ')}. Only bin/*.mjs, the .js, .mjs, .d.ts and .d.mts files directly under dist/, README.md, LICENSE and package.json may ship.`);
+  console.error('NEXT: Check the files list in package.json and what the build wrote to dist/.');
   failed = true;
 }
 if (!entries.includes(required)) {
-  console.error(`The package has no ${required}. Build dist/ with node scripts/build.mjs before packing.`);
+  console.error(`The package has no ${required}.`);
+  console.error('NEXT: Build dist/ with node scripts/build.mjs before packing.');
   failed = true;
 }
 if (failed) process.exit(1);

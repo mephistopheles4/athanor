@@ -19,8 +19,10 @@ const FLAG = '--host-fallback';
 // one is refused without being echoed.
 const PLAIN_REASON = /^[A-Za-z0-9 .,:;'()-]{1,80}$/;
 
-function fail(message) {
+// A refusal: what failed, then what to do instead on a NEXT: line.
+function fail(message, next) {
   console.error(message);
+  console.error(`NEXT: ${next}`);
   process.exit(2);
 }
 
@@ -30,17 +32,17 @@ const [tier, filter] = args.filter((a) => !a.startsWith(FLAG));
 // An unquoted reason reaches the runner as more words after the flag; one of
 // them would otherwise become the file filter.
 const stray = args.slice(args.findIndex((a) => a.startsWith(FLAG)) + 1).filter((a) => !a.startsWith(FLAG));
-if (!tiers[tier]) fail(`usage: node test/run.mjs <${Object.keys(tiers).join('|')}> [filter] [${FLAG}=<reason>]`);
+if (!tiers[tier]) fail(`usage: node test/run.mjs <${Object.keys(tiers).join('|')}> [filter] [${FLAG}=<reason>]`, 'Name a tier, such as node test/run.mjs fast.');
 if (flags.length > 0) {
   const [flag] = flags;
-  if (!flag.startsWith(`${FLAG}=`)) fail(`${FLAG} takes its reason after =, as ${FLAG}='<reason>'.`);
+  if (!flag.startsWith(`${FLAG}=`)) fail(`${FLAG} takes its reason after =.`, `Write it as ${FLAG}='<reason>'.`);
   const reason = flag.slice(FLAG.length + 1).trim();
-  if (reason === '') fail(`${FLAG} needs a reason: say in plain words why this run is on the host.`);
+  if (reason === '') fail(`${FLAG} needs a reason.`, 'Say in plain words why this run is on the host.');
   if (!PLAIN_REASON.test(reason) || reason.split(' ').some((w) => w.length > 24)) {
-    fail(`${FLAG} takes a short reason in plain words: at most 80 letters, digits, spaces and basic punctuation, no word over 24. Leave out paths, tokens and pasted errors.`);
+    fail(`${FLAG} takes a short reason in plain words: at most 80 letters, digits, spaces and basic punctuation, no word over 24.`, 'Leave out paths, tokens and pasted errors.');
   }
-  if (stray.length > 0) fail(`quote the ${FLAG} reason: it reached the runner as more than one argument.`);
-  if (tier !== 'fast') fail(`${FLAG} is for the fast tier only; the docker tier runs on the host anyway.`);
+  if (stray.length > 0) fail(`the ${FLAG} reason reached the runner as more than one argument, so it needs quotes.`, `Quote it, as ${FLAG}='<reason>'.`);
+  if (tier !== 'fast') fail(`${FLAG} is for the fast tier only; the docker tier runs on the host anyway.`, `Leave ${FLAG} off the docker tier.`);
   console.log(`host fallback: ${reason}`);
 }
 const built = spawnSync(process.execPath, [join(here, '..', 'scripts', 'build.mjs')], { stdio: 'inherit', shell: false });
@@ -54,6 +56,7 @@ const files = readdirSync(tiers[tier])
   .map((f) => join(tiers[tier], f));
 if (files.length === 0) {
   console.error(`no ${tier} test file matches "${filter}"`);
+  console.error(`NEXT: Give part of a file name in test/${tier}, or leave the filter out.`);
   console.log(`result: ${tier} fail`);
   process.exit(2);
 }
