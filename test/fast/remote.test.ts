@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions, RunResult } from '#dist/index.js';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
 import type { Fake } from '../helpers.ts';
 
 interface Row {
@@ -82,8 +82,8 @@ test('L2 L12 with no opt-out, an engine off this machine exits 125 before anythi
       const { result, docker } = await runRow(t, row);
       assert.equal(result.exitCode, 125, JSON.stringify(result));
       assert.equal(result.outcome, 'error');
-      assert.match(result.message!, /allowRemoteDocker/);
-      assert.match(result.message!, /DOCKER_HOST|DOCKER_CONTEXT|Docker context/);
+      assert.match(said(result), /allowRemoteDocker/);
+      assert.match(said(result), /DOCKER_HOST|DOCKER_CONTEXT|Docker context/);
       assert.deepEqual(contacted(docker), [], 'no call that contacts the engine');
       if (row.env?.DOCKER_HOST) assert.deepEqual(docker.calls(), [], 'a DOCKER_HOST engine needs no call at all');
     });
@@ -116,17 +116,17 @@ test('L6 allowRemoteDocker is set only by the machine configuration, as true or 
     const docker = fake(t);
     const result = await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix() });
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /unknown key "allowRemoteDocker"/);
+    assert.match(said(result), /unknown key "allowRemoteDocker"/);
   });
   await t.test('a non-boolean in the machine file', async (t) => {
     const { result } = await runRow(t, { name: 'string', env: remote, machine: { allowRemoteDocker: 'yes' } });
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /allowRemoteDocker must be true or false/);
+    assert.match(said(result), /allowRemoteDocker must be true or false/);
   });
   await t.test('an environment variable has no effect', async (t) => {
     const { result } = await runRow(t, { name: 'env', env: { ...remote, ATHANOR_ALLOW_REMOTE_DOCKER: 'true' } });
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /allowRemoteDocker/);
+    assert.match(said(result), /allowRemoteDocker/);
   });
 });
 
@@ -202,13 +202,13 @@ test('L8 a builder sent in clear, or whose transport athanor could not read, nee
   await t.test('with neither key, a remote plain tcp node names allowPlainTcp first, as the engine does', async (t) => {
     const { result } = await runRow(t, rows[0]!);
     assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(result.message!, /allowPlainTcp/);
+    assert.match(said(result), /allowPlainTcp/);
   });
   for (const row of rows) {
     await t.test(`refused with allowRemoteDocker alone: ${row.name}`, async (t) => {
       const { result, docker } = await runRow(t, { ...row, machine: remoteOptIn });
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, /allowPlainTcp/);
+      assert.match(said(result), /allowPlainTcp/);
       assert.equal(callsOf(docker.calls(), 'build').length, 0);
     });
     if (!row.passes) continue;
@@ -226,19 +226,19 @@ test('L13 a stopped engine says Start Docker, and each builder refusal says what
   await t.test('a stopped engine', async (t) => {
     const { result, docker } = await runRow(t, { name: 'down', scenario: { engineDown: true } });
     assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(result.message!, /Docker is not reachable.*Start Docker/s);
-    assert.doesNotMatch(result.message!, /allowRemoteDocker/);
+    assert.match(said(result), /Docker is not reachable.*Start Docker/s);
+    assert.doesNotMatch(said(result), /allowRemoteDocker/);
     assert.ok(!docker.calls().some((c) => c.args[0] === 'buildx'));
     assert.equal(callsOf(docker.calls(), 'build').length + callsOf(docker.calls(), 'run').length, 0);
   });
   await t.test('a remote builder names a local builder and the opt-out with the machine file', async (t) => {
     const { result } = await runRow(t, { name: 'far', scenario: { builderDriver: 'docker-container', builderEndpoints: ['ssh://10.0.0.5'] } });
-    assert.match(result.message!, /docker buildx use default/);
-    assert.match(result.message!, /"allowRemoteDocker": true in the machine configuration \(.*config\.json\)/);
+    assert.match(said(result), /docker buildx use default/);
+    assert.match(said(result), /"allowRemoteDocker": true in the machine configuration \(.*config\.json\)/);
   });
   await t.test('a builder athanor cannot inspect says to install or repair buildx', async (t) => {
     const { result } = await runRow(t, { name: 'broken', scenario: { buildxFails: true } });
-    assert.match(result.message!, /install or repair buildx/i);
+    assert.match(said(result), /install or repair buildx/i);
   });
 });
 
@@ -284,8 +284,8 @@ test('L4 no user name, password or control character from an endpoint is shown',
   await t.test('a context host with a control character is shown escaped', async (t) => {
     const { result } = await runRow(t, { name: 'esc', scenario: { contextHost: 'tcp://10.0.0.5:2376\u001b[31m', contextTls: tls } });
     assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.ok(!result.message!.includes('\u001b'));
-    assert.match(result.message!, /\\x1b\[31m/);
+    assert.ok(!said(result).includes('\u001b'));
+    assert.match(said(result), /\\x1b\[31m/);
   });
 });
 
@@ -343,7 +343,7 @@ test('L7 the opt-out does not let a plain tcp engine through', async (t) => {
     await t.test(host, async (t) => {
       const { result, docker } = await runRow(t, { name: 'plain', env: { DOCKER_HOST: host }, machine: remoteOptIn });
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, /DOCKER_HOST.*without TLS.*allowPlainTcp/s);
+      assert.match(said(result), /DOCKER_HOST.*without TLS.*allowPlainTcp/s);
       assert.deepEqual(docker.calls(), []);
     });
   }

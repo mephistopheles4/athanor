@@ -96,10 +96,14 @@ test('H3 the runner takes --host-fallback=<reason> on the fast tier only, prints
     [['fast', '--host-fallback=a supercalifragilisticexpia word'], /plain words/],
     [['fast', `--host-fallback=${'word '.repeat(17)}`], /plain words/],
     [['docker', '--host-fallback=docker is stopped'], /fast tier only/],
+    // ATH-25: a bad tier is refused with its way out too.
+    [['nope'], /^usage: node test\/run\.mjs <fast\|docker>/],
   ] as const) {
     const r = runs(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, why);
+    // ATH-25: the refusal is one line, then its way out on a NEXT: line.
+    assert.match(r.stderr, /^[^\n]+\nNEXT: \S[^\n]*\n$/, args.join(' '));
     assert.doesNotMatch(r.stdout + r.stderr, /secret/);
   }
 });

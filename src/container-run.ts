@@ -41,6 +41,8 @@ export interface Ran {
   outcome: Outcome;
   exitCode: number;
   message?: string;
+  // With message on an error: what to do instead.
+  next?: string;
   // Set when Docker reports that the memory limit killed a process: the
   // container's own exit. Not 137 means the test exited on its own after
   // another process was killed (ADR 0030).
@@ -130,16 +132,17 @@ export async function runContainer(o: ContainerRun): Promise<Handed> {
   if (interrupted) return handed({ ...base, outcome: 'interrupted', exitCode: EXIT.interrupted });
   if (timedOut) return handed({ ...base, outcome: 'timeout', exitCode: EXIT.timeout });
   if (a.code !== 0) {
-    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `git archive of the snapshot failed (exit ${a.code}), so the test did not run on the whole snapshot.` });
+    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `git archive of the snapshot failed (exit ${a.code}), so the test did not run on the whole snapshot.`, next: 'Read git\'s message above, fix what it names, then run again.' });
   }
   if (!filter.seen) {
-    const why = c.code === 125
-      ? 'docker run failed before the test started. Its message is above.'
-      : `the container did not print athanor's start marker. Either the snapshot could not be unpacked, or the image breaks athanor's image contract: it needs sh and tar, and an ENTRYPOINT must run the arguments it is given.${o.added?.length ? ' A run with a base also needs git in the image, 2.29 or later for a sha256 repo.' : ''}`;
-    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `The test never started: ${why}` });
+    const [why, next] = c.code === 125
+      ? ['docker run failed before the test started. Its message is above.', 'Fix what docker run\'s message names, then run again.']
+      : [`the container did not print athanor's start marker. Either the snapshot could not be unpacked, or the image breaks athanor's image contract: it needs sh and tar, and an ENTRYPOINT must run the arguments it is given.${o.added?.length ? ' A run with a base also needs git in the image, 2.29 or later for a sha256 repo.' : ''}`,
+        `Fix the image: give it sh and tar${o.added?.length ? ', and git' : ''}, and an ENTRYPOINT that runs the arguments it is given (or none). Then run again.`];
+    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `The test never started: ${why}`, next });
   }
   if (!state) {
-    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: 'athanor could not read how the container ended (docker inspect failed). Check that Docker is still running.' });
+    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: 'athanor could not read how the container ended (docker inspect failed).', next: 'Check that Docker is still running, then run again.' });
   }
   if (state.oom) return handed({ ...base, outcome: 'memory', exitCode: EXIT.memory, containerExitCode: state.exitCode });
   return handed({ ...base, outcome: state.exitCode === 0 ? 'pass' : 'fail', exitCode: state.exitCode });

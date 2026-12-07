@@ -41,7 +41,8 @@ for (const dir of dirs) {
   }
 }
 if (failures) {
-  console.error(`source check: ${failures} shell use${failures === 1 ? '' : 's'} found. Start child processes from an argument array with shell: false.`);
+  console.error(`source check: ${failures} shell use${failures === 1 ? '' : 's'} found.`);
+  console.error('NEXT: Start child processes from an argument array with shell: false.');
   process.exit(1);
 }
 console.log('source check: no shell use found.');

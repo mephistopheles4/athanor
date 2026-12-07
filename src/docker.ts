@@ -96,13 +96,13 @@ async function engineEndpoint(docker: DockerCommand, env: NodeJS.ProcessEnv): Pr
   }
   const r = await call([...docker, 'context', 'inspect'], { env });
   if (r.code !== 0) {
-    throw new AthanorError(`Docker is not reachable: docker context inspect failed (${firstLine(r.stderr) || `exit ${r.code}`}). Start Docker, then run again.`);
+    throw new AthanorError(`Docker is not reachable: docker context inspect failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
   let context: DockerContext | undefined;
   try {
     context = JSON.parse(r.stdout)[0];
   } catch {
-    throw new AthanorError('docker context inspect gave output athanor cannot read. Check your Docker install.');
+    throw new AthanorError('docker context inspect gave output athanor cannot read.', 'Check your Docker install: run docker context inspect yourself and repair what it reports, then run again.');
   }
   const endpoint = context?.Endpoints?.docker ?? {};
   const material = context?.TLSMaterial?.docker ?? [];
@@ -155,13 +155,13 @@ export async function prepareDocker(
   const local = isLocal(endpoint.host);
   // Before the plain tcp advice, which would lead to this refusal anyway.
   if (localOnly && !local) {
-    throw new AthanorError(`athanor serve needs a Docker engine on this machine: it mounts your working tree and opens a port on 127.0.0.1. ${endpoint.setting} is a Docker engine at ${shownValue(endpoint.host) || 'an address athanor cannot read'}. Use a Docker engine on this machine.`);
+    throw new AthanorError(`athanor serve needs a Docker engine on this machine: it mounts your working tree and opens a port on 127.0.0.1. ${endpoint.setting} is a Docker engine at ${shownValue(endpoint.host) || 'an address athanor cannot read'}.`, `Use a Docker engine on this machine: unset ${endpoint.setting} or point it at a local engine, then run again.`);
   }
   if (!allowPlainTcp && isPlainRemoteTcp(endpoint)) {
-    throw new AthanorError(`${endpoint.setting} is a plain tcp endpoint without TLS verification, so the snapshot, the build context and the test output would cross the network unencrypted. Use ssh://, tcp with TLS verification (DOCKER_TLS_VERIFY=1), or a local engine. On a network you trust, you can allow it with "allowPlainTcp": true in the machine configuration (${machineFile}).`);
+    throw new AthanorError(`${endpoint.setting} is a plain tcp endpoint without TLS verification, so the snapshot, the build context and the test output would cross the network unencrypted.`, `Use ssh://, tcp with TLS verification (DOCKER_TLS_VERIFY=1), or a local engine. On a network you trust, you can allow it with "allowPlainTcp": true in the machine configuration (${machineFile}).`);
   }
   if (!allowRemoteDocker && !local) {
-    throw new AthanorError(`${endpoint.setting} is a Docker engine at ${shownValue(endpoint.host) || 'an address athanor cannot read'}, which is not on this machine, so your build context and snapshot, uncommitted changes included, would go to that machine. Use a Docker engine on this machine, or set "allowRemoteDocker": true in the machine configuration (${machineFile}).`);
+    throw new AthanorError(`${endpoint.setting} is a Docker engine at ${shownValue(endpoint.host) || 'an address athanor cannot read'}, which is not on this machine, so your build context and snapshot, uncommitted changes included, would go to that machine.`, `Use a Docker engine on this machine, or set "allowRemoteDocker": true in the machine configuration (${machineFile}).`);
   }
   if (!local) {
     notices.push(`using a Docker engine on another machine, ${shownValue(endpoint.host)} (from ${endpoint.setting}): your build context and snapshot go there.`);
@@ -171,7 +171,7 @@ export async function prepareDocker(
   const pinned: NodeJS.ProcessEnv = endpoint.context !== undefined ? { ...env, DOCKER_CONTEXT: endpoint.context } : { ...env };
   const version = await call([...docker, 'version', '--format', '{{.Server.Version}}'], { env: pinned });
   if (version.code !== 0) {
-    throw new AthanorError(`Docker is not reachable: docker version failed (${firstLine(version.stderr) || `exit ${version.code}`}). Start Docker, then run again.`);
+    throw new AthanorError(`Docker is not reachable: docker version failed (${firstLine(version.stderr) || `exit ${version.code}`}).`, 'Start Docker, then run again.');
   }
   const builder = await checkBuilder(docker, pinned, { allowPlainTcp, allowRemoteDocker, machineFile }, endpoint);
   if (builder.notice) notices.push(builder.notice);
@@ -289,7 +289,7 @@ async function checkBuilder(
   if (!read) {
     const why = inspect.code !== 0 ? `docker buildx inspect failed (${firstLine(inspect.stderr) || `exit ${inspect.code}`})` : 'docker buildx inspect gave output athanor cannot read';
     if (!allowRemoteDocker || !allowPlainTcp) {
-      throw new AthanorError(`${setting} could not be inspected: ${why}. athanor cannot tell where your build context would go, or whether it would be encrypted. Install or repair buildx, or set both "allowRemoteDocker": true and "allowPlainTcp": true in the machine configuration (${machineFile}).`);
+      throw new AthanorError(`${setting} could not be inspected: ${why}. athanor cannot tell where your build context would go, or whether it would be encrypted.`, `Install or repair buildx, or set both "allowRemoteDocker": true and "allowPlainTcp": true in the machine configuration (${machineFile}).`);
     }
     // No name was read: the pin keeps BUILDX_BUILDER when it is set, and
     // otherwise the run is unpinned for the builder and says so.
@@ -317,10 +317,10 @@ async function checkBuilder(
   }
   // Plain tcp first, as for the engine.
   if (plain && !allowPlainTcp) {
-    throw new AthanorError(`${setting} (driver ${shownValue(read.driver)}) is reached over plain tcp without TLS verification, or by a way athanor cannot read, so your build context could cross the network unencrypted. Use a builder on this machine, over ssh or tcp with TLS verification, or on a network you trust set "allowPlainTcp": true in the machine configuration (${machineFile}).`);
+    throw new AthanorError(`${setting} (driver ${shownValue(read.driver)}) is reached over plain tcp without TLS verification, or by a way athanor cannot read, so your build context could cross the network unencrypted.`, `Use a builder on this machine, over ssh or tcp with TLS verification, or on a network you trust set "allowPlainTcp": true in the machine configuration (${machineFile}).`);
   }
   if (away !== null && !allowRemoteDocker) {
-    throw new AthanorError(`${setting} (driver ${shownValue(read.driver)}) builds at ${shownValue(away)}, which is not on this machine, so your build context would go there. Switch to a builder on this machine (for example docker buildx use default), or set ${optIn}.`);
+    throw new AthanorError(`${setting} (driver ${shownValue(read.driver)}) builds at ${shownValue(away)}, which is not on this machine, so your build context would go there.`, `Switch to a builder on this machine (for example docker buildx use default), or set ${optIn}.`);
   }
   // The engine notice already names the engine's own docker builder.
   const notice = away !== null && !own
@@ -341,7 +341,7 @@ export async function clearSlotContainer(docker: DockerCommand, name: string, en
   const r = await call([...docker, 'container', 'inspect', '--format', '{{json .Config.Labels}}', name], { env });
   if (r.code !== 0) {
     if (noSuch(r.stderr)) return;
-    throw new AthanorError(`athanor could not check for an old container named ${name}: ${firstLine(r.stderr)}.`);
+    throw new AthanorError(`athanor could not check for an old container named ${name}: ${firstLine(r.stderr)}.`, 'Check that Docker is running, then run again.');
   }
   let labels: Record<string, string> = {};
   try {
@@ -350,11 +350,11 @@ export async function clearSlotContainer(docker: DockerCommand, name: string, en
     labels = {};
   }
   if (labels['athanor.slot'] === undefined) {
-    throw new AthanorError(`A container named ${name} exists without athanor's label, so athanor leaves it alone and cannot use this slot. Rename or remove that container yourself.`);
+    throw new AthanorError(`A container named ${name} exists without athanor's label, so athanor leaves it alone and cannot use this slot.`, 'Rename or remove that container yourself, then run again.');
   }
   const rm = await call([...docker, 'rm', '-f', name], { env });
   if (rm.code !== 0 && !noSuch(rm.stderr)) {
-    throw new AthanorError(`athanor could not remove the old container ${name}: ${firstLine(rm.stderr)}. Remove it yourself, then run again.`);
+    throw new AthanorError(`athanor could not remove the old container ${name}: ${firstLine(rm.stderr)}.`, `Remove it yourself with docker rm -f -v ${name}, then run again.`);
   }
 }
 
@@ -378,7 +378,7 @@ export async function readExit(docker: DockerCommand, name: string, env?: NodeJS
 export async function listSlotContainers(docker: DockerCommand): Promise<{ name: string; slot: number; image: string }[]> {
   const r = await call([...docker, 'ps', '-a', '--filter', 'label=athanor.slot', '--format', '{{.Names}}\t{{.Label "athanor.slot"}}\t{{.Image}}']);
   if (r.code !== 0) {
-    throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}). Start Docker, then run again.`);
+    throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
   return r.stdout.split('\n').map((l: string) => l.trim()).filter(Boolean).map((line: string) => {
     const [name, slot, image] = line.split('\t');
@@ -389,7 +389,7 @@ export async function listSlotContainers(docker: DockerCommand): Promise<{ name:
 export async function listAthanorImages(docker: DockerCommand): Promise<string[]> {
   const r = await call([...docker, 'images', '--format', '{{.Repository}}:{{.Tag}}', 'athanor']);
   if (r.code !== 0) {
-    throw new AthanorError(`Docker is not reachable: docker images failed (${firstLine(r.stderr) || `exit ${r.code}`}). Start Docker, then run again.`);
+    throw new AthanorError(`Docker is not reachable: docker images failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
   return r.stdout.split('\n').map((l: string) => l.trim()).filter(Boolean);
 }
@@ -404,7 +404,7 @@ export async function removeImage(docker: DockerCommand, tag: string): Promise<b
 // The image's WORKDIR, or null when Docker answers with something that is not a string.
 export async function readWorkdir(docker: DockerCommand, tag: string, env?: NodeJS.ProcessEnv): Promise<string | null> {
   const r = await call([...docker, 'image', 'inspect', '--format', '{{json .Config.WorkingDir}}', tag], { env });
-  if (r.code !== 0) throw new AthanorError(`athanor could not read the image's WORKDIR: ${firstLine(r.stderr) || `docker image inspect exit ${r.code}`}. Check that Docker is running, then run again.`);
+  if (r.code !== 0) throw new AthanorError(`athanor could not read the image's WORKDIR: ${firstLine(r.stderr) || `docker image inspect exit ${r.code}`}.`, 'Check that Docker is running, then run again.');
   try {
     const value: unknown = JSON.parse(r.stdout.trim());
     return typeof value === 'string' ? value : null;
@@ -418,7 +418,7 @@ export async function readWorkdir(docker: DockerCommand, tag: string, env?: Node
 export async function runWritableCheck(docker: DockerCommand, args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
   const r = await call([...docker, ...args], { env });
   if (r.code !== 0) {
-    throw new AthanorError(`athanor could not check the writable folders in the image: ${firstLine(r.stderr) || `docker run exit ${r.code}`}. The image needs sh. Check that Docker is running, then run again.`);
+    throw new AthanorError(`athanor could not check the writable folders in the image: ${firstLine(r.stderr) || `docker run exit ${r.code}`}. The image needs sh.`, 'Check that Docker is running and that the image has sh, then run again.');
   }
   return r.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
 }
@@ -438,7 +438,7 @@ export async function clearServerContainer(docker: DockerCommand, name: string, 
   const r = await call([...docker, 'container', 'inspect', '--format', '{{json .Config.Labels}}', name], { env });
   if (r.code !== 0) {
     if (noSuch(r.stderr)) return false;
-    throw new AthanorError(`athanor could not check for an old container named ${name}: ${firstLine(r.stderr)}. Check that Docker is running, then run again.`);
+    throw new AthanorError(`athanor could not check for an old container named ${name}: ${firstLine(r.stderr)}.`, 'Check that Docker is running, then run again.');
   }
   let labels: Record<string, string> = {};
   try {
@@ -447,7 +447,7 @@ export async function clearServerContainer(docker: DockerCommand, name: string, 
     labels = {};
   }
   if (labels['athanor.server'] === undefined) {
-    throw new AthanorError(`A container named ${name} exists without athanor's label, so athanor leaves it alone and cannot use this server lock. Rename or remove that container yourself.`);
+    throw new AthanorError(`A container named ${name} exists without athanor's label, so athanor leaves it alone and cannot use this server lock.`, 'Rename or remove that container yourself, then run again.');
   }
   await removeServerContainer(docker, name, env, true);
   return true;
@@ -458,7 +458,7 @@ export async function clearServerContainer(docker: DockerCommand, name: string, 
 export async function removeServerContainer(docker: DockerCommand, name: string, env?: NodeJS.ProcessEnv, strict = false): Promise<void> {
   const rm = await call([...docker, 'rm', '-f', '-v', name], { env });
   if (strict && rm.code !== 0 && !noSuch(rm.stderr)) {
-    throw new AthanorError(`athanor could not remove the old container ${name}: ${firstLine(rm.stderr)}. Remove it yourself with docker rm -f -v ${name}, then run again.`);
+    throw new AthanorError(`athanor could not remove the old container ${name}: ${firstLine(rm.stderr)}.`, `Remove it yourself with docker rm -f -v ${name}, then run again.`);
   }
 }
 
@@ -466,7 +466,7 @@ export async function removeServerContainer(docker: DockerCommand, name: string,
 export async function listServerContainers(docker: DockerCommand): Promise<{ name: string; server: number; image: string }[]> {
   const r = await call([...docker, 'ps', '-a', '--filter', 'label=athanor.server', '--format', '{{.Names}}\t{{.Label "athanor.server"}}\t{{.Image}}']);
   if (r.code !== 0) {
-    throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}). Start Docker, then run again.`);
+    throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
   return r.stdout.split('\n').map((l: string) => l.trim()).filter(Boolean).map((line: string) => {
     const [name, server, image] = line.split('\t');

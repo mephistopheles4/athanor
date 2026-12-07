@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions, RunResult } from '#dist/index.js';
 import type { Call } from '../helpers.ts';
-import { makeRepo, isolate, fake, uniquePrefix, callsOf, withCommands } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, withCommands } from '../helpers.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -79,7 +79,7 @@ test('N3 a process limit above maxProcesses exits 125 naming the key, the ceilin
       const repo = makeRepo(t, { athanor: row.athanor });
       const { result, calls } = await runIn(t, repo, row.run);
       assertSetupError(result, calls);
-      assert.equal(result.message, row.says(home));
+      assert.equal(said(result), row.says(home));
     });
   }
 
@@ -111,8 +111,8 @@ test('N4 processes and maxProcesses must be whole numbers from 16 to 4194304, in
         const repo = makeRepo(t, { athanor: place.set(home, value) });
         const { result, calls } = await runIn(t, repo);
         assertSetupError(result, calls);
-        assert.match(result.message!, place.says);
-        assert.ok(result.message!.includes(`${place.key} ${rule}`), result.message);
+        assert.match(said(result), place.says);
+        assert.ok(said(result).includes(`${place.key} ${rule}`), result.message);
       });
     }
   }
@@ -139,6 +139,6 @@ test('N4 processes and maxProcesses must be whole numbers from 16 to 4194304, in
     const repo = makeRepo(t, { athanor: withCommands({ test: ['true'] }, { maxProcesses: 4096 }) });
     const { result, calls } = await runIn(t, repo);
     assertSetupError(result, calls);
-    assert.match(result.message!, /has an unknown key "maxProcesses"/);
+    assert.match(said(result), /has an unknown key "maxProcesses"/);
   });
 });

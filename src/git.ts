@@ -99,7 +99,7 @@ const HISTORY = 'Check that git fsck finds the repo sound, then run again.';
 async function git(args: string[], { cwd, env, what, next = 'Fix what git reports, then run again.' }: { cwd: string; env?: Env; what: string; next?: string }): Promise<string> {
   const r = await call(['git', ...args], { cwd, env });
   if (r.code !== 0) {
-    throw new AthanorError(`git could not ${what}: ${firstLine(r.stderr) || `exit ${r.code}`}. ${next}`);
+    throw new AthanorError(`git could not ${what}: ${firstLine(r.stderr) || `exit ${r.code}`}.`, next);
   }
   return r.stdout;
 }
@@ -118,7 +118,7 @@ async function gitFed(args: string[], { cwd, env, input, what, signal }: { cwd: 
   const r = await started.done;
   signal?.removeEventListener('abort', kill);
   if (r.code !== 0) {
-    throw new AthanorError(`git could not ${what}: ${firstLine(r.stderr) || `exit ${r.code}`}. Check that the disk has room and that git fsck finds the repo sound, then run again.`);
+    throw new AthanorError(`git could not ${what}: ${firstLine(r.stderr) || `exit ${r.code}`}.`, 'Check that the disk has room and that git fsck finds the repo sound, then run again.');
   }
   return r.stdout;
 }
@@ -127,16 +127,16 @@ async function gitFed(args: string[], { cwd, env, input, what, signal }: { cwd: 
 export async function repoRoot(cwd: string): Promise<string> {
   const top = await call(['git', 'rev-parse', '--show-toplevel'], { cwd });
   if (top.code !== 0) {
-    throw new AthanorError('This folder is not inside a git repository. Run athanor from inside the repo you want to test.');
+    throw new AthanorError('This folder is not inside a git repository.', 'Run athanor from inside the repo you want to test.');
   }
   const root = resolve(top.stdout.trim());
   const head = await call(['git', 'rev-parse', '--verify', '-q', 'HEAD'], { cwd: root });
   if (head.code !== 0) {
-    throw new AthanorError('This repo has no commits yet, so there is nothing to snapshot. Make a first commit, then run again.');
+    throw new AthanorError('This repo has no commits yet, so there is nothing to snapshot.', 'Make a first commit, then run again.');
   }
   const unmerged = await call(['git', 'ls-files', '-u'], { cwd: root });
   if (unmerged.stdout.trim() !== '') {
-    throw new AthanorError('This repo has unmerged paths from a merge or rebase in progress. Resolve them, then run again.');
+    throw new AthanorError('This repo has unmerged paths from a merge or rebase in progress.', 'Resolve them, then run again.');
   }
   return root;
 }
@@ -255,49 +255,49 @@ export async function resolveBase(
     const inFull = name === '@' || name.endsWith('HEAD')
       ? ''
       : `, or name it in full, such as refs/tags/${name} or refs/remotes/origin/${name}${fromKey ? '' : ` (refs/heads/${name} for a local branch)`}`;
-    throw new AthanorError(`${label} names a pseudo ref such as HEAD, not a branch, a remote-tracking branch or a tag. Name one of those, such as origin/main${inFull}.`);
+    throw new AthanorError(`${label} names a pseudo ref such as HEAD, not a branch, a remote-tracking branch or a tag.`, `Name one of those, such as origin/main${inFull}.`);
   }
   const resolved = await call(['git', '-c', 'core.warnAmbiguousRefs=true', 'rev-parse', '--verify', '--quiet', '--symbolic-full-name', '--end-of-options', name], { cwd: root, env });
   const lines = resolved.stdout.split('\n').filter(Boolean);
   const ref = lines.length === 1 ? (lines[0] as string) : '';
   if (ref === '') {
     if (/ambiguous/.test(resolved.stderr)) {
-      throw new AthanorError(`${label} is ambiguous: more than one ref has that name. Name it in full, such as refs/remotes/origin/main.`);
+      throw new AthanorError(`${label} is ambiguous: more than one ref has that name.`, 'Name it in full, such as refs/remotes/origin/main.');
     }
-    throw new AthanorError(`${label} names nothing athanor can carry. If it is a remote-tracking branch, fetch it, or name a ref that exists.`);
+    throw new AthanorError(`${label} names nothing athanor can carry.`, 'If it is a remote-tracking branch, fetch it, or name a ref that exists.');
   }
   if (ref.includes(' ')) {
-    throw new AthanorError(`${label} resolves to "${ref}", a name with a space. Name the branch you mean directly.`);
+    throw new AthanorError(`${label} resolves to "${ref}", a name with a space.`, 'Name the branch you mean directly.');
   }
   if (!CARRIED_PREFIXES.some((p) => ref.startsWith(p))) {
-    throw new AthanorError(`${label} resolves to ${ref}, which is not a branch, a remote-tracking branch or a tag. Name one of those, such as origin/main.`);
+    throw new AthanorError(`${label} resolves to ${ref}, which is not a branch, a remote-tracking branch or a tag.`, 'Name one of those, such as origin/main.');
   }
   const asGiven = [name, `refs/${name}`, `refs/heads/${name}`, `refs/tags/${name}`, `refs/remotes/${name}`];
   if (!asGiven.includes(ref)) {
-    throw new AthanorError(`${label} goes through a symbolic ref to ${ref}, and only that name would exist inside the container. Name ${ref} directly.`);
+    throw new AthanorError(`${label} goes through a symbolic ref to ${ref}, and only that name would exist inside the container.`, `Name ${ref} directly.`);
   }
   if (fromKey && ref.startsWith('refs/heads/')) {
-    throw new AthanorError(`${label} names the local branch ${ref}, but a command's base may name only a remote-tracking branch or a tag. Name one, such as origin/main, or pass a local branch with --base.`);
+    throw new AthanorError(`${label} names the local branch ${ref}, but a command's base may name only a remote-tracking branch or a tag.`, 'Name one, such as origin/main, or pass a local branch with --base.');
   }
   if (ref === BASE_BRANCH || ref.startsWith(`${BASE_BRANCH}/`)) {
-    throw new AthanorError(`${label} resolves to ${ref}, which is reserved for the snapshot's own branch in the container. Name another ref.`);
+    throw new AthanorError(`${label} resolves to ${ref}, which is reserved for the snapshot's own branch in the container.`, 'Name another ref.');
   }
   const tip = (await git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], { cwd: root, env, what: `read the commit ${ref} points at`, next: 'Name a ref that points at a commit, then run again.' })).trim();
 
   const shallow = (await git(['rev-parse', '--is-shallow-repository'], { cwd: root, env, what: 'check whether the repo is shallow' })).trim();
   if (shallow !== 'false') {
-    throw new AthanorError(`This repo is a shallow clone, so the history a base needs may be cut short. Run git fetch --unshallow, then run again.`);
+    throw new AthanorError('This repo is a shallow clone, so the history a base needs may be cut short.', 'Run git fetch --unshallow, then run again.');
   }
   // A partial clone lacks some of the history's files, and git would fetch them
   // from its remote; on git below 2.45 this refusal is the only guard.
   const partial = await call(['git', 'config', '--get', 'extensions.partialClone'], { cwd: root, env });
   const promisors = await call(['git', 'config', '--type=bool', '--get-regexp', '^remote\\..*\\.promisor$'], { cwd: root, env });
   if (promisors.code !== 0 && promisors.code !== 1) {
-    throw new AthanorError(`git could not read this repo's remote settings: ${firstLine(promisors.stderr) || `exit ${promisors.code}`}. Fix the repo's git config, then run again.`);
+    throw new AthanorError(`git could not read this repo's remote settings: ${firstLine(promisors.stderr) || `exit ${promisors.code}`}.`, 'Fix the repo\'s git config, then run again.');
   }
   const promised = promisors.stdout.split('\n').some((l) => / true$/.test(l));
   if (partial.stdout.trim() !== '' || promised) {
-    throw new AthanorError('This repo is a partial clone, so some of the history a base needs may be missing, and git would fetch it. Use a full clone, or unset the remote\'s promisor and partialclonefilter settings (and extensions.partialClone, if set) and fetch again with --refetch, then run again.');
+    throw new AthanorError('This repo is a partial clone, so some of the history a base needs may be missing, and git would fetch it.', 'Use a full clone, or unset the remote\'s promisor and partialclonefilter settings (and extensions.partialClone, if set) and fetch again with --refetch, then run again.');
   }
 
   const head = snap.from === 'stash'
@@ -310,15 +310,15 @@ export async function resolveBase(
   const mergeBases = all.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
   if (mergeBases.length === 0 || !mergeBases.every((id) => HEX.test(id))) {
     if (all.code === 1 || (all.code === 0 && mergeBases.length === 0)) {
-      throw new AthanorError(`${label} has no merge base with this branch: their histories are unrelated. Name a base this branch was made from.`);
+      throw new AthanorError(`${label} has no merge base with this branch: their histories are unrelated.`, 'Name a base this branch was made from.');
     }
-    throw new AthanorError(`git could not find the merge base of ${label} and HEAD: ${firstLine(all.stderr) || `exit ${all.code}`}. ${HISTORY}`);
+    throw new AthanorError(`git could not find the merge base of ${label} and HEAD: ${firstLine(all.stderr) || `exit ${all.code}`}.`, HISTORY);
   }
   const mergeBase = (await git(['merge-base', tip, head], { cwd: root, env, what: 'find the merge base', next: HISTORY })).trim();
 
   const held = await git(['ls-tree', '--name-only', snap.id, '--', BASE_FOLDER], { cwd: root, env, what: `check the snapshot for ${BASE_FOLDER}` });
   if (held.trim() !== '') {
-    throw new AthanorError(`The snapshot holds a path named ${BASE_FOLDER}, which athanor keeps for carrying the base. Rename it, then run again.`);
+    throw new AthanorError(`The snapshot holds a path named ${BASE_FOLDER}, which athanor keeps for carrying the base.`, 'Rename it, then run again.');
   }
   return { ref, tip, head, mergeBases, mergeBase };
 }
@@ -354,7 +354,7 @@ export async function packBase(
   const hashes = (await gitFed(['-c', 'pack.packSizeLimit=0', 'pack-objects', '-q', join(dir, 'base')], { cwd: root, env, input: objects, what: 'build the pack of the base\'s history', signal }))
     .split('\n').filter(Boolean);
   if (hashes.length !== 1 || !HEX.test(hashes[0] as string)) {
-    throw new AthanorError('git did not build one pack of the base\'s history, as athanor asked. Check the repo\'s pack settings, then run again.');
+    throw new AthanorError('git did not build one pack of the base\'s history, as athanor asked.', 'Check the repo\'s pack settings, then run again.');
   }
   const files = { pack: join(dir, 'pack'), shallow: join(dir, 'shallow'), refs: join(dir, 'refs'), tree: join(dir, 'tree') };
   onDisk(() => {
@@ -374,7 +374,7 @@ function onDisk(step: () => void): void {
     step();
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'an unknown error';
-    throw new AthanorError(`athanor could not write the base's pack in its state folder (${code}). If the disk is full, free some space; then run again.`);
+    throw new AthanorError(`athanor could not write the base's pack in its state folder (${code}).`, 'If the disk is full, free some space; then run again.');
   }
 }
 
@@ -401,7 +401,7 @@ function sideFiles(configFolder: string, folder: string, under = ''): string[] {
     }
     if (stat.isDirectory()) found.push(...sideFiles(configFolder, folder, path));
     else if (stat.isFile()) found.push(path);
-    else throw new AthanorError(`"${showName(`${base}${path}`)}" in the configuration folder is not a regular file or folder (a link, say). Replace it with one, or move it out of the context.`);
+    else throw new AthanorError(`"${showName(`${base}${path}`)}" in the configuration folder is not a regular file or folder (a link, say).`, 'Replace it with one, or move it out of the context.');
   }
   return found;
 }
@@ -409,7 +409,7 @@ function sideFiles(configFolder: string, folder: string, under = ''): string[] {
 // The error's code and never its path, which holds the account name.
 function unreadable(path: string, error: unknown): AthanorError {
   const code = (error as NodeJS.ErrnoException).code ?? 'an unknown error';
-  return new AthanorError(`"${showName(path)}" in the configuration folder could not be read (${code}). Make it one you can read, then run again.`);
+  return new AthanorError(`"${showName(path)}" in the configuration folder could not be read (${code}).`, 'Make it one you can read, then run again.');
 }
 
 // A configuration-side file, read once and written to the run's object folder
@@ -453,7 +453,7 @@ export async function buildContext(
     const writeArgs = context === '.' ? ['write-tree'] : ['write-tree', `--prefix=${context}/`];
     const contextTree = await call(['git', ...writeArgs], { cwd: root, env });
     if (contextTree.code !== 0) {
-      throw new AthanorError(`The context folder "${context}" has no tracked files. Add the files the image build needs to git.`);
+      throw new AthanorError(`The context folder "${context}" has no tracked files.`, 'Add the files the image build needs to git, then run again.');
     }
     tree = contextTree.stdout.trim();
   }
@@ -474,14 +474,14 @@ export async function buildContext(
     }
     if (sideDockerfile !== undefined) {
       if (await taken(root, inputEnv, dockerfileInContext)) {
-        throw new AthanorError(`athanor puts the configuration folder's Dockerfile at "${dockerfileInContext}" in the build context, where a file or folder already is. Rename it.`);
+        throw new AthanorError(`athanor puts the configuration folder's Dockerfile at "${dockerfileInContext}" in the build context, where a file or folder already is.`, 'Rename it.');
       }
       await addSide(await sideEntry(root, scratch, configFolder, sideDockerfile, dockerfileInContext));
     }
     for (const input of inputs) {
       if (typeof input !== 'string') {
         if (await taken(root, inputEnv, input.config)) {
-          throw new AthanorError(`The inputs file "${showName(input.config)}" from the configuration folder would land on "${showName(input.config)}" in the build context, where a file or folder already is. Rename one of them.`);
+          throw new AthanorError(`The inputs file "${showName(input.config)}" from the configuration folder would land on "${showName(input.config)}" in the build context, where a file or folder already is.`, 'Rename one of them.');
         }
         await addSide(await sideEntry(root, scratch, configFolder, input.config, input.config));
         continue;
@@ -491,15 +491,15 @@ export async function buildContext(
       const entries = (await git(['ls-files', '-s', '-z', '--', input], { cwd: root, env: indexEnv, what: `check the inputs file "${input}"` }))
         .split('\0').filter(Boolean);
       if (entries.length === 0) {
-        throw new AthanorError(`The inputs file "${input}" is not tracked by git, so athanor will not send it to the build. Add it to git, or remove it from inputs.`);
+        throw new AthanorError(`The inputs file "${input}" is not tracked by git, so athanor will not send it to the build.`, 'Add it to git, or remove it from inputs.');
       }
       // One entry for exactly this path; anything else means a folder.
       const tracked = entries[0];
       if (entries.length > 1 || tracked.slice(tracked.indexOf('\t') + 1) !== input) {
-        throw new AthanorError(`The inputs entry "${input}" is a folder. List each file the build needs in inputs.`);
+        throw new AthanorError(`The inputs entry "${input}" is a folder.`, 'List each file the build needs in inputs.');
       }
       if (await taken(root, inputEnv, input)) {
-        throw new AthanorError(`The inputs file "${input}" would land on "${input}" in the build context, where a file or folder already is. Rename one of them.`);
+        throw new AthanorError(`The inputs file "${input}" would land on "${input}" in the build context, where a file or folder already is.`, 'Rename one of them.');
       }
       const blob = (await git(['hash-object', '-w', `--path=${input}`, '--', input], { cwd: root, env: inputEnv, what: `read the inputs file "${input}"` })).trim();
       // The mode git records; Windows reports no executable bits.
@@ -510,7 +510,7 @@ export async function buildContext(
   }
   const listed = await git(['ls-tree', '--name-only', tree, '--', dockerfileInContext], { cwd: root, env: scratch.objectsEnv, what: 'find the Dockerfile' });
   if (listed.trim() === '') {
-    throw new AthanorError(`The Dockerfile "${dockerfileInContext}" is not tracked by git under the context folder. Add it to git, then run again.`);
+    throw new AthanorError(`The Dockerfile "${dockerfileInContext}" is not tracked by git under the context folder.`, 'Add it to git, then run again.');
   }
   const fixed = {
     ...scratch.objectsEnv,

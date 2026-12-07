@@ -10,7 +10,7 @@ import { writeFileSync, symlinkSync, appendFileSync, chmodSync, existsSync } fro
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { run } from '#dist/index.js';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, tarFile, tarNames } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, tarFile, tarNames } from '../helpers.ts';
 import type { Call, TarEntry } from '../helpers.ts';
 
 const bareRepo = (t: TestContext, files: Record<string, string> = {}) => makeRepo(t, { files });
@@ -42,7 +42,7 @@ async function runWith(t: TestContext, repo: string, file: string) {
 async function refused(t: TestContext, repo: string, file: string, says: RegExp) {
   const { result, calls } = await runWith(t, repo, file);
   assert.equal(result.exitCode, 125, JSON.stringify(result));
-  assert.match(result.message!, says);
+  assert.match(said(result), says);
   assert.equal(callsOf(calls, 'build').length + callsOf(calls, 'run').length, 0, 'no build or run');
 }
 

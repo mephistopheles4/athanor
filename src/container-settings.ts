@@ -135,5 +135,5 @@ function bootFor(format: string | undefined): string {
   if (format === undefined) return BOOT;
   if (format === 'sha1') return BOOT_BASE_SHA1;
   if (format === 'sha256') return BOOT_BASE_SHA256;
-  throw new AthanorError(`This repo's git object format is "${format}", which a run with a base cannot carry. Run without a base.`);
+  throw new AthanorError(`This repo's git object format is "${format}", which a run with a base cannot carry.`, 'Run without a base: leave --base out and remove the command\'s "base" key.');
 }

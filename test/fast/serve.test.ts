@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import { run, serve, status, prune, SERVE_BOOT } from '#dist/index.js';
 import type { ServeOptions, ServeResult, Serving } from '#dist/index.js';
 import { readMachineConfig, resolveServerConfig, resolveServerLimit } from '#dist/run-config.js';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
 import { collector, gitState, cli } from '../helpers.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { serveCommand } from '#dist/cli.js';
@@ -43,8 +43,8 @@ test('E1 Config: servers and maxServers are read and checked before any Docker c
       const docker = fake(t);
       const result = await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix() });
       assert.equal(result.exitCode, 125);
-      assert.match(result.message!, row.says);
-      assert.match(result.message!, /package\.json/);
+      assert.match(said(result), row.says);
+      assert.match(said(result), /package\.json/);
       assert.equal(docker.calls().length, 0);
     });
   }
@@ -52,7 +52,7 @@ test('E1 Config: servers and maxServers are read and checked before any Docker c
     isolate(t);
     const repo = makeRepo(t, { packageJson: false, files: { 'athanor.json': JSON.stringify(withServers({ dev: { ...server, args: true } })) } });
     const result = await run({ cwd: repo, docker: fake(t).docker, prefix: uniquePrefix() });
-    assert.match(result.message!, /athanor\.json.*servers\.dev\.args/);
+    assert.match(said(result), /athanor\.json.*servers\.dev\.args/);
   });
   for (const value of [0, 1.5]) {
     await t.test(`maxServers ${value}`, async (t) => {
@@ -61,7 +61,7 @@ test('E1 Config: servers and maxServers are read and checked before any Docker c
       const repo = makeRepo(t, { athanor: baseConfig });
       const result = await run({ cwd: repo, docker: fake(t).docker, prefix: uniquePrefix() });
       assert.equal(result.exitCode, 125);
-      assert.match(result.message!, /maxServers/);
+      assert.match(said(result), /maxServers/);
     });
   }
   await t.test('maxServers is machine-only and defaults to 2', async (t) => {
@@ -71,7 +71,7 @@ test('E1 Config: servers and maxServers are read and checked before any Docker c
     assert.deepEqual(resolveServerLimit(readMachineConfig(home)), { limit: 3, source: 'file' });
     const repo = makeRepo(t, { athanor: { ...baseConfig, maxServers: 3 } });
     const result = await run({ cwd: repo, docker: fake(t).docker, prefix: uniquePrefix() });
-    assert.match(result.message!, /unknown key "maxServers"/);
+    assert.match(said(result), /unknown key "maxServers"/);
   });
   await t.test('a server resolves, and its memory above maxMemory is refused', async (t) => {
     const home = isolate(t);
@@ -92,7 +92,7 @@ test('E1 Config: servers and maxServers are read and checked before any Docker c
     const docker = fake(t);
     const result = await run({ cwd: repo, name: 'dev', docker: docker.docker, prefix: uniquePrefix() });
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /athanor serve dev/);
+    assert.match(said(result), /athanor serve dev/);
     assert.equal(docker.calls().length, 0);
   });
 });
@@ -207,7 +207,7 @@ test('E4 Checks before the container: each exits 125 with its message and starts
       const result = await run.result;
       assert.equal(result.exitCode, 125, JSON.stringify(result));
       assert.equal(result.outcome, 'error');
-      assert.match(result.message!, row.says);
+      assert.match(said(result), row.says);
       assert.equal(serverRuns(docker).length, 0, 'no server container');
       assert.equal(result.ranMs, undefined);
     });
@@ -236,14 +236,14 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
     const docker = fake(t, { portAnswer: '0.0.0.0:41234' });
     const result = await serveIn(t, repo, docker).result;
     assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
-    assert.match(result.message!, /not on 127\.0\.0\.1/);
+    assert.match(said(result), /not on 127\.0\.0\.1/);
     assert.deepEqual(containerFiles(docker), []);
   });
   await t.test('a port that never answers ends error 125 and the container is removed', async (t) => {
     const docker = fake(t, { portNever: true });
     const result = await serveIn(t, repo, docker, { portWaitMs: 300 }).result;
     assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
-    assert.match(result.message!, /did not report the published port within 30 seconds/);
+    assert.match(said(result), /did not report the published port within 30 seconds/);
     assert.deepEqual(containerFiles(docker), []);
   });
   await t.test('a server that exits while the stop is handled still ends stopped 130', async (t) => {
@@ -305,7 +305,7 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     assert.ok(Date.now() - began < 3000, 'within 3 seconds');
     assert.ok(Date.now() - began >= 1000, 'after one retry');
     assert.deepEqual([second.outcome, second.exitCode], ['error', 125]);
-    assert.match(second.message!, /all 1 servers are in use/);
+    assert.match(said(second), /all 1 servers are in use/);
     first.abort();
     await first.result;
   });
@@ -385,7 +385,7 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     const result = await Promise.race([serveIn(t, repo, fake(t), { prefix, sweepWaitMs: 1500 }).result, sleep(10_000).then(() => 'hung' as const)]);
     if (result === 'hung') assert.fail('the wait did not end at its limit');
     assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
-    assert.match(result.message!, /all 2 servers are in use/);
+    assert.match(said(result), /all 2 servers are in use/);
     assert.ok(Date.now() - began >= 2500, 'the wait, then the retry');
   });
 });
@@ -429,7 +429,7 @@ test('E8 The sweep: a leftover whose lock is free is removed, a live one is not,
     docker.addContainer(`${prefix}-server-1`, {});
     const result = await serveIn(t, repo, docker, { prefix }).result;
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /without athanor's label/);
+    assert.match(said(result), /without athanor's label/);
     assert.ok(containerFiles(docker).includes(encodeURIComponent(`${prefix}-server-1`) + '.json'));
     assert.equal(serverRuns(docker).length, 0);
   });
@@ -514,6 +514,8 @@ test('E5 JSON: with --json, stdout holds one serving line then one ended line; e
       const ended = JSON.parse(lines[0]!);
       assert.deepEqual([ended.schema, ended.event, ended.outcome, ended.exitCode], [1, 'ended', 'error', 125]);
       assert.match(ended.message, row.says);
+      assert.equal(typeof ended.next, 'string', 'the ended line names the way out');
+      assert.ok(r.stderr.includes(`\nNEXT: ${ended.next}\n`), r.stderr);
       assert.equal(ended.ranMs, undefined);
     });
   }

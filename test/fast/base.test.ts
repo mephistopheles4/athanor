@@ -13,7 +13,7 @@ import { run, BOOT, BOOT_BASE_SHA1, BOOT_BASE_SHA256 } from '#dist/index.js';
 import type { RunOptions, RunResult } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
 import type { Call, TarEntry } from '../helpers.ts';
-import { makeRepo, isolate, fake, uniquePrefix, withCommands, cli, git, writeFiles, callsOf, tempDir, tarNames, gitState } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, withCommands, cli, git, writeFiles, callsOf, tempDir, tarNames, gitState } from '../helpers.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -24,7 +24,7 @@ async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
 function assertRefused(result: RunResult, calls: Call[], pattern: RegExp) {
   assert.equal(result.outcome, 'error', JSON.stringify(result));
   assert.equal(result.exitCode, 125);
-  assert.match(result.message!, pattern);
+  assert.match(said(result), pattern);
   assert.equal(calls.length, 0, 'no Docker call at all');
 }
 
@@ -45,15 +45,15 @@ test('B1 a base name that is not a plain ref name exits 125 naming the flag, or 
       const repo = makeRepo(t, { athanor: withCommands({ test: ['true'] }) });
       const { result, calls } = await runIn(t, repo, { base: name });
       assertRefused(result, calls, /--base/);
-      assert.doesNotMatch(result.message!, RAW_CONTROL);
+      assert.doesNotMatch(said(result), RAW_CONTROL);
     });
     await t.test(`commands.check.base ${JSON.stringify(name)}`, async (t) => {
       isolate(t);
       const repo = makeRepo(t, { athanor: withBase(name) });
       const { result, calls } = await runIn(t, repo, { name: 'check' });
       assertRefused(result, calls, /commands\.check\.base/);
-      assert.match(result.message!, /package\.json/, 'the message names the file');
-      assert.doesNotMatch(result.message!, RAW_CONTROL);
+      assert.match(said(result), /package\.json/, 'the message names the file');
+      assert.doesNotMatch(said(result), RAW_CONTROL);
     });
   }
   await t.test('a non-string key value', async (t) => {
@@ -86,14 +86,14 @@ test('B1 a base name that is not a plain ref name exits 125 naming the flag, or 
       const asKey = await runIn(t, makeRepo(t, { athanor: withBase(`a${c}b`) }), { name: 'check' });
       for (const r of [asFlag, asKey]) {
         assert.equal(r.result.exitCode, 125, JSON.stringify(r.result));
-        assert.match(r.result.message!, /names nothing athanor can carry/);
+        assert.match(said(r.result), /names nothing athanor can carry/);
       }
       writeFileSync(join(home, 'config.json'), JSON.stringify({ [`m${c}`]: 1 }));
       const machineKey = await runIn(t, makeRepo(t, { athanor: withCommands({ test: ['true'] }) }));
       assertRefused(machineKey.result, machineKey.calls, /unknown key/);
       for (const r of [asFlag, asKey, inKey, inName, extraWords, notArgs, ceiling, machineKey]) {
-        assert.doesNotMatch(r.result.message!, RAW_CONTROL, r.result.message);
-        assert.ok(r.result.message!.includes(`\\u{${c.codePointAt(0)!.toString(16)}}`), `shown escaped: ${r.result.message}`);
+        assert.doesNotMatch(said(r.result), RAW_CONTROL, r.result.message);
+        assert.ok(said(r.result).includes(`\\u{${c.codePointAt(0)!.toString(16)}}`), `shown escaped: ${r.result.message}`);
       }
     });
   }
@@ -138,7 +138,7 @@ test('B1 a base name is resolved to one branch, remote-tracking branch or tag, a
       setup(repo);
       const { result, calls } = await runIn(t, repo, { base: name });
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, says);
+      assert.match(said(result), says);
       assert.equal(callsOf(calls, 'run').length, 0, 'no container');
       assert.equal(result.slot, undefined, 'no slot was taken');
     });
@@ -149,11 +149,11 @@ test('B1 a base name is resolved to one branch, remote-tracking branch or tag, a
     git(repo, ['tag', 'RELEASE', b2]);
     const asFlag = await runIn(t, repo, { base: 'RELEASE' });
     assert.equal(asFlag.result.exitCode, 125, JSON.stringify(asFlag.result));
-    assert.match(asFlag.result.message!, /refs\/tags\/RELEASE/);
+    assert.match(said(asFlag.result), /refs\/tags\/RELEASE/);
     const asKey = await runIn(t, repo, { name: 'check' });
     assert.equal(asKey.result.exitCode, 125, JSON.stringify(asKey.result));
-    assert.match(asKey.result.message!, /refs\/tags\/RELEASE/);
-    assert.doesNotMatch(asKey.result.message!, /refs\/heads\//, 'a key may not name a local branch, so it is never advised to');
+    assert.match(said(asKey.result), /refs\/tags\/RELEASE/);
+    assert.doesNotMatch(said(asKey.result), /refs\/heads\//, 'a key may not name a local branch, so it is never advised to');
     const followed = await runIn(t, repo, { base: 'refs/tags/RELEASE' });
     assert.equal(followed.result.outcome, 'pass', 'the advice works');
   });
@@ -164,8 +164,8 @@ test('B1 a base name is resolved to one branch, remote-tracking branch or tag, a
     for (const extra of [{ base: 'origin' }, { base: 'origin/HEAD' }, { name: 'check' }]) {
       const { result, calls } = await runIn(t, repo, extra);
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, /symbolic ref/);
-      assert.match(result.message!, /refs\/remotes\/origin\/main/, 'it names the ref to give');
+      assert.match(said(result), /symbolic ref/);
+      assert.match(said(result), /refs\/remotes\/origin\/main/, 'it names the ref to give');
       assert.equal(callsOf(calls, 'run').length, 0, 'no container');
       assert.equal(result.slot, undefined, 'no slot was taken');
     }
@@ -186,7 +186,7 @@ test('B1 a base name is resolved to one branch, remote-tracking branch or tag, a
     const { repo, b2 } = historyRepo(t);
     const { result, calls } = await runIn(t, repo, { base: b2 });
     assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(result.message!, /--base/);
+    assert.match(said(result), /--base/);
     assert.equal(callsOf(calls, 'run').length, 0, 'no container');
   });
   await t.test('a command\'s base naming a local branch is refused, while --base takes it', async (t) => {
@@ -194,7 +194,7 @@ test('B1 a base name is resolved to one branch, remote-tracking branch or tag, a
     const { repo, b2, c0 } = historyRepo(t, withCommands({ test: ['true'], check: { argv: ['true'], base: 'main' } }));
     const asKey = await runIn(t, repo, { name: 'check' });
     assert.equal(asKey.result.exitCode, 125, JSON.stringify(asKey.result));
-    assert.match(asKey.result.message!, /commands\.check\.base.*package\.json.*remote-tracking branch or a tag/);
+    assert.match(said(asKey.result), /commands\.check\.base.*package\.json.*remote-tracking branch or a tag/);
     const asFlag = await runIn(t, repo, { name: 'check', base: 'main' });
     assert.equal(asFlag.result.outcome, 'pass', JSON.stringify(asFlag.result));
     assert.deepEqual(asFlag.result.base, { ref: 'refs/heads/main', tip: b2, mergeBase: c0 });
@@ -283,7 +283,7 @@ test('B7 a base that cannot be carried exits 125 before a slot is taken and befo
       const before = git(repo, ['count-objects', '-v']);
       const { result, calls } = await runIn(t, repo, { base: 'origin/main', ...extra });
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, says);
+      assert.match(said(result), says);
       assert.equal(callsOf(calls, 'run').length, 0, 'no container');
       assert.equal(result.slot, undefined, 'no slot was taken');
       assert.equal(git(repo, ['count-objects', '-v']), before, 'no object was fetched or written');
@@ -564,7 +564,7 @@ test('B7 a failure while building the pack exits 125, frees the slot and leaves 
   writeFileSync(blocked, '');
   const result = await run({ cwd: repo, docker: docker.docker, prefix, name: 'check', basePackFolder: blocked });
   assert.equal(result.exitCode, 125, JSON.stringify(result));
-  assert.match(result.message!, /pack/);
+  assert.match(said(result), /pack/);
   assert.equal(callsOf(docker.calls(), 'run').length, 0, 'no container');
   assert.deepEqual(readdirSync(join(home, 'runs')), [], 'no scratch folder is left');
   const again = await run({ cwd: repo, docker: docker.docker, prefix, name: 'check', signal: AbortSignal.timeout(30_000) });
@@ -575,8 +575,8 @@ test('B7 a failure while building the pack exits 125, frees the slot and leaves 
   writeFiles(taken, { 'pack/held': 'x\n' });
   const files = await run({ cwd: repo, docker: docker.docker, prefix, name: 'check', basePackFolder: taken, signal: AbortSignal.timeout(30_000) });
   assert.equal(files.exitCode, 125, JSON.stringify(files));
-  assert.match(files.message!, /could not write the base's pack/);
-  assert.equal(files.message!.includes(taken), false, 'the message names no path');
+  assert.match(said(files), /could not write the base's pack/);
+  assert.equal(said(files).includes(taken), false, 'the message names no path');
   assert.deepEqual(readdirSync(join(home, 'runs')), [], 'no scratch folder is left');
 });
 

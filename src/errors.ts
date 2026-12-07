@@ -1,10 +1,14 @@
 // athanor's own failure: bad configuration, a failed build, Docker unreachable,
 // a broken image contract, a failed snapshot or a bad environment value.
-// The CLI turns it into exit 125.
+// The CLI turns it into exit 125, and prints `next` on a NEXT: line after the
+// message: what to do instead. `next` is required, so a refusal with no way
+// out fails the type check.
 export class AthanorError extends Error {
-  constructor(message: string) {
+  readonly next: string;
+  constructor(message: string, next: string) {
     super(message);
     this.name = 'AthanorError';
+    this.next = next;
   }
 }
 

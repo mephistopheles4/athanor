@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync, utimesSync, existsSync, readdirSync, unlinkSy
 import { join } from 'node:path';
 import { run, prune } from '#dist/index.js';
 import { lockPath } from '#dist/slots.js';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
 
 const hex = (c: string) => c.repeat(32);
 const DAY = 24 * 60 * 60 * 1000;
@@ -67,7 +67,7 @@ test('C26 athanor leaves alone what is not its own or is in use, and a prune bef
     docker.addContainer(`${prefix}-slot-1`, { other: 'x' });
     const result = await run({ cwd: repo, docker: docker.docker, prefix });
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /without athanor's label/);
+    assert.match(said(result), /without athanor's label/);
     assert.equal(callsOf(docker.calls(), 'rm').length, 0);
     assert.equal(callsOf(docker.calls(), 'run').length, 0);
   });

@@ -1,5 +1,6 @@
 // Shared test helpers. Every test gets its own state folder and name prefix,
 // so no test touches a live machine's slots, configuration or image marks.
+import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,13 @@ import { run } from '#dist/index.js';
 import { testPrograms } from '#dist/proc.js';
 import { fakeDocker as fakeDockerProgram } from './fake-docker.ts';
 import type { RunResult } from '#dist/index.js';
+
+// A refusal as the user reads it: the message, then its way out (ATH-25).
+// Fails when the refusal names no next step.
+export function said(result: { message?: string; next?: string }): string {
+  assert.ok(typeof result.next === 'string' && result.next.trim() !== '', `the refusal names its way out: ${JSON.stringify(result)}`);
+  return `${result.message} ${result.next}`;
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const bin = join(here, '..', 'bin', 'athanor.mjs');

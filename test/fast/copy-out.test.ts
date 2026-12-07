@@ -12,7 +12,7 @@ import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
 import type { Call } from '../helpers.ts';
-import { makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands } from '../helpers.ts';
 import { buildTar } from '../tar.ts';
 import type { TarSpec } from '../tar.ts';
 
@@ -85,7 +85,7 @@ test('M10 a bad outputs entry exits 125 before any Docker call', async (t) => {
       const { result, calls } = await copy(s);
       assert.equal(result.outcome, 'error', JSON.stringify(result));
       assert.equal(result.exitCode, 125);
-      assert.match(result.message!, /commands\.mutation\.outputs/);
+      assert.match(said(result), /commands\.mutation\.outputs/);
       assert.equal(hasDockerCalls(calls), false, 'no Docker call');
     });
   }
@@ -113,7 +113,7 @@ test('M11 a bad --output exits 125 before any Docker call and creates nothing', 
       const { result, calls } = await copy(s, extra);
       assert.equal(result.outcome, 'error', JSON.stringify(result));
       assert.equal(result.exitCode, 125);
-      assert.match(result.message!, row.says);
+      assert.match(said(result), row.says);
       assert.equal(hasDockerCalls(calls), false, 'no Docker call');
       assert.deepEqual(readdirSync(s.parent).sort(), before, 'nothing was created');
     });
@@ -129,7 +129,7 @@ test('M11 a bad --output exits 125 before any Docker call and creates nothing', 
     }
     const { result, calls } = await copy(s);
     assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(result.message!, /already exists/);
+    assert.match(said(result), /already exists/);
     assert.equal(hasDockerCalls(calls), false);
   });
 
@@ -137,11 +137,11 @@ test('M11 a bad --output exits 125 before any Docker call and creates nothing', 
     const s = scene(t);
     writeFileSync(join(s.repo, 'package.json'), JSON.stringify({ name: 'fixture', private: true, athanor: withCommands(mutation(['out']), { maxOutputMegabytes: 5 }) }));
     const unknown = await copy(s);
-    assert.match(unknown.result.message!, /unknown key "maxOutputMegabytes"/);
+    assert.match(said(unknown.result), /unknown key "maxOutputMegabytes"/);
     const bad = scene(t, { machine: { maxOutputMegabytes: 0 } });
     const { result, calls } = await copy(bad);
     assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(result.message!, /maxOutputMegabytes must be a positive whole number/);
+    assert.match(said(result), /maxOutputMegabytes must be a positive whole number/);
     assert.equal(hasDockerCalls(calls), false);
   });
 });
@@ -266,8 +266,8 @@ test('M13 a hostile tar ends with exit 125, and everything this copy made is gon
       assert.equal(result.outcome, 'error', JSON.stringify(result));
       assert.equal(result.exitCode, 125);
       assert.equal(result.testExitCode, 0);
-      assert.match(result.message!, row.says);
-      assert.match(result.message!, /test exited 0/);
+      assert.match(said(result), row.says);
+      assert.match(said(result), /test exited 0/);
       assert.equal(existsSync(s.dir), false, 'everything this copy made is gone');
       assert.deepEqual(tree(s.parent), { sentinel: null, 'sentinel/keep.txt': 'keep' });
       assert.deepEqual(gitState(s.repo), before, 'the repo is unchanged');
@@ -283,9 +283,11 @@ test('M13 the caps hold across several outputs, and the test\'s own exit is repo
     const s = scene(t, { outputs: ['one', 'two'], cp: { one: big('one'), two: big('two') }, machine: { maxOutputMegabytes: 1 }, plan: { exitCode: 3 } });
     const { result } = await copy(s);
     assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(result.message!, /size limit/);
+    assert.match(said(result), /size limit/);
+    // ATH-25: the size cap's own way out reaches the result's next.
+    assert.match(result.next!, /^Raise maxOutputMegabytes in the machine configuration/);
     assert.equal(result.testExitCode, 3);
-    assert.match(result.message!, /test exited 3/);
+    assert.match(said(result), /test exited 3/);
     assert.equal(existsSync(s.dir), false);
   });
   await t.test('a missing output still counts what it sent against the size cap', async (t) => {
@@ -294,14 +296,14 @@ test('M13 the caps hold across several outputs, and the test\'s own exit is repo
     const s = scene(t, { outputs: ['one', 'two', 'three'], cp: { one: empty, two: empty, three: served(buildTar([{ name: 'three/a' }])) }, machine: { maxOutputMegabytes: 1 } });
     const { result } = await copy(s);
     assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(result.message!, /size limit/);
+    assert.match(said(result), /size limit/);
   });
   await t.test('entries', async (t) => {
     const small = (name: string) => served(buildTar([{ name: `${name}/a` }, { name: `${name}/b` }]));
     const s = scene(t, { outputs: ['one', 'two'], cp: { one: small('one'), two: small('two') } });
     const { result } = await copy(s, { maxOutputEntries: 3 });
     assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(result.message!, /more entries/);
+    assert.match(said(result), /more entries/);
     assert.equal(existsSync(s.dir), false);
   });
 });
@@ -346,7 +348,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
     assert.equal(result.outcome, 'error', JSON.stringify(result));
     assert.equal(result.testExitCode, 137);
     assert.equal(result.exitCode, 125, 'a failed copy is exit 125, whatever the test exit was');
-    assert.match(result.message!, /test exited 137 after hitting the memory limit/);
+    assert.match(said(result), /test exited 137 after hitting the memory limit/);
     assert.equal(existsSync(s.dir), false);
   });
 
@@ -362,7 +364,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
       assert.equal(result.exitCode, 125);
       assert.equal(result.testExitCode, 137);
       assert.equal(result.containerExitCode, row.exitCode);
-      assert.match(result.message!, row.says);
+      assert.match(said(result), row.says);
     }
   });
 
@@ -425,7 +427,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
     const { result, calls } = await copy(s, { copyTimeMs: 400 });
     assert.equal(result.outcome, 'error', JSON.stringify(result));
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /took longer/);
+    assert.match(said(result), /took longer/);
     assert.equal(existsSync(s.dir), false);
     assert.ok(callsOf(calls, 'rm').some((c) => c.args.at(-1) === idOfSlot(s.prefix)));
   });
@@ -442,7 +444,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
     const started = Date.now();
     const { result } = await copy(s, { copyTimeMs: 2500 });
     assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(result.message!, /took longer/);
+    assert.match(said(result), /took longer/);
     assert.ok(Date.now() - started - baseMs < 1750, 'the second output did not get a fresh 2500 ms');
   });
 
@@ -450,7 +452,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
     const s = scene(t, { cp: { out: { fails: 'error: ssh -l mallory me@example.com docker system dial-stdio: connection refused' } } });
     const { result } = await copy(s);
     assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.doesNotMatch(result.message!, /mallory|me@/);
+    assert.doesNotMatch(said(result), /mallory|me@/);
     assert.equal(existsSync(s.dir), false);
   });
 });

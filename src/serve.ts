@@ -72,6 +72,8 @@ export interface ServeResult {
   // the ended line leaves it out on a failure before that.
   ranMs?: number;
   message?: string;
+  // With message on an error: what to do instead, as the NEXT: line says it.
+  next?: string;
   server?: string;
   image?: { tag: string; built: boolean };
   lock?: number;
@@ -99,7 +101,7 @@ export async function serve(options: ServeOptions): Promise<ServeResult> {
     return await serveInner(options, partial);
   } catch (error) {
     if (error instanceof Interrupted) return stopped(partial);
-    if (error instanceof AthanorError) return { ...partial, outcome: 'error', exitCode: EXIT.setup, message: error.message };
+    if (error instanceof AthanorError) return { ...partial, outcome: 'error', exitCode: EXIT.setup, message: error.message, next: error.next };
     throw error;
   }
 }
@@ -129,7 +131,7 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
   const env = process.env;
   partial.server = name;
   if (options.port !== undefined && (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)) {
-    throw new AthanorError('--port must be a whole number from 1 to 65535, such as --port 5000.');
+    throw new AthanorError('--port must be a whole number from 1 to 65535.', 'Give a port such as --port 5000, or leave --port out and Docker picks one.');
   }
 
   const home = stateFolder();
@@ -164,7 +166,7 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
     // The mount folder: the image's WORKDIR.
     const rawWorkdir = await readWorkdir(docker, ctx.tag, pinned);
     if (rawWorkdir === null || rawWorkdir === '' || !rawWorkdir.startsWith('/') || /^\/+$/.test(rawWorkdir)) {
-      throw new AthanorError(`The image's WORKDIR is ${rawWorkdir === null ? 'not readable' : `"${showName(rawWorkdir)}"`}, and athanor serve mounts your working tree there. Set WORKDIR in the Dockerfile to the folder where it installs the repo's dependencies, an absolute folder other than /.`);
+      throw new AthanorError(`The image's WORKDIR is ${rawWorkdir === null ? 'not readable' : `"${showName(rawWorkdir)}"`}, and athanor serve mounts your working tree there.`, 'Set WORKDIR in the Dockerfile to the folder where it installs the repo\'s dependencies, an absolute folder other than /.');
     }
     const workdir = rawWorkdir.replace(/\/+$/, '');
 
@@ -173,12 +175,12 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
     for (const path of config.writable) {
       const problem = hostFolderProblem(root, path);
       if (problem === 'file') {
-        throw new AthanorError(`The writable folder "${showName(path)}" is a file, not a folder. Rename or remove the file, make the folder, or remove it from servers.${showName(name)}.writable.`);
+        throw new AthanorError(`The writable folder "${showName(path)}" is a file, not a folder.`, `Rename or remove the file, make the folder, or remove it from servers.${showName(name)}.writable.`);
       }
       if (problem === 'missing') missing.push(path);
     }
     if (missing.length > 0) {
-      throw new AthanorError(`The writable folder${missing.length === 1 ? '' : 's'} ${missing.map((p) => `"${showName(p)}"`).join(', ')} ${missing.length === 1 ? 'does' : 'do'} not exist in the repo, and athanor never writes your working tree. Make ${missing.length === 1 ? 'it' : 'them'} first, such as mkdir -p ${missing.map(showName).join(' ')}, then run again. A link that leads nowhere counts as missing: remove it first.`);
+      throw new AthanorError(`The writable folder${missing.length === 1 ? '' : 's'} ${missing.map((p) => `"${showName(p)}"`).join(', ')} ${missing.length === 1 ? 'does' : 'do'} not exist in the repo, and athanor never writes your working tree. A link that leads nowhere counts as missing.`, `Make ${missing.length === 1 ? 'it' : 'them'} first, such as mkdir -p ${missing.map(showName).join(' ')}, then run again; remove a link that leads nowhere first.`);
     }
 
     // And in the image, a folder its own user can write: a volume on a folder
@@ -190,22 +192,22 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
       const bad = await runWritableCheck(docker, check.args, pinned);
       const unwritable = config.writable.filter((p) => bad.includes(`${workdir}/${p}`));
       if (unwritable.length > 0) {
-        throw new AthanorError(`The image has no folder its user can write at ${unwritable.map((p) => `${workdir}/${showName(p)}`).join(', ')}, and a volume there would belong to root. In the Dockerfile, after USER and WORKDIR, add RUN mkdir -p ${unwritable.map(showName).join(' ')} (or COPY --chown); if an earlier line made the folder as root, move that line after USER or chown it. Then run again.`);
+        throw new AthanorError(`The image has no folder its user can write at ${unwritable.map((p) => `${workdir}/${showName(p)}`).join(', ')}, and a volume there would belong to root.`, `In the Dockerfile, after USER and WORKDIR, add RUN mkdir -p ${unwritable.map(showName).join(' ')} (or COPY --chown); if an earlier line made the folder as root, move that line after USER or chown it. Then run again.`);
       }
     }
     if (signal?.aborted) return stopped(partial);
 
     // The --mount syntax cannot carry these characters.
     const unsafe = (text: string): boolean => /[,"]/.test(text) || hasControl(text);
-    if (unsafe(root)) throw new AthanorError('The repo folder\'s path holds a comma, a double quote or a control character, which the mount cannot carry. Move the repo to a path without one, then run again.');
-    if (unsafe(workdir)) throw new AthanorError('The image\'s WORKDIR holds a comma, a double quote or a control character, which the mount cannot carry. Change WORKDIR in the Dockerfile, then run again.');
+    if (unsafe(root)) throw new AthanorError('The repo folder\'s path holds a comma, a double quote or a control character, which the mount cannot carry.', 'Move the repo to a path without one, then run again.');
+    if (unsafe(workdir)) throw new AthanorError('The image\'s WORKDIR holds a comma, a double quote or a control character, which the mount cannot carry.', 'Change WORKDIR in the Dockerfile, then run again.');
 
     // A server lock, and the sweep of the containers whose callers were killed.
     lock = await takeLock({ prefix, limit, docker, env: pinned, info: { pid: process.pid, started: Date.now(), repo: basename(root), name },
       sweepWaitMs: options.sweepWaitMs ?? SWEEP_WAIT_MS, ...(signal ? { signal } : {}) });
     if (!lock) {
       if (signal?.aborted) return stopped(partial);
-      throw new AthanorError(`all ${limit} servers are in use. athanor status shows them; stop one, or raise maxServers in the machine configuration (${machine.file}).`);
+      throw new AthanorError(`all ${limit} servers are in use.`, `Run athanor status to see them, then stop one, or raise maxServers in the machine configuration (${machine.file}).`);
     }
     partial.lock = lock.server;
     containerName = serverContainerName(prefix, lock.server);
@@ -340,7 +342,7 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
         address = await publishedAddress(o.docker, o.container.name, o.containerPort, o.env);
         if (address !== null) break;
         if (Date.now() - markerAt >= o.portWaitMs) {
-          throw new AthanorError('Docker did not report the published port within 30 seconds. Check that Docker is running, then run again.');
+          throw new AthanorError('Docker did not report the published port within 30 seconds.', 'Check that Docker is running, then run again.');
         }
       }
       await sleep(o.portPollMs);
@@ -348,7 +350,7 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
     if (address !== null && !aborted && exited === null) {
       const match = address.match(/^127\.0\.0\.1:(\d+)$/);
       if (!match) {
-        throw new AthanorError(`Docker published the server's port on ${address.replace(/[^\x20-\x7e]/g, '?')}, not on 127.0.0.1, so athanor stopped it. Check your Docker engine's settings.`);
+        throw new AthanorError(`Docker published the server's port on ${address.replace(/[^\x20-\x7e]/g, '?')}, not on 127.0.0.1, so athanor stopped it.`, 'Check your Docker engine\'s settings so that a port published on 127.0.0.1 stays there, then run again.');
       }
       const port = Number(match[1]);
       const url = `http://127.0.0.1:${port}/`;
@@ -363,10 +365,10 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
     // A signal wins over the server's own exit.
     if (aborted) return stopped(filter.seen ? { ...partial, ranMs } : partial);
     if (!filter.seen) {
-      const why = ended.code === 125
-        ? 'docker run failed before the server started. Its message is above.'
-        : 'the container did not print athanor\'s start marker. The image breaks athanor\'s image contract: it needs sh, and an ENTRYPOINT must run the arguments it is given.';
-      return { ...partial, outcome: 'error', exitCode: EXIT.setup, message: `The server never started: ${why}` };
+      const [why, next] = ended.code === 125
+        ? ['docker run failed before the server started. Its message is above.', 'Fix what docker run\'s message names, then run again.']
+        : ['the container did not print athanor\'s start marker. The image breaks athanor\'s image contract: it needs sh, and an ENTRYPOINT must run the arguments it is given.', 'Fix the image: give it sh, and an ENTRYPOINT that runs the arguments it is given (or none). Then run again.'];
+      return { ...partial, outcome: 'error', exitCode: EXIT.setup, message: `The server never started: ${why}`, next };
     }
     const state = await readExit(o.docker, o.container.name, o.env);
     if (state?.oom) return { ...partial, outcome: 'memory', exitCode: EXIT.memory, ranMs };
@@ -374,7 +376,7 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
   } catch (error) {
     if (error instanceof AthanorError) {
       await removeServerContainer(o.docker, o.container.name, o.env);
-      return { ...partial, outcome: 'error', exitCode: EXIT.setup, ranMs: Date.now() - began, message: error.message };
+      return { ...partial, outcome: 'error', exitCode: EXIT.setup, ranMs: Date.now() - began, message: error.message, next: error.next };
     }
     throw error;
   } finally {

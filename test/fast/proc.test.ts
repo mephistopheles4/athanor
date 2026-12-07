@@ -23,7 +23,7 @@ test('I22 captured output with a multibyte character split across chunks comes b
 test('G8 a program PATH does not hold ends in a plain message', async (t) => {
   const name = 'athanor-no-such-program';
   await assert.rejects(call([name]),
-    (error: unknown) => error instanceof AthanorError && error.message === `${name} was not found on PATH. Install it, or add its folder to PATH, then run again.`);
+    (error: unknown) => error instanceof AthanorError && error.message === `${name} was not found on PATH.` && error.next === 'Install it, or add its folder to PATH, then run again.');
   const ended = await call([name], { cwd: join(tempDir(t), 'gone') });
   assert.equal(ended.code, null);
 });

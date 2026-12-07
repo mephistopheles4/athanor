@@ -60,6 +60,7 @@ decisions are in [docs/adr/](docs/adr/).
   steps of a path.
 - **Messages use plain words.** Each says what happened and, for a warning or
   an error, what to do next.
+- **Every refusal names its way out.** Each refusal a tool, script or hook here prints says what failed and then, on a `NEXT:` line, what to do instead, as the pact cleaner's `REFUSED` and `NEXT:` lines do; a `NOTE:` line may sit between them. A hook's deny reason, which the harness shows as one text, says both in it. A new refusal comes with its next step, or the refusal test fails. Here the type check (`athanor run types`) fails an `AthanorError` with no next step, since its `next` is required; `test/fast/cli.test.ts` holds the CLI's `NEXT:` line and the `next` field, and `test/fast/agent-guard.test.ts` holds the hook's deny reason and `test/run.mjs`'s refusals, a bad tier among them, to a `NEXT:` line.
 - **Source files use LF line endings** (`.gitattributes`). The container's
   boot script is passed to `sh -c` and breaks on a carriage return.
 - **Tables of contents.** After a heading change in any doc, run

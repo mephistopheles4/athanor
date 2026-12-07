@@ -83,11 +83,11 @@ async function build({ docker, env, root, scratch, ctx, dockerfile, buildOptions
     throw new Interrupted();
   }
   const [a, b] = settled;
-  if (a.code !== 0) throw new AthanorError(`git archive of the build context failed (exit ${a.code}).`);
+  if (a.code !== 0) throw new AthanorError(`git archive of the build context failed (exit ${a.code}).`, 'Check that git status works in the repo and that the Dockerfile and context are committed or tracked, then run again.');
   if (b.code !== 0) {
-    throw new AthanorError(`The image build failed (docker build exit ${b.code}). Its output is above; fix the Dockerfile or the context, then run again.`);
+    throw new AthanorError(`The image build failed (docker build exit ${b.code}). Its output is above.`, 'Fix the Dockerfile or the context, then run again.');
   }
   if (!(await imageExists(docker, ctx.tag, env))) {
-    throw new AthanorError(`The image build finished, but the image ${ctx.tag} is not in Docker. Check that the buildx builder loads its images into the local engine.`);
+    throw new AthanorError(`The image build finished, but the image ${ctx.tag} is not in Docker.`, 'Check that the buildx builder loads its images into the local engine (for example docker buildx use default), then run again.');
   }
 }
