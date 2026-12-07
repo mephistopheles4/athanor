@@ -17,7 +17,7 @@ import type { RunResult } from '#dist/index.js';
 // A refusal as the user reads it: the message, then its way out (ATH-25).
 // Fails when the refusal names no next step.
 export function said(result: { message?: string; next?: string }): string {
-  assert.ok(typeof result.next === 'string' && result.next !== '', `the refusal names its way out: ${JSON.stringify(result)}`);
+  assert.ok(typeof result.next === 'string' && result.next.trim() !== '', `the refusal names its way out: ${JSON.stringify(result)}`);
   return `${result.message} ${result.next}`;
 }
 

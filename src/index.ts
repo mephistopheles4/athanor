@@ -336,7 +336,7 @@ async function copyStep(c: CopyStep): Promise<Partial<RunResult>> {
   const testExit = c.handed.ran.exitCode;
   try {
     const work = workFolder(c.handed.workLines);
-    if (c.handed.id === undefined) throw new CopyError('athanor could not read the container\'s ID, so it cannot copy from it.');
+    if (c.handed.id === undefined) throw new CopyError('athanor could not read the container\'s ID, so it cannot copy from it.', 'Check that Docker is running, then run again, or run without --output.');
     const copied = await copyOut({
       docker: c.docker, env: c.env, id: c.handed.id, work, outputs: c.outputs, target: c.target,
       maxBytes: c.maxBytes, maxEntries: c.maxEntries, timeMs: c.timeMs,
@@ -351,9 +351,7 @@ async function copyStep(c: CopyStep): Promise<Partial<RunResult>> {
       return {
         outcome: 'error', exitCode: EXIT.setup, testExitCode: testExit,
         message: `The test exited ${exitedHow(c.handed.ran)}, but its outputs could not be copied: ${error.message}`,
-        next: error.next !== undefined
-          ? `${error.next} Then run again, or run without --output.`
-          : 'Fix the cause and run again, or run without --output.',
+        next: error.next,
       };
     }
     throw error;

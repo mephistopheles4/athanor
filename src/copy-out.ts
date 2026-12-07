@@ -20,11 +20,18 @@ const BLOCK = 512;
 // The longest entry name accepted, which is longer than any path the host can make.
 const MAX_NAME = 4096;
 
+// The ways out of a failed copy, shared by the sites that fail alike.
+const STREAM_NEXT = 'Run again; if it fails the same way, run without --output and tell the owner.';
+const ENTRY_NEXT = 'Rename or remove that entry in what the test writes, or declare narrower "outputs", then run again.';
+const DOCKER_NEXT = 'Check that Docker is running, then run again, or run without --output.';
+const DISK_NEXT = 'Check that the disk has room and that you can write where --output points, then run again.';
+const TARGET_NEXT = 'Give --output a folder that does not exist yet, in a folder you can write to, then run again.';
+
 // A copy that failed: the reason, in plain words, for the core to wrap, and
-// what to do about it when the reason alone does not say.
+// what to do instead. `next` is required, as AthanorError's is.
 export class CopyError extends Error {
-  readonly next: string | undefined;
-  constructor(message: string, next?: string) {
+  readonly next: string;
+  constructor(message: string, next: string) {
     super(message);
     this.next = next;
   }
@@ -145,11 +152,11 @@ export function checkOutputTarget(dir: string, cwd: string): OutputTarget {
 // the marker, an absolute path with no control or format character.
 export function workFolder(lines: string[]): string {
   if (lines.length !== 1) {
-    throw new CopyError(`the container named its work folder ${lines.length} times instead of once, so athanor does not know where to copy from.`);
+    throw new CopyError(`the container named its work folder ${lines.length} times instead of once, so athanor does not know where to copy from.`, STREAM_NEXT);
   }
   const work = lines[0]!;
   if (!work.startsWith('/') || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}/u.test(work)) {
-    throw new CopyError('the container named a work folder that is not an absolute path, so athanor does not know where to copy from.');
+    throw new CopyError('the container named a work folder that is not an absolute path, so athanor does not know where to copy from.', STREAM_NEXT);
   }
   return work;
 }
@@ -193,7 +200,7 @@ export async function copyOut(req: CopyRequest): Promise<Copied> {
   } catch (error) {
     const left = await job.cleanup();
     if (error instanceof CopyError && left.length > 0) {
-      throw new CopyError(`${error.message} athanor could not remove: ${left.join(', ')}.`, `Remove ${req.target.asTyped} yourself.${error.next !== undefined ? ` ${error.next}` : ''}`);
+      throw new CopyError(`${error.message} athanor could not remove: ${left.join(', ')}.`, `Remove ${req.target.asTyped} yourself. ${error.next}`);
     }
     throw error;
   }
@@ -216,13 +223,13 @@ class Job {
   }
 
   sizeError(): CopyError {
-    return new CopyError(`the outputs are bigger than the size limit of ${Math.round(this.req.maxBytes / (1024 * 1024))} MB.`, 'Raise maxOutputMegabytes in the machine configuration, or declare narrower "outputs".');
+    return new CopyError(`the outputs are bigger than the size limit of ${Math.round(this.req.maxBytes / (1024 * 1024))} MB.`, 'Raise maxOutputMegabytes in the machine configuration, or declare narrower "outputs", then run again.');
   }
 
   // One entry of the budget: every header in the stream, and every folder athanor makes.
   spend(): void {
     if (++this.used > this.req.maxEntries) {
-      throw new CopyError(`the outputs hold more entries than the limit of ${this.req.maxEntries}, counting the folders athanor makes.`, 'Declare narrower "outputs".');
+      throw new CopyError(`the outputs hold more entries than the limit of ${this.req.maxEntries}, counting the folders athanor makes.`, 'Declare narrower "outputs", then run again, or run without --output.');
     }
   }
 
@@ -232,10 +239,10 @@ class Job {
     try {
       mkdirSync(this.root);
     } catch {
-      throw new CopyError(`${req.target.asTyped} could not be created.`);
+      throw new CopyError(`${req.target.asTyped} could not be created.`, TARGET_NEXT);
     }
     this.made.push({ path: this.root, kind: 'dir' });
-    if (!lstatSync(this.root).isDirectory()) throw new CopyError(`${req.target.asTyped} is not a folder after it was created.`);
+    if (!lstatSync(this.root).isDirectory()) throw new CopyError(`${req.target.asTyped} is not a folder after it was created.`, TARGET_NEXT);
     let rawBytes = 0;
     for (const output of req.outputs) {
       const reader = new Reader(this, output, req.maxBytes - rawBytes);
@@ -267,7 +274,7 @@ class Job {
       reader.close();
       if (aborted) throw new CopyInterrupted();
       if (failure) throw failure;
-      if (timedOut) throw new CopyError(`it took longer than the copy's own limit of ${req.timeMs >= 60000 ? `${req.timeMs / 60000} minutes` : `${req.timeMs} ms`} (not timeoutMinutes).`, 'Declare narrower "outputs".');
+      if (timedOut) throw new CopyError(`it took longer than the copy's own limit of ${req.timeMs >= 60000 ? `${req.timeMs / 60000} minutes` : `${req.timeMs} ms`} (not timeoutMinutes).`, 'Declare narrower "outputs", then run again, or run without --output.');
       const text = Buffer.concat(stderr).toString('utf8');
       if (ended.code !== 0) {
         if (MISSING.test(text) && reader.entries === 0) {
@@ -276,7 +283,7 @@ class Job {
           req.onProgress(`the output "${showName(output)}" is not in the container, so nothing was copied for it. Check the path in "outputs".`);
           continue;
         }
-        throw new CopyError(`docker cp of "${showName(output)}" failed: ${firstLine(text) || `exit ${ended.code}`}.`);
+        throw new CopyError(`docker cp of "${showName(output)}" failed: ${firstLine(text) || `exit ${ended.code}`}.`, DOCKER_NEXT);
       }
       reader.finish();
       rawBytes += reader.bytes;
@@ -291,7 +298,7 @@ class Job {
     const key = exact.toLowerCase();
     const earlier = this.folded.get(key);
     if (earlier !== undefined && earlier !== exact) {
-      throw new CopyError(`"${showName(exact)}" differs only in case from "${showName(earlier)}", which was copied before it.`);
+      throw new CopyError(`"${showName(exact)}" differs only in case from "${showName(earlier)}", which was copied before it.`, ENTRY_NEXT);
     }
     this.folded.set(key, exact);
     return exact;
@@ -305,13 +312,13 @@ class Job {
       const exact = this.fold(parts);
       const kind = this.kinds.get(exact);
       if (kind === 'dir') continue;
-      if (kind === 'file') throw new CopyError(`"${showName(exact)}" is a file and also a folder.`);
+      if (kind === 'file') throw new CopyError(`"${showName(exact)}" is a file and also a folder.`, ENTRY_NEXT);
       this.spend();
       const path = join(this.root, ...parts);
       try {
         mkdirSync(path);
       } catch {
-        throw new CopyError(`the folder "${showName(exact)}" could not be made.`);
+        throw new CopyError(`the folder "${showName(exact)}" could not be made.`, DISK_NEXT);
       }
       this.made.push({ path, kind: 'dir' });
       this.kinds.set(exact, 'dir');
@@ -320,20 +327,20 @@ class Job {
 
   // The path of an entry inside the output folder, as segments, or a CopyError.
   place(raw: string, output: string, isFolder: boolean): string[] {
-    if (raw.length > MAX_NAME) throw new CopyError(`an entry name is too long (over ${MAX_NAME} characters).`);
+    if (raw.length > MAX_NAME) throw new CopyError(`an entry name is too long (over ${MAX_NAME} characters).`, ENTRY_NEXT);
     let name = raw;
     if (name.endsWith('/')) {
-      if (!isFolder) throw new CopyError(`the entry "${showName(raw)}" is a file but its name ends in /.`);
+      if (!isFolder) throw new CopyError(`the entry "${showName(raw)}" is a file but its name ends in /.`, ENTRY_NEXT);
       name = name.slice(0, -1);
     }
     const segments = name.split('/');
     for (const segment of segments) {
       const bad = badSegment(segment);
-      if (bad) throw new CopyError(`the entry "${showName(raw)}" is not allowed: ${bad}.`);
+      if (bad) throw new CopyError(`the entry "${showName(raw)}" is not allowed: ${bad}.`, ENTRY_NEXT);
     }
     const outputSegments = output.split('/');
     if (segments[0] !== outputSegments.at(-1)) {
-      throw new CopyError(`the entry "${showName(raw)}" is not inside the output "${showName(output)}".`);
+      throw new CopyError(`the entry "${showName(raw)}" is not inside the output "${showName(output)}".`, ENTRY_NEXT);
     }
     return [...outputSegments.slice(0, -1), ...segments];
   }
@@ -347,13 +354,13 @@ class Job {
     const segments = this.place(raw, output, false);
     this.folders(segments, false);
     const exact = this.fold(segments);
-    if (this.kinds.has(exact)) throw new CopyError(`the entry "${showName(exact)}" came twice.`);
+    if (this.kinds.has(exact)) throw new CopyError(`the entry "${showName(exact)}" came twice.`, ENTRY_NEXT);
     const path = join(this.root, ...segments);
     let fd: number;
     try {
       fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
     } catch {
-      throw new CopyError(`the file "${showName(exact)}" could not be created (it may already exist).`);
+      throw new CopyError(`the file "${showName(exact)}" could not be created (it may already exist).`, DISK_NEXT);
     }
     this.made.push({ path, kind: 'file' });
     this.kinds.set(exact, 'file');
@@ -447,7 +454,7 @@ class Reader {
 
   // The stream ended: it must have ended the way a tar does.
   finish(): void {
-    if (this.state !== 'done') throw new CopyError('the stream from docker cp ended early.');
+    if (this.state !== 'done') throw new CopyError('the stream from docker cp ended early.', STREAM_NEXT);
   }
 
   // Close anything left open after a stop.
@@ -455,7 +462,8 @@ class Reader {
     if (this.fd !== null) { try { closeSync(this.fd); } catch { /* the cleanup list removes the file */ } this.fd = null; }
   }
 
-  private fail(why: string): never { throw new CopyError(why); }
+  // A stream athanor cannot read; a kind it does not copy is an entry to change.
+  private fail(why: string, next = STREAM_NEXT): never { throw new CopyError(why, next); }
 
   private number(field: Buffer, what: string): number {
     if (((field[0] ?? 0) & 0x80) !== 0) {
@@ -518,7 +526,7 @@ class Reader {
         this.begin('skip', size);
         return;
       default:
-        this.fail(`the stream holds an entry of a kind athanor does not copy (type ${showName(type)}).`);
+        this.fail(`the stream holds an entry of a kind athanor does not copy (type ${showName(type)}).`, ENTRY_NEXT);
     }
   }
 

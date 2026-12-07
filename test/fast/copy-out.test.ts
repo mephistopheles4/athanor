@@ -284,6 +284,8 @@ test('M13 the caps hold across several outputs, and the test\'s own exit is repo
     const { result } = await copy(s);
     assert.equal(result.outcome, 'error', JSON.stringify(result));
     assert.match(said(result), /size limit/);
+    // ATH-25: the size cap's own way out reaches the result's next.
+    assert.match(result.next!, /^Raise maxOutputMegabytes in the machine configuration/);
     assert.equal(result.testExitCode, 3);
     assert.match(said(result), /test exited 3/);
     assert.equal(existsSync(s.dir), false);

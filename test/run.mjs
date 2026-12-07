@@ -47,6 +47,8 @@ if (flags.length > 0) {
 }
 const built = spawnSync(process.execPath, [join(here, '..', 'scripts', 'build.mjs')], { stdio: 'inherit', shell: false });
 if (built.status !== 0) {
+  // build.mjs names its own next step; when it could not start, say one here.
+  if (built.error || built.status === null) console.error('NEXT: Check that node runs, then run again.');
   console.log(`result: ${tier} fail`);
   process.exit(1);
 }
