@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { run, serve } from '#dist/index.js';
 import type { RunOptions, Serving } from '#dist/index.js';
 import { serveCommand } from '#dist/cli.js';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, cli, collector } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, cli, collector } from '../helpers.ts';
 import type { Fake } from '../helpers.ts';
 
 type From = 'flag' | 'environment';
@@ -49,7 +49,7 @@ test('OC1 run with an outside configuration runs the named command on a repo wit
   await t.test('the core refuses a relative file', async (t) => {
     const r = await runWith(t, repo, relative(repo, file));
     assert.equal(r.result.exitCode, 125);
-    assert.match(r.result.message!, /absolute/);
+    assert.match(said(r.result), /absolute/);
     assert.equal(r.calls.length, 0);
   });
 });
@@ -244,7 +244,7 @@ test('OC12 status and prune have no --config, the docker run options are unchang
       const { file } = configFolder(t, { ...baseConfig, ...row.set });
       const { result, calls } = await runWith(t, repo, file);
       assert.equal(result.exitCode, 125);
-      assert.match(result.message!, row.says);
+      assert.match(said(result), row.says);
       assert.equal(calls.length, 0);
     });
   }

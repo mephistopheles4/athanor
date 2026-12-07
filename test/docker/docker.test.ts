@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { run, status, serve } from '#dist/index.js';
 import type { RunOptions, ServeOptions, Serving } from '#dist/index.js';
 import { ask } from '#dist/slots.js';
-import { makeRepo, isolate, uniquePrefix, collector, cli, tempDir, bin } from '../helpers.ts';
+import { said, makeRepo, isolate, uniquePrefix, collector, cli, tempDir, bin } from '../helpers.ts';
 
 const driver = join(dirname(fileURLToPath(import.meta.url)), 'driver.ts');
 const FIXTURE = {
@@ -546,7 +546,7 @@ test('B12 an image without git ends a run with a base as error, and runs without
   const withBase = await runReal(t, repo, { name: 'check' });
   assert.equal(withBase.result.outcome, 'error', withBase.stderr);
   assert.equal(withBase.result.exitCode, 125);
-  assert.match(withBase.result.message!, /A run with a base also needs git in the image, 2\.29 or later for a sha256 repo/);
+  assert.match(said(withBase.result), /A run with a base also needs git in the image, 2\.29 or later for a sha256 repo/);
   const without = await runReal(t, repo, { name: 'test' });
   assert.equal(without.result.outcome, 'pass', without.stderr);
 });
@@ -677,7 +677,7 @@ test('E11 a writable folder the image lacks, or one root made before USER, is re
       const prefix = uniquePrefix();
       const result = await serveReal(t, repo, { prefix }).result;
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, new RegExp(`RUN mkdir -p ${row.mkdir}`));
+      assert.match(said(result), new RegExp(`RUN mkdir -p ${row.mkdir}`));
       assert.deepEqual(serverContainers(prefix), []);
     });
   }

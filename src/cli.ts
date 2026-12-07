@@ -38,9 +38,11 @@ interface ErrorResult {
   outcome: 'error';
   exitCode: number;
   message: string;
+  // What to do instead, also printed on the NEXT: line.
+  next: string;
 }
 
-const SUBCOMMANDS = 'The subcommands are: run, status, prune, serve. Use athanor --version for the version.';
+const SUBCOMMANDS = 'Give one of the subcommands: run, status, prune, serve. Use athanor --version for the version.';
 
 function version(): string {
   return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -49,10 +51,10 @@ function version(): string {
 // Returns { command, options } or throws AthanorError.
 export function parseArgs(argv: string[]): Parsed {
   const [command, ...rest] = argv;
-  if (command === undefined) throw new AthanorError(`No subcommand given. ${SUBCOMMANDS}`);
+  if (command === undefined) throw new AthanorError('No subcommand given.', SUBCOMMANDS);
   if (command === '--version' && rest.length === 0) return { command: 'version', options: { json: false } };
   if (command !== 'run' && command !== 'status' && command !== 'prune' && command !== 'serve') {
-    throw new AthanorError(`unknown subcommand "${command}". ${SUBCOMMANDS}`);
+    throw new AthanorError(`unknown subcommand "${command}".`, SUBCOMMANDS);
   }
   const allowed: string[] = {
     run: ['--json', '--untracked', '--output', '--base', '--config'],
@@ -66,7 +68,7 @@ export function parseArgs(argv: string[]): Parsed {
     const arg = rest[i] as string;
     if (command === 'run' && arg === '--') {
       const after = rest.slice(i + 1);
-      if (after.length === 0) throw new AthanorError('There is nothing after --. Give the command to run after it, or leave -- out.');
+      if (after.length === 0) throw new AthanorError('There is nothing after --.', 'Give the command to run after it, or leave -- out.');
       // With no name before it, -- starts a whole command; after a name, the words are its arguments.
       if (names.length === 0) options.command = after;
       else options.args = after;
@@ -74,7 +76,7 @@ export function parseArgs(argv: string[]): Parsed {
     }
     if (arg.startsWith('-')) {
       if (!allowed.includes(arg)) {
-        throw new AthanorError(`unknown flag "${arg}" for athanor ${command}. Its flags are: ${allowed.join(', ')}.`);
+        throw new AthanorError(`unknown flag "${arg}" for athanor ${command}.`, `Use one of its flags: ${allowed.join(', ')}.`);
       }
       if (arg === '--json') options.json = true;
       else if (arg === '--untracked') options.untracked = true;
@@ -82,48 +84,49 @@ export function parseArgs(argv: string[]): Parsed {
       else if (arg === '--output') {
         const value = rest[++i];
         if (value === undefined || value === '' || value.startsWith('-')) {
-          throw new AthanorError('--output needs a folder to copy into, which must not exist yet. Put a folder name right after it, for example one under your user profile.');
+          throw new AthanorError('--output needs a folder to copy into, which must not exist yet.', 'Put a folder name right after it, for example one under your user profile.');
         }
         options.output = value;
       }
       else if (arg === '--base') {
         const value = rest[++i];
         if (value === undefined || value === '' || value.startsWith('-')) {
-          throw new AthanorError('--base needs the name of the branch to compare with right after it, such as --base origin/main.');
+          throw new AthanorError('--base needs the name of the branch to compare with right after it.', 'Put the branch name right after --base, such as --base origin/main.');
         }
         options.base = value;
       }
       else if (arg === '--config') {
         const value = rest[++i];
         if (value === undefined || value === '' || value.startsWith('-')) {
-          throw new AthanorError('--config needs the path of a configuration file right after it, such as --config ../athanor.json.');
+          throw new AthanorError('--config needs the path of a configuration file right after it.', 'Put the path right after --config, such as --config ../athanor.json.');
         }
         options.config = value;
       }
       else if (arg === '--port') {
         const value = rest[++i];
         if (value === undefined || !/^[1-9][0-9]*$/.test(value) || Number(value) > 65535) {
-          throw new AthanorError('--port must be a whole number from 1 to 65535, such as --port 5000.');
+          throw new AthanorError('--port must be a whole number from 1 to 65535.', 'Give a port right after --port, such as --port 5000, or leave --port out and Docker picks one.');
         }
         options.port = Number(value);
       }
       else if (arg === '--days') {
         const value = rest[++i];
         if (value === undefined || !/^[1-9][0-9]*$/.test(value)) {
-          throw new AthanorError('--days must be a positive whole number of days, such as --days 30.');
+          throw new AthanorError('--days must be a positive whole number of days.', 'Give a number right after --days, such as --days 30.');
         }
         options.days = Number(value);
       }
       continue;
     }
-    if (command !== 'run' && command !== 'serve') throw new AthanorError(`athanor ${command} takes no names, but got "${arg}".`);
+    if (command !== 'run' && command !== 'serve') throw new AthanorError(`athanor ${command} takes no names, but got "${arg}".`, `Run athanor ${command} with no names, such as athanor ${command} --json.`);
     names.push(arg);
   }
   if (command === 'serve') {
     if (names.length !== 1) {
       throw new AthanorError(names.length === 0
-        ? 'athanor serve needs the name of one server from the configuration, such as athanor serve dev.'
-        : `athanor serve takes one server name, but got ${names.length}: ${names.join(', ')}. Give one name, such as athanor serve dev.`);
+        ? 'athanor serve needs the name of one server from the configuration.'
+        : `athanor serve takes one server name, but got ${names.length}: ${names.join(', ')}.`,
+      'Give one name from the configuration\'s servers, such as athanor serve dev.');
     }
   }
   if (names.length >= 1) options.name = names[0] as string;
@@ -131,8 +134,8 @@ export function parseArgs(argv: string[]): Parsed {
   return { command, options };
 }
 
-function errorResult(message: string): ErrorResult {
-  return { schema: 1, outcome: 'error', exitCode: EXIT.setup, message };
+function errorResult(error: AthanorError): ErrorResult {
+  return { schema: 1, outcome: 'error', exitCode: EXIT.setup, message: error.message, next: error.next };
 }
 
 function writeJson(object: unknown): void {
@@ -143,6 +146,11 @@ function say(line: string): void {
   process.stderr.write(`athanor: ${line}\n`);
 }
 
+// A refusal's way out, on its own line after the message.
+function sayNext(next: string | undefined, stderr: { write(chunk: string): unknown } = process.stderr): void {
+  if (next !== undefined) stderr.write(`NEXT: ${next}\n`);
+}
+
 export async function main(argv: string[]): Promise<number> {
   let parsed: Parsed;
   try {
@@ -150,7 +158,8 @@ export async function main(argv: string[]): Promise<number> {
   } catch (error) {
     if (!(error instanceof AthanorError)) throw error;
     say(error.message);
-    if (argv.includes('--json')) writeJson(argv[0] === 'serve' ? serveEnded({ outcome: 'error', exitCode: EXIT.setup, message: error.message }) : errorResult(error.message));
+    sayNext(error.next);
+    if (argv.includes('--json')) writeJson(argv[0] === 'serve' ? serveEnded({ outcome: 'error', exitCode: EXIT.setup, message: error.message, next: error.next }) : errorResult(error));
     return EXIT.setup;
   }
   const { command, options } = parsed;
@@ -175,7 +184,8 @@ export async function main(argv: string[]): Promise<number> {
   } catch (error) {
     if (!(error instanceof AthanorError)) throw error;
     say(error.message);
-    if (options.json) writeJson(errorResult(error.message));
+    sayNext(error.next);
+    if (options.json) writeJson(errorResult(error));
     return EXIT.setup;
   }
 }
@@ -212,7 +222,10 @@ async function runCommand(options: CliOptions, onProgress: (line: string) => voi
       stderr: process.stderr,
     });
     if (options.json) writeJson(result);
-    else say(resultLine(result));
+    else {
+      say(resultLine(result));
+      sayNext(result.next);
+    }
     return result.exitCode;
   } finally {
     for (const s of signals) process.off(s, onSignal);
@@ -257,11 +270,12 @@ export interface ServeIo {
 
 // The last JSON line of a serve, which every end writes, a failure before the
 // server included. It is never run's error object.
-function serveEnded(result: Pick<ServeResult, 'outcome' | 'exitCode' | 'ranMs' | 'message'>): unknown {
+function serveEnded(result: Pick<ServeResult, 'outcome' | 'exitCode' | 'ranMs' | 'message' | 'next'>): unknown {
   return {
     schema: 1, event: 'ended', outcome: result.outcome, exitCode: result.exitCode,
     ...(result.ranMs !== undefined ? { ranMs: result.ranMs } : {}),
     ...(result.message !== undefined ? { message: result.message } : {}),
+    ...(result.next !== undefined ? { next: result.next } : {}),
   };
 }
 
@@ -290,6 +304,7 @@ export async function serveCommand(options: CliOptions, io: ServeIo): Promise<nu
   });
   if (options.json) io.line(serveEnded(result));
   io.say(serveLine(result, config !== undefined));
+  sayNext(result.next, io.stderr);
   return result.exitCode;
 }
 

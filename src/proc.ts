@@ -144,7 +144,7 @@ export async function call(argv: string[], options: StartOptions & { input?: str
   const ended = await done;
   const missing = (ended.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
   if (missing && !/[\\/]/.test(argv[0]) && existsSync(options.cwd ?? '.')) {
-    throw new AthanorError(`${argv[0]} was not found on PATH. Install it, or add its folder to PATH, then run again.`);
+    throw new AthanorError(`${argv[0]} was not found on PATH.`, 'Install it, or add its folder to PATH, then run again.');
   }
   return ended;
 }

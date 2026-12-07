@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { run, serve, status } from '#dist/index.js';
 import type { RunOptions, RunResult } from '#dist/index.js';
 import { resolveRunLimit, resolveServerLimit } from '#dist/run-config.js';
+import { AthanorError } from '#dist/errors.js';
 import type { Call } from '../helpers.ts';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, callsOf, cli, together, waited } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, callsOf, cli, together, waited } from '../helpers.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -21,7 +22,7 @@ async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
 function assertSetupError(result: RunResult, calls: Call[], pattern: RegExp) {
   assert.equal(result.outcome, 'error', JSON.stringify(result));
   assert.equal(result.exitCode, 125);
-  assert.match(result.message!, pattern);
+  assert.match(said(result), pattern);
   assert.equal(callsOf(calls, 'build').length + callsOf(calls, 'run').length, 0, 'no build or run');
 }
 
@@ -51,16 +52,16 @@ test('C18 bad configuration and bad command lines exit 125 naming the problem; -
   }
 
   const lineRows = [
-    { args: [], says: /No subcommand given. The subcommands are: run, status, prune/ },
+    { args: [], says: /athanor: No subcommand given.\nNEXT: Give one of the subcommands: run, status, prune/ },
     { args: ['frobnicate'], says: /unknown subcommand "frobnicate".*run, status, prune/s },
-    { args: ['run', '--bogus'], says: /unknown flag "--bogus" for athanor run. Its flags are: --json, --untracked, --output/ },
-    { args: ['status', '--untracked'], says: /unknown flag "--untracked" for athanor status. Its flags are: --json./ },
-    { args: ['prune', '--days', '0'], says: /--days must be a positive whole number of days, such as --days 30/ },
-    { args: ['prune', '--days', 'x'], says: /--days must be a positive whole number of days, such as --days 30/ },
-    { args: ['prune', '--days', '1.5'], says: /--days must be a positive whole number of days, such as --days 30/ },
-    { args: ['prune', '--days'], says: /--days must be a positive whole number of days, such as --days 30/ },
+    { args: ['run', '--bogus'], says: /unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --output/ },
+    { args: ['status', '--untracked'], says: /unknown flag "--untracked" for athanor status.\nNEXT: Use one of its flags: --json./ },
+    { args: ['prune', '--days', '0'], says: /--days must be a positive whole number of days.\nNEXT: Give a number right after --days, such as --days 30/ },
+    { args: ['prune', '--days', 'x'], says: /--days must be a positive whole number of days.\nNEXT: Give a number right after --days, such as --days 30/ },
+    { args: ['prune', '--days', '1.5'], says: /--days must be a positive whole number of days.\nNEXT: Give a number right after --days, such as --days 30/ },
+    { args: ['prune', '--days'], says: /--days must be a positive whole number of days.\nNEXT: Give a number right after --days, such as --days 30/ },
     { args: ['run', 'a', 'b'], says: /one command name.*put it after --/s },
-    { args: ['run', '--'], says: /nothing after --. Give the command to run after it/ },
+    { args: ['run', '--'], says: /nothing after --.\nNEXT: Give the command to run after it/ },
   ];
   for (const row of lineRows) {
     await t.test(`athanor ${row.args.join(' ')}`, async () => {
@@ -213,7 +214,7 @@ test('C24 the machine file sets limits under the repo, is read from ATHANOR_HOME
 test('MC5 on macOS a limit above 64 exits 125 naming where it was set; Linux and Windows accept it', async (t) => {
   const file = join(tempDir(t), 'config.json');
   const machine = (values: { maxRuns?: number; maxServers?: number }) => ({ file, values });
-  const refused = (resolve: () => unknown, message: string) => assert.throws(resolve, { name: 'AthanorError', message });
+  const refused = (resolve: () => unknown, says: string) => assert.throws(resolve, (error: unknown) => error instanceof AthanorError && said(error) === says);
   const fromEnv = 'ATHANOR_MAX_RUNS is 65, but athanor can hold at most 64 runs on macOS. Set it to 64 or less.';
   const fromFile = (key: string) => `${key} 65 in ${file} is above 64, the most athanor can hold on macOS. Set it to 64 or less.`;
 
@@ -245,13 +246,13 @@ test('MC5 on macOS a limit above 64 exits 125 naming where it was set; Linux and
 
     delete process.env.ATHANOR_MAX_RUNS;
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxRuns: 65 }));
-    assert.match((await runIn(t, repo)).result.message!, /maxRuns 65 in /);
+    assert.match(said((await runIn(t, repo)).result), /maxRuns 65 in /);
     await assert.rejects(status({ docker: fake(t).docker, prefix: uniquePrefix() }), /maxRuns 65 in /);
 
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 65 }));
     const served = await serve({ cwd: repo, name: 'dev', docker: fake(t).docker, prefix: uniquePrefix() });
     assert.equal(served.exitCode, 125, JSON.stringify(served));
-    assert.match(served.message!, /maxServers 65 in /);
+    assert.match(said(served), /maxServers 65 in /);
     await assert.rejects(status({ docker: fake(t).docker, prefix: uniquePrefix() }), /maxServers 65 in /);
     // run never reads maxServers.
     assert.equal((await runIn(t, repo)).result.outcome, 'pass');
@@ -272,7 +273,7 @@ test('T8 a configuration message names the file the bad value came from', async 
       const repo = makeRepo(t, { athanor: row.athanor ?? baseConfig });
       const { result, calls } = await runIn(t, repo);
       assertSetupError(result, calls, /above the machine ceiling/);
-      assert.ok(result.message!.includes(row.says(home)), result.message);
+      assert.ok(said(result).includes(row.says(home)), result.message);
     });
   }
 });
@@ -369,7 +370,7 @@ test('J4 athanor.json and an athanor key in package.json exit 125 naming both fi
       const repo = makeRepo(t, { athanor: row.athanor, files: { 'athanor.json': row.json } });
       const { result, calls } = await runIn(t, repo);
       assertSetupError(result, calls, bothFiles);
-      assert.match(result.message!, /keep one/i);
+      assert.match(said(result), /keep one/i);
       assert.equal(calls.length, 0, 'no Docker call at all');
     });
   }
@@ -380,8 +381,8 @@ test('J5 athanor.json with a package.json that is not valid JSON exits 125 namin
   const repo = makeRepo(t, { files: { 'athanor.json': asJson(baseConfig), 'package.json': `{ ${MARKER}` } });
   const { result, calls } = await runIn(t, repo);
   assertSetupError(result, calls, /package\.json.*not valid JSON/s);
-  assert.equal(result.message, 'package.json at the repo root is not valid JSON, so athanor cannot tell whether it also has an "athanor" key next to athanor.json. Fix it, then run again.');
-  assertNoLeak(result.message!, repo, MARKER);
+  assert.equal(said(result), 'package.json at the repo root is not valid JSON, so athanor cannot tell whether it also has an "athanor" key next to athanor.json. Fix it, then run again.');
+  assertNoLeak(said(result), repo, MARKER);
   assert.equal(calls.length, 0, 'no Docker call at all');
 });
 
@@ -402,8 +403,8 @@ test('J6 athanor.json gets the key checks, and one that cannot be read, or links
       if (row.dir) mkdirSync(join(repo, 'athanor.json'));
       const { result, calls } = await runIn(t, repo);
       assertSetupError(result, calls, row.says);
-      if (row.exact !== undefined) assert.equal(result.message, row.exact);
-      assertNoLeak(result.message!, repo, ...(row.absent ?? []));
+      if (row.exact !== undefined) assert.equal(said(result), row.exact);
+      assertNoLeak(said(result), repo, ...(row.absent ?? []));
       assert.equal(calls.length, 0, 'no Docker call at all');
     });
   }
@@ -423,7 +424,7 @@ test('J6 athanor.json gets the key checks, and one that cannot be read, or links
     symlinkSync(join(outside, 'other.json'), join(repo, 'athanor.json'), 'file');
     const { result, calls } = await runIn(t, repo);
     assertSetupError(result, calls, /athanor\.json at the repo root could not be read/);
-    assertNoLeak(result.message!, repo, 'outsideKeyName');
+    assertNoLeak(said(result), repo, 'outsideKeyName');
     assert.equal(calls.length, 0, 'no Docker call at all');
   });
 });
@@ -439,7 +440,7 @@ test('J8 with no repo configuration the message names both forms', async (t) => 
       const repo = makeRepo(t, row.opts);
       const { result, calls } = await runIn(t, repo);
       assertSetupError(result, calls, bothFiles);
-      assert.match(result.message!, /Add an athanor\.json at the repo root.*"athanor" key in package\.json/s);
+      assert.match(said(result), /Add an athanor\.json at the repo root.*"athanor" key in package\.json/s);
     });
   }
 });

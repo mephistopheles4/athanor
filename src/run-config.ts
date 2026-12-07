@@ -267,16 +267,16 @@ export function readMachineConfig(home: string): MachineConfig {
   try {
     parsed = JSON.parse(readFileSync(file, 'utf8'));
   } catch {
-    throw new AthanorError(`${where} is not valid JSON. Fix it, or delete it to use the defaults.`);
+    throw new AthanorError(`${where} is not valid JSON.`, 'Fix it, or delete it to use the defaults.');
   }
-  if (!isObject(parsed)) throw new AthanorError(`${where} must hold one JSON object.`);
+  if (!isObject(parsed)) throw new AthanorError(`${where} must hold one JSON object.`, 'Make it one JSON object, such as { "maxRuns": 2 }, or delete it to use the defaults.');
   for (const [key, value] of Object.entries(parsed)) {
     // A list lookup, so "constructor" or "__proto__" is not found on a prototype.
     if (!MACHINE_KEYS.includes(key as Key)) {
-      throw new AthanorError(`${where} has an unknown key "${showName(key)}". Its keys are: ${MACHINE_KEYS.join(', ')}.`);
+      throw new AthanorError(`${where} has an unknown key "${showName(key)}". Its keys are: ${MACHINE_KEYS.join(', ')}.`, 'Remove the key from that file, or fix its spelling.');
     }
     const check = checkOf(key as Key);
-    if (check && !check.ok(value)) throw new AthanorError(`${where}: ${key} ${check.rule}.`);
+    if (check && !check.ok(value)) throw new AthanorError(`${where}: ${key} ${check.rule}.`, `Fix ${key} in that file, then run again.`);
   }
   return { file, values: parsed as Partial<MachineValues> };
 }
@@ -287,7 +287,7 @@ const aboveMost = (limit: number, platform: NodeJS.Platform): boolean => platfor
 // A machine file limit, refused when it is more than athanor can hold.
 function fileLimit(machine: MachineConfig, key: 'maxRuns' | 'maxServers', value: number, platform: NodeJS.Platform): { limit: number; source: 'file' } {
   if (aboveMost(value, platform)) {
-    throw new AthanorError(`${key} ${value} in ${machine.file} is above ${MAC_MOST_LOCKS}, the most athanor can hold on macOS. Set it to ${MAC_MOST_LOCKS} or less.`);
+    throw new AthanorError(`${key} ${value} in ${machine.file} is above ${MAC_MOST_LOCKS}, the most athanor can hold on macOS.`, `Set it to ${MAC_MOST_LOCKS} or less.`);
   }
   return { limit: value, source: 'file' };
 }
@@ -297,10 +297,10 @@ export function resolveRunLimit(env: NodeJS.ProcessEnv, machine: MachineConfig, 
   if (env.ATHANOR_MAX_RUNS !== undefined) {
     const raw = env.ATHANOR_MAX_RUNS;
     if (!/^[1-9][0-9]*$/.test(raw)) {
-      throw new AthanorError(`ATHANOR_MAX_RUNS is "${raw}", but it must be a positive whole number, such as 2. Fix or unset it.`);
+      throw new AthanorError(`ATHANOR_MAX_RUNS is "${raw}", but it must be a positive whole number, such as 2.`, 'Fix or unset it.');
     }
     if (aboveMost(Number(raw), platform)) {
-      throw new AthanorError(`ATHANOR_MAX_RUNS is ${raw}, but athanor can hold at most ${MAC_MOST_LOCKS} runs on macOS. Set it to ${MAC_MOST_LOCKS} or less.`);
+      throw new AthanorError(`ATHANOR_MAX_RUNS is ${raw}, but athanor can hold at most ${MAC_MOST_LOCKS} runs on macOS.`, `Set it to ${MAC_MOST_LOCKS} or less.`);
     }
     return { limit: Number(raw), source: 'environment' };
   }
@@ -315,7 +315,7 @@ function readRootFile(root: string, file: string): string {
   try {
     return readFileSync(join(realpathSync.native(root), insideRepo(root, file, file, file)), 'utf8');
   } catch {
-    throw new AthanorError(`${file} at the repo root could not be read. Make it a regular file inside the repo that you can read, then run again.`);
+    throw new AthanorError(`${file} at the repo root could not be read.`, 'Make it a regular file inside the repo that you can read, then run again.');
   }
 }
 
@@ -345,7 +345,7 @@ export function loadConfiguration(root: string, outside?: ConfigFile): Configura
 
 function readOutsideConfig(root: string, { file, from, given }: ConfigFile): Configuration {
   if (!isAbsolute(file)) {
-    throw new AthanorError(`The configuration file "${showName(file)}" is not an absolute path. Give config.file as an absolute path, then run again.`);
+    throw new AthanorError(`The configuration file "${showName(file)}" is not an absolute path.`, 'Give config.file as an absolute path, then run again.');
   }
   const named = `configuration file ${showName(given ?? file)} (from ${FROM_WORDS[from]})`;
   const place = `the ${named}`;
@@ -356,15 +356,15 @@ function readOutsideConfig(root: string, { file, from, given }: ConfigFile): Con
     if (!statSync(file).isFile()) throw new Error('not a file');
     text = readFileSync(file, 'utf8');
   } catch {
-    throw new AthanorError(`${lead} could not be read. Make it a regular file you can read, then run again.`);
+    throw new AthanorError(`${lead} could not be read.`, 'Make it a regular file you can read, then run again.');
   }
   let config: unknown;
   try {
     config = JSON.parse(text);
   } catch {
-    throw new AthanorError(`${lead} is not valid JSON. Fix it, then run again.`);
+    throw new AthanorError(`${lead} is not valid JSON.`, 'Fix it, then run again.');
   }
-  if (!isObject(config)) throw new AthanorError(`${lead} must hold one JSON object, such as { "dockerfile": "test/Dockerfile", "commands": { "test": ["npm", "test"] } }. Fix it, then run again.`);
+  if (!isObject(config)) throw new AthanorError(`${lead} must hold one JSON object, such as { "dockerfile": "test/Dockerfile", "commands": { "test": ["npm", "test"] } }.`, 'Fix it, then run again.');
   const values = checkRepoValues(config, place, lead, true);
   const replaced = replacedConfig(root);
   return { source: { kind: 'outside', file }, values, place, folder: dirname(file), outside: { file, from, ...(replaced !== undefined ? { replaced } : {}) } };
@@ -393,16 +393,16 @@ function readRepoConfig(root: string): Configuration {
       pkg = JSON.parse(text);
     } catch {
       throw new AthanorError(hasJson
-        ? `package.json at the repo root is not valid JSON, so athanor cannot tell whether it also has an "${PACKAGE_KEY}" key next to athanor.json. Fix it, then run again.`
-        : 'package.json at the repo root is not valid JSON. Fix it, then run again.');
+        ? `package.json at the repo root is not valid JSON, so athanor cannot tell whether it also has an "${PACKAGE_KEY}" key next to athanor.json.`
+        : 'package.json at the repo root is not valid JSON.', 'Fix it, then run again.');
     }
   }
   const hasKey = isObject(pkg) && Object.hasOwn(pkg, PACKAGE_KEY);
   if (hasJson && hasKey) {
-    throw new AthanorError(`The repo has both athanor.json and ${PACKAGE_PLACE}. Keep one, and delete the other, then run again.`);
+    throw new AthanorError(`The repo has both athanor.json and ${PACKAGE_PLACE}.`, 'Keep one, and delete the other, then run again.');
   }
   if (!hasJson && !hasKey) {
-    throw new AthanorError(`There is no repo configuration. Add an athanor.json at the repo root, or an "${PACKAGE_KEY}" key in package.json, with at least "dockerfile" and "commands", as the README shows.`);
+    throw new AthanorError('There is no repo configuration.', `Add an athanor.json at the repo root, or an "${PACKAGE_KEY}" key in package.json, with at least "dockerfile" and "commands", as the README shows.`);
   }
   let config: unknown;
   let source: Source & { kind: 'repo' };
@@ -415,15 +415,15 @@ function readRepoConfig(root: string): Configuration {
     try {
       config = JSON.parse(text);
     } catch {
-      throw new AthanorError('athanor.json at the repo root is not valid JSON. Fix it, then run again.');
+      throw new AthanorError('athanor.json at the repo root is not valid JSON.', 'Fix it, then run again.');
     }
-    if (!isObject(config)) throw new AthanorError('athanor.json must hold one JSON object, such as { "dockerfile": "test/Dockerfile", "commands": { "test": ["npm", "test"] } }. Fix it, then run again.');
+    if (!isObject(config)) throw new AthanorError('athanor.json must hold one JSON object, such as { "dockerfile": "test/Dockerfile", "commands": { "test": ["npm", "test"] } }.', 'Fix it, then run again.');
   } else {
     source = { kind: 'repo', file: 'package.json', key: PACKAGE_KEY };
     place = PACKAGE_PLACE;
     lead = PACKAGE_PLACE_LEAD;
     config = (pkg as Record<string, unknown>)[PACKAGE_KEY];
-    if (!isObject(config)) throw new AthanorError(`${lead} must be an object.`);
+    if (!isObject(config)) throw new AthanorError(`${lead} must be an object.`, 'Make it an object with at least "dockerfile" and "commands", as the README shows.');
   }
   return { source, values: checkRepoValues(config, place, lead), place };
 }
@@ -439,38 +439,38 @@ const isBuildPath = (v: unknown, outside: boolean): boolean =>
 function checkRepoValues(config: Record<string, unknown>, place: string, lead: string, outside = false): RepoValues {
   for (const k of Object.keys(config)) {
     if (!REPO_KEYS.includes(k as Key)) {
-      throw new AthanorError(`${lead} has an unknown key "${showName(k)}". Its keys are: ${REPO_KEYS.join(', ')}.`);
+      throw new AthanorError(`${lead} has an unknown key "${showName(k)}". Its keys are: ${REPO_KEYS.join(', ')}.`, 'Remove the key, or fix its spelling.');
     }
   }
   if (!outside) {
     for (const k of ['dockerfile', 'context', 'inputs'] as const) {
       const value = config[k];
       if (k === 'inputs' ? Array.isArray(value) && value.some(isObjectForm) : isObjectForm(value)) {
-        throw new AthanorError(`"${k}" in ${place} must be a repo-relative path; { "config": ... } works only in an outside configuration.`);
+        throw new AthanorError(`"${k}" in ${place} must be a repo-relative path; { "config": ... } works only in an outside configuration.`, `Give ${k} as a path relative to the repo root, or name an outside configuration with --config.`);
       }
     }
   }
   const objectForm = outside ? ', or { "config": "<path>" } for one in the configuration folder' : '';
   if (!isBuildPath(config.dockerfile, outside)) {
-    throw new AthanorError(`"dockerfile" is required in ${place}: the repo-relative path of the Dockerfile${objectForm}.`);
+    throw new AthanorError(`"dockerfile" is required in ${place}: the repo-relative path of the Dockerfile${objectForm}.`, 'Set "dockerfile", then run again.');
   }
   if (config.context !== undefined && !isBuildPath(config.context, outside)) {
-    throw new AthanorError(`In ${place}, context must be a repo-relative path string${objectForm}.`);
+    throw new AthanorError(`In ${place}, context must be a repo-relative path string${objectForm}.`, 'Fix context, then run again.');
   }
   if (config.inputs !== undefined && (!Array.isArray(config.inputs) || !config.inputs.every((p) => isBuildPath(p, outside)))) {
-    throw new AthanorError(`In ${place}, inputs must be a list of repo-relative paths, such as ["package-lock.json"]${outside ? '; each entry may also be { "config": "<path>" }, for a file in the configuration folder' : ''}.`);
+    throw new AthanorError(`In ${place}, inputs must be a list of repo-relative paths, such as ["package-lock.json"]${outside ? '; each entry may also be { "config": "<path>" }, for a file in the configuration folder' : ''}.`, 'Fix inputs, then run again.');
   }
   if (!isObject(config.commands) || Object.keys(config.commands).length === 0) {
-    throw new AthanorError(`In ${place}, commands must map names to argument arrays, such as { "test": ["npm", "test"] }.`);
+    throw new AthanorError(`In ${place}, commands must map names to argument arrays, such as { "test": ["npm", "test"] }.`, 'Fix commands, then run again.');
   }
   for (const [name, command] of Object.entries(config.commands)) checkCommand(name, command, place, lead);
   if (config.servers !== undefined) {
     if (!isObject(config.servers)) {
-      throw new AthanorError(`In ${place}, servers must map names to server objects, such as { "dev": { "argv": ["npm", "run", "dev"], "port": 3000 } }.`);
+      throw new AthanorError(`In ${place}, servers must map names to server objects, such as { "dev": { "argv": ["npm", "run", "dev"], "port": 3000 } }.`, 'Fix servers, then run again.');
     }
     for (const [name, server] of Object.entries(config.servers)) {
       if (Object.hasOwn(config.commands, name)) {
-        throw new AthanorError(`In ${place}, "${showName(name)}" is both commands.${showName(name)} and servers.${showName(name)}. Rename one, so a name means one thing.`);
+        throw new AthanorError(`In ${place}, "${showName(name)}" is both commands.${showName(name)} and servers.${showName(name)}.`, 'Rename one, so a name means one thing.');
       }
       checkServer(name, server, place, lead);
     }
@@ -478,7 +478,7 @@ function checkRepoValues(config: Record<string, unknown>, place: string, lead: s
   for (const k of REPO_KEYS) {
     const check = checkOf(k);
     if (check && config[k] !== undefined && !check.ok(config[k])) {
-      throw new AthanorError(`In ${place}, ${k} ${check.rule}.`);
+      throw new AthanorError(`In ${place}, ${k} ${check.rule}.`, `Fix ${k}, then run again.`);
     }
   }
   return config as unknown as RepoValues;
@@ -493,38 +493,38 @@ function checkCommand(rawName: string, command: unknown, place: string, lead: st
   const name = showName(rawName);
   if (!isObject(command)) {
     if (!isStrings(command)) {
-      throw new AthanorError(`In ${place}, commands.${name} must be an array of strings, such as ["npm", "test"], or an object with "argv". A single string is not allowed, because athanor never uses a shell.`);
+      throw new AthanorError(`In ${place}, commands.${name} must be an array of strings, such as ["npm", "test"], or an object with "argv". A single string is not allowed, because athanor never uses a shell.`, 'Split the command into its words, one string each, then run again.');
     }
     return;
   }
   for (const k of Object.keys(command)) {
     if (!COMMAND_KEYS.includes(k)) {
-      throw new AthanorError(`${lead} has an unknown key "commands.${name}.${showName(k)}". A command's keys are: ${COMMAND_KEYS.join(', ')}.`);
+      throw new AthanorError(`${lead} has an unknown key "commands.${name}.${showName(k)}". A command's keys are: ${COMMAND_KEYS.join(', ')}.`, 'Remove the key, or fix its spelling.');
     }
   }
   if (!isStrings(command.argv)) {
-    throw new AthanorError(`In ${place}, commands.${name}.argv must be an array of strings, such as ["npm", "test"]. A single string is not allowed, because athanor never uses a shell.`);
+    throw new AthanorError(`In ${place}, commands.${name}.argv must be an array of strings, such as ["npm", "test"]. A single string is not allowed, because athanor never uses a shell.`, 'Split the command into its words, one string each, then run again.');
   }
   if (command.args !== undefined && typeof command.args !== 'boolean') {
-    throw new AthanorError(`In ${place}, commands.${name}.args must be true or false.`);
+    throw new AthanorError(`In ${place}, commands.${name}.args must be true or false.`, 'Set it to true or false, or leave it out.');
   }
   if (command.outputs !== undefined) {
     const problem = checkOutputs(command.outputs);
-    if (problem) throw new AthanorError(`In ${place}, commands.${name}.outputs ${problem}.`);
+    if (problem) throw new AthanorError(`In ${place}, commands.${name}.outputs ${problem}.`, 'Fix the outputs list, then run again.');
   }
   for (const k of ['memory', 'cpus', 'timeoutMinutes', 'processes'] as const) {
     const check = checkOf(k);
     if (check && command[k] !== undefined && !check.ok(command[k])) {
-      throw new AthanorError(`In ${place}, commands.${name}.${k} ${check.rule}.`);
+      throw new AthanorError(`In ${place}, commands.${name}.${k} ${check.rule}.`, `Fix ${k} on that command, then run again.`);
     }
   }
   if (command.base !== undefined) {
     if (typeof command.base !== 'string') {
-      throw new AthanorError(`In ${place}, commands.${name}.base must be a string, the name of a remote-tracking branch or a tag, such as "origin/main".`);
+      throw new AthanorError(`In ${place}, commands.${name}.base must be a string, the name of a remote-tracking branch or a tag, such as "origin/main".`, 'Fix base on that command, then run again.');
     }
     const problem = baseNameProblem(command.base);
     if (problem) {
-      throw new AthanorError(`In ${place}, commands.${name}.base "${showName(command.base)}" is not a ref name athanor takes: ${problem}. ${BASE_HINT}`);
+      throw new AthanorError(`In ${place}, commands.${name}.base "${showName(command.base)}" is not a ref name athanor takes: ${problem}.`, BASE_HINT);
     }
   }
 }
@@ -543,7 +543,7 @@ const parentOf = (path: string): string => (path.includes('/') ? path.slice(0, p
 // A Dockerfile's path inside its context, both from the same folder.
 function within(context: string, dockerfile: string, shown: string, shownContext: string, where: string): string {
   if (!isUnder(context, dockerfile)) {
-    throw new AthanorError(`The Dockerfile "${shown}" is outside the context folder "${shownContext}". Move it into the context, or widen the context in ${where}.`);
+    throw new AthanorError(`The Dockerfile "${shown}" is outside the context folder "${shownContext}".`, `Move it into the context, or widen the context in ${where}.`);
   }
   return context === '.' ? dockerfile : dockerfile.slice(context.length + 1);
 }
@@ -564,7 +564,7 @@ function resolveBuild(root: string, { values: repo, place: where, folder }: Conf
   let dockerfileInContext: string;
   if (typeof dockerfile === 'string') {
     if (given !== undefined && typeof given !== 'string') {
-      throw new AthanorError(`In ${where}, context is in the configuration folder, but the Dockerfile "${shown}" is in the tested repo, and a repo Dockerfile can't be inside a context in the configuration folder. Give dockerfile as { "config": "<path>" }, or context as a repo path.`);
+      throw new AthanorError(`In ${where}, context is in the configuration folder, but the Dockerfile "${shown}" is in the tested repo, and a repo Dockerfile can't be inside a context in the configuration folder.`, 'Give dockerfile as { "config": "<path>" }, or context as a repo path.');
     }
     context = given ?? parentOf(dockerfile);
     dockerfileInContext = within(context as string, dockerfile, shown, context as string, where);
@@ -628,7 +628,7 @@ function resolveLimits(
     if (keys.includes(key) && above) {
       const source = picked[key]!.source;
       const label = (source.kind === 'repo' || source.kind === 'outside') && (source.key?.startsWith('commands.') || source.key?.startsWith('servers.')) ? source.key : key;
-      throw new AthanorError(`${label} ${limits[key]} is above the machine ceiling ${ceilingKey} ${ceilings[ceilingKey]}. Lower it in ${placeOf(source)}, or raise ${ceilingKey} in the machine configuration.`);
+      throw new AthanorError(`${label} ${limits[key]} is above the machine ceiling ${ceilingKey} ${ceilings[ceilingKey]}.`, `Lower it in ${placeOf(source)}, or raise ${ceilingKey} in the machine configuration.`);
     }
   };
   const l = limits as Partial<Limits>;
@@ -643,31 +643,31 @@ function resolveLimits(
 function checkServer(rawName: string, server: unknown, place: string, lead: string): void {
   const name = showName(rawName);
   if (!isObject(server)) {
-    throw new AthanorError(`In ${place}, servers.${name} must be an object with "argv" and "port".`);
+    throw new AthanorError(`In ${place}, servers.${name} must be an object with "argv" and "port".`, 'Fix that server, then run again.');
   }
   for (const k of Object.keys(server)) {
     if (!SERVER_KEYS.includes(k)) {
-      throw new AthanorError(`${lead} has an unknown key "servers.${name}.${showName(k)}". A server's keys are: ${SERVER_KEYS.join(', ')}.`);
+      throw new AthanorError(`${lead} has an unknown key "servers.${name}.${showName(k)}". A server's keys are: ${SERVER_KEYS.join(', ')}.`, 'Remove the key, or fix its spelling.');
     }
   }
   if (!isStrings(server.argv)) {
-    throw new AthanorError(`In ${place}, servers.${name}.argv must be an array of strings, such as ["npm", "run", "dev"]. A single string is not allowed, because athanor never uses a shell.`);
+    throw new AthanorError(`In ${place}, servers.${name}.argv must be an array of strings, such as ["npm", "run", "dev"]. A single string is not allowed, because athanor never uses a shell.`, 'Split the command into its words, one string each, then run again.');
   }
   if (!Number.isInteger(server.port) || (server.port as number) < 1 || (server.port as number) > 65535) {
-    throw new AthanorError(`In ${place}, servers.${name}.port must be a whole number from 1 to 65535: the port the server listens on inside the container.`);
+    throw new AthanorError(`In ${place}, servers.${name}.port must be a whole number from 1 to 65535: the port the server listens on inside the container.`, 'Fix port on that server, then run again.');
   }
   if (server.writable !== undefined) {
     const problem = checkOutputs(server.writable);
-    if (problem) throw new AthanorError(`In ${place}, servers.${name}.writable ${problem.replaceAll('work folder', 'repo root')}.`);
+    if (problem) throw new AthanorError(`In ${place}, servers.${name}.writable ${problem.replaceAll('work folder', 'repo root')}.`, 'Fix the writable list, then run again.');
     // A comma would add options to the volume's --mount.
     if ((server.writable as string[]).some((p) => p.includes(','))) {
-      throw new AthanorError(`In ${place}, servers.${name}.writable must not hold a comma: the mount cannot carry one. Rename the folder, or remove it from the list.`);
+      throw new AthanorError(`In ${place}, servers.${name}.writable must not hold a comma: the mount cannot carry one.`, 'Rename the folder, or remove it from the list.');
     }
   }
   for (const k of ['memory', 'cpus', 'processes'] as const) {
     const check = checkOf(k);
     if (check && server[k] !== undefined && !check.ok(server[k])) {
-      throw new AthanorError(`In ${place}, servers.${name}.${k} ${check.rule}.`);
+      throw new AthanorError(`In ${place}, servers.${name}.${k} ${check.rule}.`, `Fix ${k} on that server, then run again.`);
     }
   }
 }
@@ -698,7 +698,10 @@ export function resolveServerConfig(root: string, machine: MachineConfig, name: 
   const servers = repo.servers ?? {};
   if (!Object.hasOwn(servers, name)) {
     const names = Object.keys(servers).map(showName);
-    throw new AthanorError(`There is no server named "${showName(name)}" in ${where}. ${names.length > 0 ? `Its servers are: ${names.join(', ')}.` : 'It declares no servers; add a "servers" key, as the README shows.'}`);
+    throw new AthanorError(
+      `There is no server named "${showName(name)}" in ${where}. ${names.length > 0 ? `Its servers are: ${names.join(', ')}.` : 'It declares no servers.'}`,
+      names.length > 0 ? 'Give one of those names.' : 'Add a "servers" key, as the README shows.',
+    );
   }
   const own = servers[name] as ServerObject;
   const build = resolveBuild(root, configuration);
@@ -730,18 +733,18 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
   // Own keys only, so a name such as "constructor" is not found on the prototype.
   const entry = request.command === undefined && Object.hasOwn(repo.commands, commandName) ? repo.commands[commandName] : undefined;
   if (request.command === undefined && entry === undefined) {
-    if (request.extraNames?.length) throw new AthanorError(`${oneNameLead(showName(commandName), request.extraNames.map(showName))} To run a command of your own, put it after -- with no name before it: athanor run -- <command>.`);
+    if (request.extraNames?.length) throw new AthanorError(oneNameLead(showName(commandName), request.extraNames.map(showName)), 'To run a command of your own, put it after -- with no name before it: athanor run -- <command>.');
     if (repo.servers !== undefined && Object.hasOwn(repo.servers, commandName)) {
-      throw new AthanorError(`"${showName(commandName)}" in ${where} is a server, not a command. Start it with athanor serve ${showName(commandName)}.`);
+      throw new AthanorError(`"${showName(commandName)}" in ${where} is a server, not a command.`, `Start it with athanor serve ${showName(commandName)}.`);
     }
-    throw new AthanorError(`There is no command named "${showName(commandName)}" in ${where}. Its commands are: ${Object.keys(repo.commands).map(showName).join(', ')}.`);
+    throw new AthanorError(`There is no command named "${showName(commandName)}" in ${where}. Its commands are: ${Object.keys(repo.commands).map(showName).join(', ')}.`, `Give one of those names, or add the command to ${where}.`);
   }
   const own: CommandObject | undefined = entry !== undefined && !Array.isArray(entry) ? entry : undefined;
   const argv = request.command ?? (Array.isArray(entry) ? entry : own!.argv);
 
   const args = request.args ?? [];
   if (args.length > 0 && request.command !== undefined) {
-    throw new AthanorError('Arguments go with a command name, not with a command given whole. Put the arguments after the name: athanor run <name> -- <arguments>.');
+    throw new AthanorError('Arguments go with a command name, not with a command given whole.', 'Put the arguments after the name: athanor run <name> -- <arguments>.');
   }
   // The name as every message below shows it, and the caller's extra words too.
   const shownName = showName(commandName);
@@ -749,12 +752,12 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
   if (request.extraNames?.length) {
     const extra = request.extraNames.map(showName);
     const lead = oneNameLead(shownName, extra);
-    throw new AthanorError(own?.args === true
-      ? `${lead} To pass arguments to "${shownName}", put them after --, such as athanor run ${shownName} -- ${extra.join(' ')}.`
-      : `${lead} ${optIn}`);
+    throw new AthanorError(lead, own?.args === true
+      ? `To pass arguments to "${shownName}", put them after --, such as athanor run ${shownName} -- ${extra.join(' ')}.`
+      : optIn);
   }
   if (args.length > 0 && own?.args !== true) {
-    throw new AthanorError(`The command "${shownName}" does not take arguments. ${optIn}`);
+    throw new AthanorError(`The command "${shownName}" does not take arguments.`, optIn);
   }
   const command = [...argv, ...args];
 
@@ -763,7 +766,7 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
   if (request.base !== undefined) {
     const problem = baseNameProblem(request.base);
     if (problem) {
-      throw new AthanorError(`--base "${showName(request.base)}" is not a ref name athanor takes: ${problem}. Name a branch, a remote-tracking branch or a tag, such as origin/main.`);
+      throw new AthanorError(`--base "${showName(request.base)}" is not a ref name athanor takes: ${problem}.`, 'Name a branch, a remote-tracking branch or a tag, such as origin/main.');
     }
     base = { name: request.base, fromKey: false, label: `--base "${showName(request.base)}"` };
   } else if (own?.base !== undefined) {

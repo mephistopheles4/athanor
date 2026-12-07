@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { run, status } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, ask, askServer, lockPath, lockPort } from '#dist/slots.js';
-import { makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, together, waited } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, together, waited } from '../helpers.ts';
 
 // Hold a slot from this process with any answer line; returns a closer.
 function holdSlot(t: TestContext, prefix: string, slot: number, line: string) {
@@ -42,7 +42,7 @@ test('C9 ATHANOR_MAX_RUNS sets the limit, bad values exit 125, and a holder abov
       const docker = fake(t);
       const result = await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix() });
       assert.equal(result.exitCode, 125);
-      assert.match(result.message!, /ATHANOR_MAX_RUNS/);
+      assert.match(said(result), /ATHANOR_MAX_RUNS/);
       assert.equal(docker.calls().length, 0);
     });
   }

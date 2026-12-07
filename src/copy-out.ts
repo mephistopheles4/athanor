@@ -20,8 +20,15 @@ const BLOCK = 512;
 // The longest entry name accepted, which is longer than any path the host can make.
 const MAX_NAME = 4096;
 
-// A copy that failed: the reason, in plain words, for the core to wrap.
-export class CopyError extends Error {}
+// A copy that failed: the reason, in plain words, for the core to wrap, and
+// what to do about it when the reason alone does not say.
+export class CopyError extends Error {
+  readonly next: string | undefined;
+  constructor(message: string, next?: string) {
+    super(message);
+    this.next = next;
+  }
+}
 // An interrupt that arrived during the copy.
 export class CopyInterrupted extends Error {}
 
@@ -108,16 +115,16 @@ export function checkOutputTarget(dir: string, cwd: string): OutputTarget {
   const full = resolve(cwd, dir);
   const leaf = basename(full);
   if (leaf.toLowerCase() === '.git' || leaf.toUpperCase() === '.GIT') {
-    throw new AthanorError(`--output ${dir} is named .git. Give a folder with another name.`);
+    throw new AthanorError(`--output ${dir} is named .git.`, 'Give a folder with another name.');
   }
   try {
     lstatSync(full);
-    throw new AthanorError(`--output ${dir} already exists. Give a folder that does not exist yet; athanor never copies into an existing one.`);
+    throw new AthanorError(`--output ${dir} already exists, and athanor never copies into an existing one.`, 'Give a folder that does not exist yet.');
   } catch (error) {
     if (error instanceof AthanorError) throw error;
     // Missing is what is wanted. Any other failure means the place cannot be used.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new AthanorError(`--output ${dir} could not be checked. Give a folder that does not exist yet, in a folder you can write to.`);
+      throw new AthanorError(`--output ${dir} could not be checked.`, 'Give a folder that does not exist yet, in a folder you can write to.');
     }
   }
   const parent = dirname(full);
@@ -126,10 +133,10 @@ export function checkOutputTarget(dir: string, cwd: string): OutputTarget {
     realParent = realpathSync.native(parent);
     if (!lstatSync(realParent).isDirectory()) throw new Error('not a folder');
   } catch {
-    throw new AthanorError(`The folder that should hold --output ${dir} does not exist. Make it first, then run again.`);
+    throw new AthanorError(`The folder that should hold --output ${dir} does not exist.`, 'Make it first, then run again.');
   }
   if (realParent.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) {
-    throw new AthanorError(`--output ${dir} is inside a .git folder. Give a folder somewhere else.`);
+    throw new AthanorError(`--output ${dir} is inside a .git folder.`, 'Give a folder somewhere else.');
   }
   return { asTyped: dir, realParent, name: basename(full) };
 }
@@ -186,7 +193,7 @@ export async function copyOut(req: CopyRequest): Promise<Copied> {
   } catch (error) {
     const left = await job.cleanup();
     if (error instanceof CopyError && left.length > 0) {
-      throw new CopyError(`${error.message} athanor could not remove: ${left.join(', ')}. Remove ${req.target.asTyped} yourself.`);
+      throw new CopyError(`${error.message} athanor could not remove: ${left.join(', ')}.`, `Remove ${req.target.asTyped} yourself.${error.next !== undefined ? ` ${error.next}` : ''}`);
     }
     throw error;
   }
@@ -208,14 +215,14 @@ class Job {
     this.root = join(req.target.realParent, req.target.name);
   }
 
-  sizeMessage(): string {
-    return `the outputs are bigger than the size limit of ${Math.round(this.req.maxBytes / (1024 * 1024))} MB. Raise maxOutputMegabytes in the machine configuration, or declare narrower "outputs".`;
+  sizeError(): CopyError {
+    return new CopyError(`the outputs are bigger than the size limit of ${Math.round(this.req.maxBytes / (1024 * 1024))} MB.`, 'Raise maxOutputMegabytes in the machine configuration, or declare narrower "outputs".');
   }
 
   // One entry of the budget: every header in the stream, and every folder athanor makes.
   spend(): void {
     if (++this.used > this.req.maxEntries) {
-      throw new CopyError(`the outputs hold more entries than the limit of ${this.req.maxEntries}, counting the folders athanor makes. Declare narrower "outputs".`);
+      throw new CopyError(`the outputs hold more entries than the limit of ${this.req.maxEntries}, counting the folders athanor makes.`, 'Declare narrower "outputs".');
     }
   }
 
@@ -260,7 +267,7 @@ class Job {
       reader.close();
       if (aborted) throw new CopyInterrupted();
       if (failure) throw failure;
-      if (timedOut) throw new CopyError(`it took longer than the copy's own limit of ${req.timeMs >= 60000 ? `${req.timeMs / 60000} minutes` : `${req.timeMs} ms`} (not timeoutMinutes). Declare narrower "outputs".`);
+      if (timedOut) throw new CopyError(`it took longer than the copy's own limit of ${req.timeMs >= 60000 ? `${req.timeMs / 60000} minutes` : `${req.timeMs} ms`} (not timeoutMinutes).`, 'Declare narrower "outputs".');
       const text = Buffer.concat(stderr).toString('utf8');
       if (ended.code !== 0) {
         if (MISSING.test(text) && reader.entries === 0) {
@@ -411,7 +418,7 @@ class Reader {
 
   push(chunk: Buffer): void {
     this.bytes += chunk.length;
-    if (this.bytes > this.maxBytes) throw new CopyError(this.job.sizeMessage());
+    if (this.bytes > this.maxBytes) throw this.job.sizeError();
     this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
     for (;;) {
       if (this.state === 'done') { this.buffer = Buffer.alloc(0); return; }
@@ -480,7 +487,7 @@ class Reader {
     const type = String.fromCharCode(block[156] ?? 0);
     let size = this.number(block.subarray(124, 136), 'size');
     const remainingCap = this.maxBytes - this.bytes;
-    if (size > remainingCap) this.fail(this.job.sizeMessage());
+    if (size > remainingCap) throw this.job.sizeError();
     if (type === 'x' || type === 'g' || type === 'L' || type === 'K') {
       if (size > MAX_META_BYTES) this.fail('a header record in the stream is too large.');
       this.meta = { kind: type, chunks: [] };
@@ -491,7 +498,7 @@ class Reader {
     const own = this.text(block.subarray(0, 100));
     const name = this.next.path ?? (prefix ? `${prefix}/${own}` : own);
     if (this.next.size !== undefined) {
-      if (this.next.size > remainingCap) this.fail(this.job.sizeMessage());
+      if (this.next.size > remainingCap) throw this.job.sizeError();
       size = this.next.size;
     }
     this.next = {};

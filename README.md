@@ -155,6 +155,17 @@ writes one JSON line for each event (see
 field: the full ref name (`ref`), its tip (`tip`) and the merge base
 (`mergeBase`), as full ids.
 
+When athanor itself refuses or fails (exit 125), stderr says what happened on
+an `athanor:` line, then what to do instead on a `NEXT:` line:
+
+```text
+athanor: unknown flag "--bogus" for athanor run.
+NEXT: Use one of its flags: --json, --untracked, --output, --base, --config.
+```
+
+With `--json`, the result, with `outcome` `error`, carries both, as `message`
+and `next`.
+
 After a command name, everything after `--` is an argument for that command,
 passed as literal words, `--json` included; with no name, `--` starts a whole
 command, as `athanor run -- <cmd…>`. For Stryker, scope a run with
@@ -570,7 +581,8 @@ kill ends the container's input, and the server stops within a few seconds.
 
 With `--json`, stdout holds one JSON object per line. The first is
 `{ "schema": 1, "event": "serving", "server", "url", "port", "lock" }`, written once the port is
-published. The last, always, is `{ "schema": 1, "event": "ended", "outcome", "exitCode", "ranMs"?, "message"? }`.
+published. The last, always, is `{ "schema": 1, "event": "ended", "outcome", "exitCode", "ranMs"?, "message"?, "next"? }`;
+`next`, with `message` on an error, says what to do instead, as the `NEXT:` line on stderr does.
 `ranMs` is how long the container ran, and it is there only when the server
 started (the container printed athanor's start marker). In `serving`, `server` is the server's name and `lock` its server lock
 number; in `athanor status --json`, `server` is the lock number. A failure before `serving` writes only the `ended` line, with

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
 import { ask } from '#dist/slots.js';
-import {
+import { said,
   makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles,
 } from '../helpers.ts';
 import type { TarEntry, Fake } from '../helpers.ts';
@@ -320,7 +320,7 @@ test('C25 a run never passes on a partial snapshot, and each failure gets its ou
       const result = await runWith(t, repo, docker);
       assert.equal(result.outcome, row.outcome, JSON.stringify(result));
       assert.equal(result.exitCode, row.exitCode);
-      if (row.says) assert.match(result.message!, row.says);
+      if (row.says) assert.match(said(result), row.says);
     });
   }
 });
@@ -367,7 +367,7 @@ test('C28 only the hashed set reaches the build', async (t) => {
     const d = fake(t);
     const result = await runWith(t, outside, d);
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /outside the context folder/);
+    assert.match(said(result), /outside the context folder/);
     assert.equal(callsOf(d.calls(), 'build').length, 0);
   });
 
@@ -379,7 +379,7 @@ test('C28 only the hashed set reaches the build', async (t) => {
     const d = fake(t);
     const result = await runWith(t, clash, d);
     assert.equal(result.exitCode, 125);
-    assert.match(result.message!, /already is/);
+    assert.match(said(result), /already is/);
   });
 
   await t.test('an inputs file git does not track, ignored or untracked, exits 125 before any build', async (t) => {
@@ -394,7 +394,7 @@ test('C28 only the hashed set reaches the build', async (t) => {
         const d = fake(t);
         const result = await runWith(t, repo, d, { untracked });
         assert.equal(result.exitCode, 125, `${name}, untracked ${untracked}: ${JSON.stringify(result)}`);
-        assert.match(result.message!, /inputs file "secret\.env" is not tracked by git.*Add it to git, or remove it from inputs/);
+        assert.match(said(result), /inputs file "secret\.env" is not tracked by git.*Add it to git, or remove it from inputs/);
         assert.equal(callsOf(d.calls(), 'build').length, 0);
       }
     }
@@ -406,13 +406,13 @@ test('C28 only the hashed set reaches the build', async (t) => {
     const d = fake(t);
     const r = await runWith(t, glob, d);
     assert.equal(r.exitCode, 125, JSON.stringify(r));
-    assert.match(r.message!, /inputs file "secret\[1\]\.env" is not tracked by git/);
+    assert.match(said(r), /inputs file "secret\[1\]\.env" is not tracked by git/);
     assert.equal(callsOf(d.calls(), 'build').length, 0);
 
     const folder = makeRepo(t, { athanor: { ...baseConfig, context: 'test', inputs: ['cfg'] }, files: { 'cfg/a.json': '{}\n' } });
     const f = await runWith(t, folder, fake(t));
     assert.equal(f.exitCode, 125, JSON.stringify(f));
-    assert.match(f.message!, /inputs entry "cfg" is a folder/);
+    assert.match(said(f), /inputs entry "cfg" is a folder/);
   });
 
   await t.test('a tracked input whose name git would quote is accepted', async (t) => {
@@ -489,7 +489,7 @@ test('S4 athanor refuses a plain tcp endpoint unless the machine allows it', asy
       const docker = fake(t, row.scenario ?? {});
       const result = await runWith(t, repo, docker);
       assert.equal(result.exitCode, 125, JSON.stringify(result));
-      assert.match(result.message!, row.says);
+      assert.match(said(result), row.says);
       assert.equal(callsOf(docker.calls(), 'build').length + callsOf(docker.calls(), 'run').length, 0);
     });
   }

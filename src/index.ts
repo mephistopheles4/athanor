@@ -81,6 +81,8 @@ export interface RunResult {
   slot?: number;
   ranMs?: number;
   message?: string;
+  // With message on an error: what to do instead, as the NEXT: line says it.
+  next?: string;
   // Set when the test ran and exited but copying its outputs failed: the test's own
   // exit, or athanor's 137 after a memory run, when containerExitCode holds the
   // container's own exit (ADR 0030).
@@ -152,8 +154,8 @@ export interface PruneResult {
   kept: string[];
 }
 
-function errorResult(message: string, partial: SoFar = {}): RunResult {
-  return { schema: 1, outcome: 'error', exitCode: EXIT.setup, ...partial, message };
+function errorResult(error: AthanorError, partial: SoFar = {}): RunResult {
+  return { schema: 1, outcome: 'error', exitCode: EXIT.setup, ...partial, message: error.message, next: error.next };
 }
 
 function interruptedResult(partial: SoFar): RunResult {
@@ -168,7 +170,7 @@ export async function run(options: RunOptions = {}): Promise<RunResult> {
     return await runInner(options, partial);
   } catch (error) {
     if (error instanceof Interrupted) return interruptedResult(partial);
-    if (error instanceof AthanorError) return errorResult(error.message, partial);
+    if (error instanceof AthanorError) return errorResult(error, partial);
     throw error;
   }
 }
@@ -209,7 +211,7 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
   let target: OutputTarget | undefined;
   if (output !== undefined) {
     if (config.outputs.length === 0) {
-      throw new AthanorError('The command to run has no outputs, so --output has nothing to copy. Declare "outputs" on a named command in the object form, or leave --output out.');
+      throw new AthanorError('The command to run has no outputs, so --output has nothing to copy.', 'Declare "outputs" on a named command in the object form, or leave --output out.');
     }
     target = checkOutputTarget(output, cwd);
   }
@@ -348,7 +350,10 @@ async function copyStep(c: CopyStep): Promise<Partial<RunResult>> {
     if (error instanceof CopyError) {
       return {
         outcome: 'error', exitCode: EXIT.setup, testExitCode: testExit,
-        message: `The test exited ${exitedHow(c.handed.ran)}, but its outputs could not be copied: ${error.message} Fix the cause and run again, or run without --output.`,
+        message: `The test exited ${exitedHow(c.handed.ran)}, but its outputs could not be copied: ${error.message}`,
+        next: error.next !== undefined
+          ? `${error.next} Then run again, or run without --output.`
+          : 'Fix the cause and run again, or run without --output.',
       };
     }
     throw error;

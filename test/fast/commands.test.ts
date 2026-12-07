@@ -8,9 +8,10 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions, RunResult } from '#dist/index.js';
+import { AthanorError } from '#dist/errors.js';
 import { parseArgs } from '#dist/cli.js';
 import type { Call } from '../helpers.ts';
-import { makeRepo, isolate, fake, uniquePrefix, callsOf, withCommands } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, withCommands } from '../helpers.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -21,7 +22,7 @@ async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
 function assertSetupError(result: RunResult, calls: Call[], pattern: RegExp) {
   assert.equal(result.outcome, 'error', JSON.stringify(result));
   assert.equal(result.exitCode, 125);
-  assert.match(result.message!, pattern);
+  assert.match(said(result), pattern);
   assert.equal(calls.length, 0, 'no Docker call at all');
 }
 
@@ -50,8 +51,8 @@ test('M2 a bad command object exits 125 naming commands.<name>.<key> and the pla
         // The run is the default command, but every command gets the shape checks.
         const { result, calls } = await runIn(t, repo);
         assertSetupError(result, calls, new RegExp(`commands\\.mutation\\.${row.key}`));
-        assert.match(result.message!, place === 'package.json' ? /"athanor" key in package\.json/ : /athanor\.json/);
-        if (row.lists) assert.match(result.message!, row.lists);
+        assert.match(said(result), place === 'package.json' ? /"athanor" key in package\.json/ : /athanor\.json/);
+        if (row.lists) assert.match(said(result), row.lists);
       });
     }
   }
@@ -104,7 +105,7 @@ test('M4 a command over a machine ceiling exits 125 naming commands.<name>.<key>
       const repo = makeRepo(t, { athanor: withCommands({ test: ['true'], mutation: { argv: ['x'], [row.key]: row.value } }) });
       const over = await runIn(t, repo, { name: 'mutation' });
       assertSetupError(over.result, over.calls, row.says);
-      assert.match(over.result.message!, /athanor\.json|"athanor" key in package\.json/);
+      assert.match(said(over.result), /athanor\.json|"athanor" key in package\.json/);
       const fine = await runIn(t, repo);
       assert.equal(fine.result.outcome, 'pass', JSON.stringify(fine.result));
     });
@@ -134,7 +135,7 @@ test('M6 without args set, arguments are refused with the two ways out; the othe
   const refused = parseArgs(['run', 'mutation', '--', 'x']);
   const first = await runIn(t, plainRepo, { name: refused.options.name, args: refused.options.args });
   assertSetupError(first.result, first.calls, /"args": true.*athanor\.json|"args": true.*"athanor" key in package\.json/s);
-  assert.match(first.result.message!, /after -- with no name/);
+  assert.match(said(first.result), /after -- with no name/);
 
   const whole = parseArgs(['run', '--', 'node', 'x']);
   assert.equal(whole.options.name, undefined);
@@ -142,13 +143,13 @@ test('M6 without args set, arguments are refused with the two ways out; the othe
   const ran = await runIn(t, plainRepo, { command: whole.options.command });
   assert.deepEqual(callsOf(ran.calls, 'run')[0].args.slice(-2), ['node', 'x']);
 
-  assert.throws(() => parseArgs(['run', 'mutation', '--']), /nothing after --. Give the command to run after it/);
+  assert.throws(() => parseArgs(['run', 'mutation', '--']), (error: unknown) => error instanceof AthanorError && /nothing after --. Give the command to run after it/.test(said(error)));
 
   // Two names: without the opt-in, the two ways out; with it, the -- form.
   const strayOptions = { name: 'mutation', extraNames: ['src/a.ts'] };
   const two = await runIn(t, plainRepo, strayOptions);
   assertSetupError(two.result, two.calls, /"args": true/);
-  assert.match(two.result.message!, /after -- with no name/, 'both ways out');
+  assert.match(said(two.result), /after -- with no name/, 'both ways out');
   const optedIn = mutationRepo(t, true);
   const named = await runIn(t, optedIn, strayOptions);
   assertSetupError(named.result, named.calls, /athanor run mutation -- src\/a\.ts/);

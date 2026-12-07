@@ -71,7 +71,7 @@ function tryHold(prefix: string, slot: number, info: Record<string, unknown>, ki
       else if (typeof address === 'string') reject(error);
       else {
         const what = kind === 'slot' ? 'run slot' : 'server lock';
-        reject(new AthanorError(`athanor could not listen on ${address.host}:${address.port} for ${what} ${slot} (${error.code}). Something on this Mac, such as a sandbox, refuses local ports; allow it, or run athanor outside that sandbox.`));
+        reject(new AthanorError(`athanor could not listen on ${address.host}:${address.port} for ${what} ${slot} (${error.code}). Something on this Mac, such as a sandbox, refuses local ports.`, 'Allow local ports in that sandbox, or run athanor outside it.'));
       }
     });
     server.listen(address, () => resolve(server));
