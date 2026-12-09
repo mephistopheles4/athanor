@@ -9,6 +9,8 @@ Issues live on Linear, in team `athanor` (key `ATH`), project `athanor`
 - [Conventions](#conventions)
 - [Workflow states](#workflow-states)
 - [Stacked pull requests](#stacked-pull-requests)
+  - [Create it, keep it current, mark it ready](#create-it-keep-it-current-mark-it-ready)
+  - [Merge it](#merge-it)
 - [One issue per ticket](#one-issue-per-ticket)
 - [Older GitHub issues](#older-github-issues)
 - [Before ruling on security](#before-ruling-on-security)
@@ -54,12 +56,70 @@ repo's `docs/agents/issue-tracker.md`.
 
 ## Stacked pull requests
 
-A stack of pull requests, each based on the branch of the one below it, moves as one unit in the tracker.
+GitHub's [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs)
+land a chain of pull requests in one merge. Work them with the `gh stack`
+extension (`gh extension install github/gh-stack`; the
+[quickstart](https://docs.github.com/en/pull-requests/get-started/stacked-prs-quickstart)
+asks for gh 2.90.0 or later), as its
+[command reference](https://docs.github.com/en/pull-requests/reference/stacked-prs-cli-commands)
+says, not from git habit. `gh stack <command> --help` is the last word.
 
-- **Ready together.** Keep every pull request in the stack a draft until each one is through Test. Then mark them all ready at once.
-- **In review together.** When the stack is marked ready, move every item the stack works on to its review state at once: `In Review` on Linear. A GitHub issue stays open, with the stack's pull requests linked on it.
-- **Merge together.** Merge the whole stack at once, when all of it is reviewed.
-- **Done together.** When the stack merges, move every item it works on to its done state at once: `Done` on Linear; on GitHub, close each issue the stack's merge did not close.
+- **When work is a stack.** A change needs another that has not merged, and
+  each is its own pull request, bottom first. A stack is two or more pull
+  requests; a stack of one does not exist. Work that does not depend on other
+  work is its own pull request or stack.
+- **Run it with flags, never a menu.** Pass `--remote origin` to `submit`,
+  `sync`, `rebase`, `push` and `link`. Never run `gh stack modify` or
+  `gh stack switch`, which only open menus; use `gh stack up`, `down`, `top`
+  and `bottom`. Exit code 9 means stacked pull requests are off for the
+  repository: tell the owner.
+- **Where plain `gh` is refused** by an identity hook, run the same `gh stack`
+  and `gh api` commands through the helper its refusal names. Installing the
+  extension may then need the owner.
+
+### Create it, keep it current, mark it ready
+
+- **Create.** `gh stack init --base main <bottom-branch> <next-branch>`, or
+  `gh stack add <branch>` on the top branch for the next layer. Commit with
+  `git add` and `git commit`. Then `gh stack submit --auto --remote origin`
+  pushes every branch and opens the pull requests as drafts, linked as one
+  stack. To stack pull requests that already exist:
+  `gh stack link --base main <pr> <pr>`.
+- **Keep current.** `gh stack sync --remote origin` takes in a moved `main`,
+  rebases the stack and pushes it. After a change to a lower branch, run
+  `gh stack rebase --upstack --remote origin`, then
+  `gh stack push --remote origin`. The history must stay linear, each branch
+  on the one below it, or the stack cannot merge
+  ([managing stacks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests)).
+  Each push is a new head, so CI runs again on it.
+- **Ready together.** Keep every pull request in the stack a draft until each
+  one is through Test. Then `gh stack submit --open --remote origin` marks them
+  all ready at once (`gh pr ready <n>` marks one). In the same step, move every
+  item the stack works on to `In Review` on Linear. A GitHub issue stays open,
+  with the stack's pull requests linked on it.
+
+### Merge it
+
+Merge only a head that was reviewed, with the required `ci` check green on it;
+the ruleset holds every pull request, each layer of a stack included, to that
+check.
+
+- **A stack:** `gh stack merge <top-pr> --yes --squash`. It merges that pull
+  request and every one below it in one all-or-nothing step, each as its own
+  squash commit on `main`. It checks only that each is open and not a draft;
+  GitHub then holds every layer to `main`'s ruleset, with no bypass
+  ([reference](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests)).
+  It pins no head, so read each head (`gh stack view --json`) just before, and
+  merge only when each is the one reviewed.
+- **A single pull request** is not a stack, and `gh stack merge` refuses it.
+  Merge it with GitHub's
+  [asynchronous merge](https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#merge-a-pull-request-asynchronously),
+  pinned to the reviewed head:
+  `gh api -X PUT repos/mephistopheles4/athanor/pulls/<n>/merge-async -f merge_method=squash -f sha=<full sha>`.
+  It answers `202` and merges in the background; read the pull request after.
+- **Never `gh pr merge`.** GitHub refuses it on a stacked pull request.
+- **Done together.** When the stack merges, move every item it works on to
+  `Done` on Linear at once; on GitHub, close each issue the merge did not close.
 
 ## One issue per ticket
 
