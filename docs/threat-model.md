@@ -122,7 +122,7 @@ advice not to share an engine with people you don't trust.
 ### What athanor exposes on the network
 
 **Crosses:** out, a slot holder's report (pid, start time, repo folder name,
-limit, and a server's name and host port) on the Windows slot pipe and on
+limit, a random run id, and a server's name and host port) on the Windows slot pipe and on
 macOS's loopback lock ports, and a server's published port.
 
 **Controls:**
@@ -224,8 +224,9 @@ athanor exposes on the network, and release and CI.
   encryption). That covers other local programs and accounts (they can take
   slot names, fake `status`, or swap a file a run reads), the git settings and
   `GIT_*` variables the snapshot's git calls take (ADR 0042), the records athanor
-  leaves behind (the state folder, `--output` folders and their parents' access
-  rules, leftover containers, a clean filter's writes in the repo's git folder,
+  leaves behind (the state folder with its run files, which hold a live run's
+  worktree path, branch, owner label and arguments (spec 0003), `--output`
+  folders and their parents' access rules, leftover containers and their labels, a clean filter's writes in the repo's git folder,
   and paths in messages), and machine load: CPU, the engine's process table, a
   server's missing time limit (ADR 0033). Anything on the machine or processed
   by it is out of scope, unless it came in from outside or touches the

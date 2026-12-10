@@ -6,9 +6,10 @@ import net from 'node:net';
 import { AthanorError } from './errors.js';
 
 // What a holder tells whoever asks; `slot` and `limit` are added when it holds.
+// A run slot's holder adds `run`, its run file's id (spec 0003), and nothing else.
 export type HolderInfo = { pid: number; started: number; repo: string; [key: string]: unknown };
 
-export type HolderAnswer = HolderInfo & { slot: number; limit: number };
+export type HolderAnswer = HolderInfo & { slot: number; limit: number; run?: string };
 
 export type Slot = { slot: number; release: () => Promise<void> };
 
@@ -78,17 +79,20 @@ function tryHold(prefix: string, slot: number, info: Record<string, unknown>, ki
   });
 }
 
-// Wait for one of slots 1..limit. Resolves to { slot, release } or null if aborted.
-export async function acquire({ prefix, limit, info, signal, onWait }: {
+// Wait for one of slots 1..limit. Resolves to { slot, release } or null if
+// aborted. `mayTake` is asked before each round: false leaves every slot alone
+// that round, so an earlier waiter takes the next free one (spec 0003).
+export async function acquire({ prefix, limit, info, signal, onWait, mayTake }: {
   prefix: string;
   limit: number;
   info: HolderInfo;
   signal?: AbortSignal;
   onWait?: () => void;
+  mayTake?: () => boolean;
 }): Promise<Slot | null> {
   let told = false;
   while (!signal?.aborted) {
-    for (let slot = 1; slot <= limit; slot++) {
+    for (let slot = 1; slot <= limit && (mayTake?.() ?? true); slot++) {
       const server = await tryHold(prefix, slot, { ...info, limit });
       if (server) {
         server.unref();
@@ -126,7 +130,8 @@ export async function tryServerLock(prefix: string, n: number, limit: number, in
 const isHolderAnswer = (v: any): v is HolderAnswer =>
   v !== null && typeof v === 'object' && !Array.isArray(v) &&
   Number.isInteger(v.slot) && Number.isInteger(v.pid) && Number.isFinite(new Date(v.started).getTime()) && typeof v.started === 'number' &&
-  typeof v.repo === 'string' && Number.isInteger(v.limit);
+  typeof v.repo === 'string' && Number.isInteger(v.limit) &&
+  (v.run === undefined || (typeof v.run === 'string' && /^[0-9a-f]{16}$/.test(v.run)));
 
 // Ask slot n's holder. Resolves to { held: false }, { held: true }, or
 // { held: true, answer } when it answered with one well-formed JSON line.

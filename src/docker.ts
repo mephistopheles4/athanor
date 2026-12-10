@@ -374,15 +374,33 @@ export async function readExit(docker: DockerCommand, name: string, env?: NodeJS
   return { exitCode, oom: oom === 'true', ...(id !== undefined && /^[0-9a-f]{64}$/.test(id) ? { id } : {}) };
 }
 
-// Every container with an athanor slot label: [{ name, slot, image }].
-export async function listSlotContainers(docker: DockerCommand): Promise<{ name: string; slot: number; image: string }[]> {
-  const r = await call([...docker, 'ps', '-a', '--filter', 'label=athanor.slot', '--format', '{{.Names}}\t{{.Label "athanor.slot"}}\t{{.Image}}']);
+// Every container with an athanor slot label: its name, slot, image, whether
+// it runs, and the labels a run gives it (spec 0003), when present.
+export interface SlotContainer {
+  name: string;
+  slot: number;
+  image: string;
+  running: boolean;
+  run?: string;
+  owner?: string;
+  repo?: string;
+  command?: string;
+  started?: string;
+}
+
+const RUN_LABELS = ['run', 'owner', 'repo', 'command', 'started'] as const;
+
+export async function listSlotContainers(docker: DockerCommand): Promise<SlotContainer[]> {
+  const format = ['{{.Names}}', '{{.Label "athanor.slot"}}', '{{.Image}}', '{{.State}}', ...RUN_LABELS.map((k) => `{{.Label "athanor.${k}"}}`)].join('\t');
+  const r = await call([...docker, 'ps', '-a', '--filter', 'label=athanor.slot', '--format', format]);
   if (r.code !== 0) {
     throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
-  return r.stdout.split('\n').map((l: string) => l.trim()).filter(Boolean).map((line: string) => {
-    const [name, slot, image] = line.split('\t');
-    return { name, slot: Number(slot), image };
+  return r.stdout.split('\n').map((l: string) => l.replace(/\r$/, '')).filter((l: string) => l.trim() !== '').map((line: string) => {
+    const [name = '', slot, image = '', state, ...labels] = line.split('\t');
+    const c: SlotContainer = { name: name.trim(), slot: Number(slot), image, running: state === 'running' };
+    RUN_LABELS.forEach((k, i) => { const v = labels[i]; if (v !== undefined && v !== '') c[k] = v; });
+    return c;
   });
 }
 

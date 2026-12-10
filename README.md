@@ -73,7 +73,7 @@ Every `athanor run` goes through the same six steps:
 | --- | --- | --- |
 | 1. Image | Finds the test image, or builds it from your Dockerfile. | The image's tag comes from the files in the build context, so the same files give the same image in every clone and worktree. The build has network access. |
 | 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore. |
-| 3. Slot | Waits for one of the machine's N slots. | N is 2 unless you set it. `athanor status` shows who holds the slots. If a prune removed the image during the wait, athanor builds it again. |
+| 3. Slot | Waits for one of the machine's N slots, in the order the waiting runs arrived. | N is 2 unless you set it. `athanor status` shows who holds the slots and who waits; see [Who holds a slot](#who-holds-a-slot). If a prune removed the image during the wait, athanor builds it again. |
 | 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has no network, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
 | 5. Test | Runs your command in that folder. | It gets 2g of memory and 30 minutes unless you configure them. |
 | 6. Result | Exits with the test's exit code and removes the container. | A few codes are athanor's own: see [Exit codes](#exit-codes). |
@@ -142,7 +142,8 @@ athanor run -- node --test test/one.test.mjs
 athanor run mutation -- --mutate src/a.ts   # arguments for a command that sets "args": true
 athanor run mutation --output <your profile>/athanor-reports/mutation-1
 athanor run check --base origin/main   # carry a base for a check that compares with it
-athanor status              # who holds the slots, which containers exist
+athanor status              # who holds the slots, who waits, which containers exist
+ATHANOR_OWNER=build-7 athanor run --max-wait 8 check   # name the caller; give up after 8 minutes without a slot
 athanor prune --dry-run     # list images unused for 30 days
 athanor prune --days 7
 athanor serve dev           # run a server from "servers"; see "Serving a dev server"
@@ -160,7 +161,7 @@ an `athanor:` line, then what to do instead on a `NEXT:` line:
 
 ```text
 athanor: unknown flag "--bogus" for athanor run.
-NEXT: Use one of its flags: --json, --untracked, --output, --base, --config.
+NEXT: Use one of its flags: --json, --untracked, --output, --base, --config, --max-wait.
 ```
 
 With `--json`, the result, with `outcome` `error`, carries both, as `message`
@@ -231,19 +232,58 @@ The files reach the container and the image build as committed:
 
 </details>
 
+### Who holds a slot
+
+Every run keeps a **run file** in the state folder's `runs` folder while it
+lives, and removes it when it ends. `athanor status` reads them all and shows,
+for each run, who owns it, what it runs, its phase, and how far it has got:
+
+```text
+athanor: slot 1: build-7 (worktree w1, branch fix/x), check (node scripts/check-source.mjs), running 4m 12s of 15m, 412 lines, last output 3s ago, since 2026-12-10T01:02:03.000Z (as the run reports).
+athanor: waiting 1: build-9 (worktree w2, branch main), fast (node test/run.mjs fast), waiting since 2026-12-10T01:05:40.000Z, 1m 2s (as the run reports).
+athanor: run pid 4412: worktree w3, branch spec/y, types (sh -c …), building the test image since 2026-12-10T01:06:00.000Z (as the run reports).
+```
+
+- **Owner.** Set `ATHANOR_OWNER` to name the caller, such as an agent
+  session's name: at most 64 letters, digits, spaces and `. _ - : @ / +`.
+  Without it, a run is named by its worktree folder and branch.
+- **The queue.** Waiting runs take slots in the order they arrived, and
+  `status` shows each one's place. A waiter that stops (killed, or its
+  machine asleep) is passed over within 15 seconds. An older athanor on the
+  same machine doesn't join the queue, so update every caller together.
+- **A caller's own time limit.** An agent harness may end a command after a
+  set time, such as 10 minutes, and that time counts the wait for a slot.
+  `--max-wait <minutes>`, or `ATHANOR_MAX_WAIT`, makes a run give up waiting
+  after that long: it starts nothing and exits 75 with outcome `busy`. Give a
+  wait shorter than the caller's limit minus the test's own time, or run
+  athanor in the background.
+- **Labels.** A run's container carries `athanor.run`, `athanor.owner` (when
+  set), `athanor.repo` (the folder name), `athanor.command` (a named
+  command's name) and `athanor.started`, so `docker ps` and a container left
+  behind say whose it is. Paths, branches and arguments stay in the run file.
+- **Leftovers.** A container on a free slot is listed with its labels and a
+  `NEXT:` line to remove it. A run file whose run stopped writing it is listed
+  as `ended without cleaning up`, and the next run removes it after 10
+  minutes. A run whose caller has ended is flagged, with its pid to stop;
+  athanor stops nothing itself.
+
+`status --json` holds the same: a `runs` array, a `run` id on each slot, and
+the labels and `running` on each container.
+
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | the test's own | the test command ran and exited with it |
+| 75 | with outcome `busy`, no run slot came free within `--max-wait` or `ATHANOR_MAX_WAIT`; nothing ran |
 | 124 | the time limit ended the run |
 | 125 | athanor could not run the test: configuration, build, Docker, snapshot or environment; or the test ran but its outputs could not be copied (`testExitCode`: the test's exit, or athanor's 137 after a memory run) |
 | 130 | an interrupt ended the run |
 | 137 | with outcome `memory`, the memory limit killed a process in the container: the test itself, or another process before the test exited |
 
 The JSON `outcome` field (`pass`, `fail`, `timeout`, `memory`,
-`interrupted`, `error`) tells a test's own 124, 125 or 130 apart from
-athanor's.
+`interrupted`, `error`, `busy`) tells a test's own 75, 124, 125 or 130 apart
+from athanor's.
 
 Docker reports a memory kill for the whole container, not for one process,
 so any kill during the run makes the outcome `memory`. The JSON
@@ -804,15 +844,15 @@ full class.
   "A shared or remote engine, and the network"; a local program holding it is
   the machine's, out of scope.
 - **The Windows slot pipe on the network.** On Windows, a user elsewhere on
-  the network may be able to read what `status` shows about slot holders:
-  pid, start time, repo folder name and limit, and, for a server, its name and port. On a network whose signed-in
+  the network may be able to read what slot holders report:
+  pid, start time, repo folder name, limit and a random run id, and, for a server, its name and port. On a network whose signed-in
   users you don't trust with those details, keep repo folder names you'd
   rather not show off the machine's runs. Accepted class "The Windows slot
   pipe on the network".
 - **Containers on a Mac.** On macOS a `serve` container, and an image build,
   can reach your Mac's own loopback (on Docker Desktop through
-  `host.docker.internal`) and read what `status` shows about slot holders: pid,
-  start time, repo folder name and limit, and, for a server, its name and port.
+  `host.docker.internal`) and read what slot holders report: pid,
+  start time, repo folder name, limit and a random run id, and, for a server, its name and port.
   They can't hold or block a lock, and a test run has no network. Don't run
   athanor on a repo whose folder name those containers shouldn't see. Accepted
   class "The macOS lock ports and containers".
@@ -883,9 +923,13 @@ full class.
   accounts on the machine are the machine's.
 - **Command arguments.** The words after `<name> --` are visible in your
   machine's process list, in `docker inspect` on the engine, and to a remote
-  engine's operator. Don't pass secrets as command arguments. The process list
-  is the machine's, out of scope; the engine's record, for a shared or remote
-  engine, is the accepted class "A shared or remote engine, and the network".
+  engine's operator. While a run lives, its run file in the state folder holds
+  them too, with the worktree path, the branch and `ATHANOR_OWNER`. Don't pass
+  secrets as command arguments. The process list and the state folder are the
+  machine's, out of scope; the engine's record, which also holds the run's
+  labels (`ATHANOR_OWNER`, the repo folder name and the command's name), for a
+  shared or remote engine, is the accepted class "A shared or remote engine,
+  and the network".
 - **Who can change the `--output` parent.** On Windows the folder inherits its
   parent's access rules, and under a parent other accounts can change, on any
   platform, they can read the copy or redirect a write while it runs. athanor

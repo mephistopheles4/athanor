@@ -28,6 +28,20 @@
   slot n by holding its OS lock: the named pipe (Windows) or abstract socket
   (Linux) `athanor-slot-<n>`, or on macOS port 47300 + n on 127.0.0.1 (ADR
   0037). The OS frees it when the process ends, even after a hard kill.
+- **Run file.** A live run's record in the state folder,
+  `runs/<run id>.json`: its owner label, worktree, branch, command and
+  arguments, phase, slot or place in the queue, and progress (output lines and
+  bytes, the time of the last output). The run writes it at each phase and as a
+  heartbeat every 5 seconds, and removes it when it ends. The slot lock's answer
+  and the container's `athanor.run` label carry its id (ADR 0043).
+- **Owner label.** `ATHANOR_OWNER`: who the caller is, such as a session's
+  name. It goes in the run file and the `athanor.owner` label.
+- **Phase.** Where a run has got: `config`, `image`, `snapshot`, `waiting`,
+  `starting`, `running`, `copying` or `cleaning`.
+- **Queue.** The runs waiting for a slot, in the order they started waiting.
+  The earliest live waiter takes the next free slot (ADR 0043).
+- **Live.** A run whose run file's heartbeat is under 15 seconds old, or that
+  holds its slot. A waiter that is not live is passed over.
 - **Run limit.** N, the most runs at once on the machine: `ATHANOR_MAX_RUNS`,
   else `maxRuns` in the machine configuration, else 2.
 - **Orphan.** An athanor container whose slot is free, left by a caller that

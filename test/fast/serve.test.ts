@@ -8,7 +8,7 @@ import { run, serve, status, prune, SERVE_BOOT } from '#dist/index.js';
 import type { ServeOptions, ServeResult, Serving } from '#dist/index.js';
 import { readMachineConfig, resolveServerConfig, resolveServerLimit } from '#dist/run-config.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
-import { collector, gitState, cli } from '../helpers.ts';
+import { collector, gitState, cli, steadyLabels } from '../helpers.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { serveCommand } from '#dist/cli.js';
 import type { Fake, RepoOptions } from '../helpers.ts';
@@ -105,7 +105,7 @@ test('E3 Run unchanged: servers and maxServers do not change what athanor run do
     const docker = fake(t);
     const result = await run({ cwd: repo, docker: docker.docker, prefix: 'athanor-fixed' });
     assert.equal(result.outcome, 'pass');
-    return callsOf(docker.calls(), 'run')[0]!.args;
+    return steadyLabels(callsOf(docker.calls(), 'run')[0]!.args);
   };
   const plain = await call(baseConfig);
   const withServer = await call(withServers({ dev: server }), { maxServers: 3 });
@@ -547,7 +547,7 @@ test('E9 status and prune: a server shows in status, an unheld container is an o
     isolate(t);
     const docker = fake(t);
     const s = await status({ docker: docker.docker, prefix: uniquePrefix() });
-    assert.deepEqual(Object.keys(s), ['schema', 'limit', 'limitSource', 'slots', 'containers', 'serverLimit', 'serverLimitSource', 'servers', 'serverContainers']);
+    assert.deepEqual(Object.keys(s), ['schema', 'limit', 'limitSource', 'slots', 'runs', 'containers', 'serverLimit', 'serverLimitSource', 'servers', 'serverContainers']);
     assert.deepEqual([s.limit, s.limitSource, s.slots.length, s.containers], [2, 'default', 2, []]);
     assert.deepEqual(s.servers, [{ server: 1 }, { server: 2 }]);
   });

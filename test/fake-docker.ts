@@ -304,9 +304,15 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       record();
       // The label filter names the label to list by: athanor.slot, or athanor.server.
       const key = (args[args.indexOf('--filter') + 1] ?? 'label=athanor.slot').replace(/^label=/, '');
+      // The --format template, filled as Docker fills it: a missing label is empty.
+      const format = args[args.indexOf('--format') + 1] ?? '{{.Names}}\t{{.Label "athanor.slot"}}\t{{.Image}}';
       for (const f of readdirSync(containersDir)) {
         const c = readJson(join(containersDir, f));
-        if (c.labels?.[key] !== undefined) console.log(`${c.name}\t${c.labels[key]}\t${c.image}`);
+        if (c.labels?.[key] === undefined) continue;
+        console.log(format
+          .replace(/\{\{\.Names\}\}/g, c.name).replace(/\{\{\.Image\}\}/g, c.image)
+          .replace(/\{\{\.State\}\}/g, c.running ? 'running' : 'exited')
+          .replace(/\{\{\.Label "([^"]+)"\}\}/g, (_m: string, k: string) => c.labels?.[k] ?? ''));
       }
       return 0;
     }
@@ -340,8 +346,9 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       // The open stdin keeps the fake alive, so it ends the process itself.
       if ((parsed.options.get('--label') ?? '').startsWith('athanor.server=')) return await serveRun(parsed.options, image);
       const name = parsed.options.get('--name');
-      const labelArg = parsed.options.get('--label');
-      const labels = labelArg ? { [labelArg.split('=')[0]]: labelArg.split('=')[1] } : {};
+      // Every --label, split at its first =, as Docker splits it.
+      const labels: Record<string, string> = {};
+      args.forEach((a, i) => { if (a === '--label' && args[i + 1] !== undefined) { const v = args[i + 1] as string; const at = v.indexOf('='); labels[v.slice(0, at)] = v.slice(at + 1); } });
       const path = fileFor(containersDir, name);
       const plan = { exitCode: 0, marker: true, ...(scenario.run ?? {}) };
       if (plan.runFails) {

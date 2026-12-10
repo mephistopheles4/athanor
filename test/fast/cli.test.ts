@@ -21,13 +21,13 @@ test('ATH-25 C3 a refusal prints its message, then a NEXT: line, and --json carr
   await t.test('a line the parser refuses', async () => {
     const r = await cli(['run', '--bogus']);
     assert.equal(r.code, 125);
-    assert.equal(r.stderr, 'athanor: unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --output, --base, --config.\n');
+    assert.equal(r.stderr, 'athanor: unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --output, --base, --config, --max-wait.\n');
     const json = await cli(['run', '--bogus', '--json']);
     assert.equal(json.code, 125);
     assert.deepEqual(JSON.parse(json.stdout), {
       schema: 1, outcome: 'error', exitCode: 125,
       message: 'unknown flag "--bogus" for athanor run.',
-      next: 'Use one of its flags: --json, --untracked, --output, --base, --config.',
+      next: 'Use one of its flags: --json, --untracked, --output, --base, --config, --max-wait.',
     });
     assert.equal(json.stderr, r.stderr);
   });

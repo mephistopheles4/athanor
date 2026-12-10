@@ -141,6 +141,15 @@ export async function repoRoot(cwd: string): Promise<string> {
   return root;
 }
 
+// The branch the work tree is on, for the run file (spec 0003): its short
+// name, or the commit when HEAD is detached.
+export async function branchOf(root: string): Promise<string> {
+  const branch = await call(['git', 'symbolic-ref', '--short', '-q', 'HEAD'], { cwd: root });
+  if (branch.code === 0 && branch.stdout.trim() !== '') return branch.stdout.trim();
+  const head = await call(['git', 'rev-parse', '--short=12', 'HEAD'], { cwd: root });
+  return head.code === 0 ? `detached at ${head.stdout.trim()}` : 'unknown';
+}
+
 // A per-run scratch folder in the state folder: an object folder whose
 // alternates name the repo's store, and room for index copies.
 export async function makeScratch(home: string, root: string): Promise<Scratch> {
