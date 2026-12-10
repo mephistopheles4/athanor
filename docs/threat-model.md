@@ -168,7 +168,17 @@ the tag, the staged package, the published version and the GitHub release.
   safety, and the owner's merge is the control. Actions are pinned by full SHA
   and zizmor checks each pin; install scripts are off; the lockfile pins hashes
   and `npm audit signatures` checks registry signatures; CI holds no secrets and
-  a read-only token. None of these sees a hijacked compiler, which every build
+  a read-only token. One workflow holds a write token: `release-please.yml`
+  runs one pinned action on each push to `main`, with the workflow's own token
+  and `contents`, `pull-requests` and `issues` write, and no secret (ATH-28).
+  It keeps the release pull request open and makes no tag and no release. The
+  `main` ruleset keeps it from pushing to `main`, the tag ruleset keeps it from
+  making a tag, and the owner's merge of its pull request is the control. A
+  hijacked copy of that action could still write other branches, labels and
+  issues, or make a GitHub release on a tag that already exists, which Zenodo
+  would archive. `pr-title.yml` checks that each pull request title is a
+  Conventional Commit, with a read-only token. It guards against mistakes, not
+  against a pull request that edits the check. None of these sees a hijacked compiler, which every build
   uses, and a pin names a commit, not that it is safe. The workflow check and
   the release guards (the owner as actor, the tagged commit being `main`'s head
   or an ancestor of it, CI green, the tag matching the version) catch honest mistakes only, and a tag

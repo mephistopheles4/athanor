@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "cc43be5a98a3bc0286a37a022b30a9901326f3aa",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "@mephistopheles4/athanor",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}

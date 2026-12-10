@@ -1,0 +1,64 @@
+# The release pull request, by release-please (ATH-28), as in grimoire.
+#
+# After each push to main, googleapis/release-please-action reads the
+# Conventional Commit subjects since the last release (each one a squashed
+# pull request's title, which pr-title.yml holds) and keeps one release pull
+# request open. It moves the version in package.json, package-lock.json and
+# .release-please-manifest.json and adds the release's section to
+# CHANGELOG.md. Its config is release-please-config.json.
+#
+# It makes no tag and no GitHub release (skip-github-release). The owner
+# merges the release pull request, then pushes the tag v plus the version as
+# before, which starts release.yml's staging on npm, and makes the GitHub
+# release by hand last (docs/releasing.md, ADR 0019, ADR 0035, ADR 0031). A
+# tag this token made would not start release.yml, the "Only admins create
+# tags" ruleset refuses it, and a release this token made would be one the
+# owner's checks in docs/releasing.md stop at. Until the owner moves the merged
+# release pull request's label from "autorelease: pending" to "autorelease:
+# tagged", release-please opens no next one.
+#
+# The workflow's own token, nothing stored: no app, no key, no secret, no
+# environment, and no bypass of main's ruleset. The token cannot push to main,
+# so a release reaches main only as a pull request the owner merges. The
+# release pull request is opened as github-actions[bot]. GitHub starts no
+# workflow run for what this token does, or holds the run for the owner's
+# approval; either way main's required ci must pass on the pull request before
+# it merges. If ci has not started on it, the owner closes and reopens it.
+#
+# One job, with contents, pull-requests and issues write, for release-please's
+# branch, pull request and labels. It runs no setup action and checks out no
+# code.
+#
+# The owner's setting: opening the pull request needs "Allow GitHub Actions to
+# create and approve pull requests" in the repository's Actions settings.
+
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true

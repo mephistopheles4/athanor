@@ -132,6 +132,15 @@ Each test is named by the acceptance claim it backs, such as `F5`. The spec or p
 Releases after the first are staged by `.github/workflows/release.yml`, which
 the owner's push of a `v*` tag starts, and made live by the owner ([ADR 0019](docs/adr/0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md),
 [ADR 0035](docs/adr/0035-a-tag-starts-staging.md), [the release steps](docs/releasing.md)).
+The version bump is release-please's pull request
+(`.github/workflows/release-please.yml`, `release-please-config.json`), which
+reads the pull request titles merged since the last release; `pr-title.yml`
+(`scripts/check-pr-title.mjs`) fails a title that is no Conventional Commit
+and a version move from any other pull request. Title a pull request
+`<type>(ATH-<n>): ...`, as [the tracker rules](docs/agents/issue-tracker.md)
+say. A change to `release-please.yml`, its config or the title check is
+security-sensitive work too, since it decides what the owner's release
+merges.
 A change to `release.yml`, or to any
 script, test or dev package it runs, is security-sensitive work: among them
 `scripts/check-pack.mjs`, `scripts/check-release-ref.mjs`,

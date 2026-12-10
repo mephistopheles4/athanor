@@ -8,6 +8,8 @@ The owner's last step for each later stable version not unpublished or
 deprecated in step 17 is a GitHub release, made by hand as a draft and
 published once read, from which Zenodo archives the repo (ADR 0029, ADR 0031).
 A release candidate gets none.
+The version bump for a stable version comes from release-please's pull
+request (ATH-28; [Each release](#each-release), step 12).
 Only the owner does any step on this page.
 
 <!-- toc -->
@@ -342,8 +344,23 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
 12. Choose the version: `X.Y.Z` for a stable one, `X.Y.Z-rc.N` for a release
     candidate. If it is already on npm, was unpublished, or had a tag that was
     rejected or failed, bump it: a tag is never moved, so that number is used
-    up. Bump `version` in `package.json` in a pull request, merge it, and wait
-    for CI on `main`. Run the checks of "Before the next release, once" and of
+    up.
+
+    For a stable version, the bump is release-please's. After each merge to
+    `main`, `.github/workflows/release-please.yml` keeps one pull request open,
+    titled `chore(main): release <version>`, that moves `version` in
+    `package.json`, `package-lock.json` and `.release-please-manifest.json`
+    and adds the version's section to `CHANGELOG.md`. Its version comes from
+    the pull request titles merged since the last release: `feat` a minor,
+    `fix` a patch, `!` a major. Read its diff; it changes those four files
+    and nothing else. If `ci` has not started on it, close and reopen it.
+    Merge it, and wait for CI on `main`.
+
+    release-please makes no release candidate. How an rc is versioned under
+    it is open (ATH-28): the `pr-title` check refuses a version move from any
+    pull request but release-please's own.
+
+    Then run the checks of "Before the next release, once" and of
     "The `npm` environment" above. Then, **before tagging**, check that the
     commit is `main`'s head or behind it. `<commit>` is the full hash of the
     merge commit:
@@ -367,6 +384,13 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     A pushed tag is permanent (ADR 0031): if a run is rejected, fails for good
     or the version is unpublished, the tag stays and the next release bumps the
     version.
+
+    After the tag is pushed, mark release-please's merged pull request as
+    tagged; until then it opens no next release pull request:
+
+    ```powershell
+    gh pr edit <release-pr> -R mephistopheles4/athanor --remove-label "autorelease: pending" --add-label "autorelease: tagged"
+    ```
 13. When `check` has passed, check that you started this run, that the commit
     named on the approval is the one you merged, and read the diff since the
     last version that went live, an rc included:
