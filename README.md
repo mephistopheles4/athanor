@@ -33,17 +33,16 @@ has the whole list.
 - Configure: [Set up a repo](#set-up-a-repo), [An outside configuration](#an-outside-configuration), [Serving a dev server](#serving-a-dev-server), [Machine configuration](#machine-configuration)
 - Before you rely on it: [Platforms and the Docker engine](#platforms-and-the-docker-engine), [Release candidates](#release-candidates), [Disk](#disk), [Proxy settings](#proxy-settings), [Secrets](#secrets), [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 
+https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
+
 ## How a run works
 
 <p align="center">
   <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
 
-The same story as a one-minute film:
-
-https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
-
-Its voiceover script, which is also its transcript (cues in
+The film above tells the same story in a minute. Its voiceover script, which
+is also its transcript (cues in
 [parallel-runs.vtt](docs/brand/film/parallel-runs.vtt)):
 
 > Four agent sessions on one machine start their tests at once. The machine
