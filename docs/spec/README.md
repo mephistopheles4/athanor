@@ -13,5 +13,6 @@ None yet.
 
 ## All specs
 
+- [0003-who-holds-a-slot](0003-who-holds-a-slot.md) — `athanor status` names who holds each slot, who waits and in what order, and how far each run has got
 - [0002-node-26-beside-the-floor](0002-node-26-beside-the-floor.md) — test athanor on Node 24 and 26 in CI, with 24 still the lowest version it supports
 - [0001-outside-configuration](0001-outside-configuration.md) — `--config` and `ATHANOR_CONFIG`: read athanor's configuration from a file outside the repo under test
