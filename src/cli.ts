@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { run, status, prune, serve } from './index.js';
-import type { RunResult, StatusResult, PruneResult, ServeResult, Serving, ConfigFile } from './index.js';
+import type { RunResult, StatusResult, RunStatus, PruneResult, ServeResult, Serving, ConfigFile } from './index.js';
 import type { DockerCommand } from './docker.js';
 import { AthanorError, EXIT } from './errors.js';
 import { lockPort } from './slots.js';
@@ -29,6 +29,8 @@ interface CliOptions {
   days?: number;
   // The host port athanor serve publishes on (default: one Docker picks).
   port?: number;
+  // The most minutes a run waits for a slot (spec 0003).
+  maxWait?: number;
 }
 
 type Parsed = { command: 'version' | Command; options: CliOptions };
@@ -57,7 +59,7 @@ export function parseArgs(argv: string[]): Parsed {
     throw new AthanorError(`unknown subcommand "${command}".`, SUBCOMMANDS);
   }
   const allowed: string[] = {
-    run: ['--json', '--untracked', '--output', '--base', '--config'],
+    run: ['--json', '--untracked', '--output', '--base', '--config', '--max-wait'],
     status: ['--json'],
     prune: ['--json', '--dry-run', '--days'],
     serve: ['--json', '--port', '--config'],
@@ -109,6 +111,9 @@ export function parseArgs(argv: string[]): Parsed {
         }
         options.port = Number(value);
       }
+      else if (arg === '--max-wait') {
+        options.maxWait = maxWaitMinutes(rest[++i], '--max-wait');
+      }
       else if (arg === '--days') {
         const value = rest[++i];
         if (value === undefined || !/^[1-9][0-9]*$/.test(value)) {
@@ -132,6 +137,14 @@ export function parseArgs(argv: string[]): Parsed {
   if (names.length >= 1) options.name = names[0] as string;
   if (names.length > 1) options.extraNames = names.slice(1);
   return { command, options };
+}
+
+// The most minutes to wait for a slot, from --max-wait or ATHANOR_MAX_WAIT: a whole number from 1.
+function maxWaitMinutes(value: string | undefined, from: string): number {
+  if (value === undefined || !/^[1-9][0-9]*$/.test(value)) {
+    throw new AthanorError(`${from} must be a whole number of minutes from 1.`, `Give a number of minutes, such as ${from === '--max-wait' ? '--max-wait 8' : 'ATHANOR_MAX_WAIT=8'}, or leave it out to wait as long as it takes.`);
+  }
+  return Number(value);
 }
 
 function errorResult(error: AthanorError): ErrorResult {
@@ -206,7 +219,13 @@ async function runCommand(options: CliOptions, onProgress: (line: string) => voi
   for (const s of signals) process.on(s, onSignal);
   try {
     const config = outsideConfig(options.config, process.env, process.cwd());
+    // The flag wins; an empty variable counts as unset (spec 0003).
+    const fromEnv = process.env.ATHANOR_MAX_WAIT;
+    const maxWait = options.maxWait ?? (fromEnv !== undefined && fromEnv !== '' ? maxWaitMinutes(fromEnv, 'ATHANOR_MAX_WAIT') : undefined);
+    const owner = process.env.ATHANOR_OWNER;
     const result = await run({
+      ...(owner !== undefined && owner !== '' ? { owner } : {}),
+      ...(maxWait !== undefined ? { maxWaitMinutes: maxWait } : {}),
       cwd: process.cwd(),
       ...(config !== undefined ? { config } : {}),
       name: options.name,
@@ -335,12 +354,61 @@ export function resultLine(result: RunResult): string {
       }
       return `the memory limit ended the run (exit ${result.exitCode}). Raise memory in ${configurationWords(result.config !== undefined)}, or use less.`;
     case 'interrupted': return `the run was interrupted and cleaned up (exit ${result.exitCode}).`;
+    case 'busy': return `${result.message} (exit ${result.exitCode}).`;
     default: return `athanor could not run the test (exit ${result.exitCode}): ${result.message}`;
   }
 }
 
 function printStatus(result: StatusResult): void {
-  for (const line of statusLines(result)) say(line);
+  for (const line of statusLines(result)) {
+    if (line.startsWith('NEXT: ')) process.stderr.write(line + '\n');
+    else say(line);
+  }
+}
+
+// Text from a run file or a label, with control characters shown as ?.
+const shown = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+
+// A span of milliseconds as 4m 12s, 15m or 3s.
+export function span(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  if (m === 0) return `${sec}s`;
+  return sec === 0 ? `${m}m` : `${m}m ${sec}s`;
+}
+
+const PHASE_WORDS: Record<string, string> = {
+  config: 'reading its configuration', image: 'building the test image', snapshot: 'taking its snapshot',
+  waiting: 'waiting', starting: 'starting its container', running: 'running', copying: 'copying its outputs', cleaning: 'cleaning up',
+};
+
+// One run's lines in status (spec 0003): who, what, where it has got, and a NEXT: line when its caller has ended.
+function runLines(r: RunStatus, now: number): string[] {
+  const iso = (t: number): string => new Date(t).toISOString();
+  const where = `worktree ${shown(r.repo)}, branch ${shown(r.branch)}`;
+  const who = r.owner !== undefined ? `${shown(r.owner)} (${where})` : where;
+  const argv = shown(r.args.join(' '));
+  const what = `${r.command !== null ? shown(r.command) : 'a command-line command'}${argv !== '' ? ` (${argv.length > 80 ? argv.slice(0, 79) + '…' : argv})` : ''}`;
+  let head: string;
+  let doing: string;
+  if (!r.live) {
+    head = `run pid ${r.pid}`;
+    doing = `ended without cleaning up, last heard from at ${iso(r.heartbeatAt)}`;
+  } else if (r.phase === 'waiting' && r.position !== undefined) {
+    head = `waiting ${r.position}`;
+    doing = `waiting since ${iso(r.waitingSince ?? r.phaseSince)}, ${span(now - (r.waitingSince ?? r.phaseSince))}`;
+  } else if (r.phase === 'running') {
+    head = r.slot !== undefined ? `slot ${r.slot}` : `run pid ${r.pid}`;
+    const last = r.output.lastAt !== undefined ? `last output ${span(now - r.output.lastAt)} ago` : 'no output yet';
+    doing = `running ${span(now - r.phaseSince)} of ${span(r.timeLimitSeconds * 1000)}, ${r.output.lines} line${r.output.lines === 1 ? '' : 's'}, ${last}, since ${iso(r.phaseSince)}`;
+  } else {
+    head = r.slot !== undefined ? `slot ${r.slot}` : `run pid ${r.pid}`;
+    doing = `${PHASE_WORDS[r.phase] ?? shown(r.phase)} since ${iso(r.phaseSince)}`;
+  }
+  const lines = [`${head}: ${who}, ${what}, ${doing}${r.callerEnded ? `, its caller (pid ${r.parentPid}) has ended` : ''} (as the run reports).`];
+  if (r.callerEnded) lines.push(`NEXT: stop pid ${r.pid} if nobody needs this run.`);
+  return lines;
 }
 
 /** @internal The lines status prints, exported for tests (ADR 0003). */
@@ -360,7 +428,16 @@ export function statusLines(result: StatusResult, platform: NodeJS.Platform = pr
     if (s.pid !== undefined) lines.push(`slot ${s.slot}: held by pid ${s.pid} for ${s.repo}, since ${since(s.started)}, limit ${s.limit} (as the holder reports).`);
     else lines.push(`slot ${s.slot}: ${(s.held && unknownHolder('slot', s.slot)) || 'free.'}`);
   }
-  for (const c of result.containers) lines.push(`container ${c.name} on slot ${c.slot}${c.orphan ? ', an orphan: its slot is free' : ''}.`);
+  const now = Date.now();
+  for (const r of result.runs) lines.push(...runLines(r, now));
+  for (const c of result.containers) {
+    if (!c.orphan) { lines.push(`container ${c.name} on slot ${c.slot}.`); continue; }
+    // A container left behind says whose it was, from its labels (spec 0003).
+    const whose = [c.owner !== undefined ? `owner ${shown(c.owner)}` : undefined, c.repo !== undefined ? `repo ${shown(c.repo)}` : undefined,
+      c.command !== undefined ? `command ${shown(c.command)}` : undefined, c.started !== undefined ? `started ${shown(c.started)}` : undefined].filter(Boolean);
+    lines.push(`container ${c.name} on slot ${c.slot}, an orphan: its slot is free${whose.length ? `; ${whose.join(', ')}` : ''}; ${c.running ? 'still running' : 'stopped'}.`);
+    lines.push(`NEXT: docker rm -f ${c.name} removes it, or the next run on slot ${c.slot} does.`);
+  }
   if (result.containers.length === 0) lines.push('no athanor containers.');
   lines.push(`server limit ${result.serverLimit} (from ${result.serverLimitSource}).`);
   for (const s of result.servers) {

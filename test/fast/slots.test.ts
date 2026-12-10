@@ -88,7 +88,7 @@ test('C13 status lists the limit and its source, each holder, and every athanor 
   assert.equal(two.held, true);
   assert.equal(two.pid, undefined, 'a malformed answer is skipped');
   assert.equal(three.held, undefined);
-  assert.deepEqual(s.containers.sort((a, b) => a.slot - b.slot), [
+  assert.deepEqual(s.containers.sort((a, b) => a.slot - b.slot).map(({ name, slot, orphan }) => ({ name, slot, orphan })), [
     { name: `${prefix}-slot-1`, slot: 1, orphan: false },
     { name: `${prefix}-slot-3`, slot: 3, orphan: true },
   ]);
@@ -231,7 +231,7 @@ test('MC4 each lock has one port, and a lock number above 65 has none', async (t
 test('MC6 on macOS a port another program holds shows as a held slot, with how to find that program', async (t) => {
   await t.test('the macOS status line names the port; the Linux and Windows lines keep their old wording', () => {
     const result: Parameters<typeof statusLines>[0] = {
-      schema: 1, limit: 2, limitSource: 'default', slots: [{ slot: 1 }, { slot: 2, held: true }], containers: [],
+      schema: 1, limit: 2, limitSource: 'default', slots: [{ slot: 1 }, { slot: 2, held: true }], runs: [], containers: [],
       serverLimit: 1, serverLimitSource: 'default', servers: [{ server: 1, held: true }], serverContainers: [],
     };
     const hint = (port: number) => `held, by a program that gave no athanor answer, on 127.0.0.1:${port}. To see which, run lsof -nP -iTCP:${port} -sTCP:LISTEN.`;

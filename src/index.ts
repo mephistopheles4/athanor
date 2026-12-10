@@ -6,7 +6,9 @@ import { join, basename } from 'node:path';
 import { AthanorError, EXIT } from './errors.js';
 import { readMachineConfig, resolveRunLimit, resolveRunConfig, resolveServerLimit, loadConfiguration, sourceLine, DEFAULTS } from './run-config.js';
 import type { ConfigFile, ConfigReport } from './run-config.js';
-import { repoRoot, makeScratch, clearStale, snapshot, buildContext, resolveBase, packBase } from './git.js';
+import { repoRoot, branchOf, makeScratch, clearStale, snapshot, buildContext, resolveBase, packBase } from './git.js';
+import { RunRecord, RUN_FILE_TIMES, checkOwner, readRuns, queue, ahead, isLive, clearOldRunFiles, processAlive } from './runs.js';
+import type { RunFile, RunFileTimes } from './runs.js';
 import type { ResolvedBase } from './git.js';
 import { stateFolder, markUse, Interrupted, settleImage } from './image.js';
 import type { ImageBuild } from './image.js';
@@ -22,7 +24,7 @@ import type { OutputTarget } from './copy-out.js';
 
 export { AthanorError };
 export { BOOT, BOOT_BASE_SHA1, BOOT_BASE_SHA256 } from './container-settings.js';
-export type { Outcome, Sink, ConfigFile, ConfigReport };
+export type { Outcome, Sink, ConfigFile, ConfigReport, RunFile };
 
 const TAG_PATTERN = /^athanor:([0-9a-f]{32})$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,10 +51,20 @@ export interface RunOptions {
   onProgress?: (line: string) => void;
   stdout?: Sink | null;
   stderr?: Sink | null;
+  // Who the caller is, such as a session name (ATHANOR_OWNER, spec 0003): at
+  // most 64 letters, digits, spaces and . _ - : @ / +.
+  owner?: string;
+  // How long to wait for a slot, in whole minutes, before ending with exit 75
+  // and outcome "busy" (spec 0003). Unset: as long as it takes.
+  maxWaitMinutes?: number;
   /** @internal For tests (ADR 0003): the Docker command as an argument-array prefix. */
   docker?: DockerCommand;
   /** @internal For tests (ADR 0003): the name prefix for pipes and containers. */
   prefix?: string;
+  /** @internal For tests (ADR 0003): maxWaitMinutes, in milliseconds. */
+  maxWaitMs?: number;
+  /** @internal For tests (ADR 0003): how often the run file is written, and when a heartbeat is stale. */
+  runFileTimes?: RunFileTimes;
   /** @internal For tests (ADR 0003): the time limit, in seconds. */
   timeLimitSeconds?: number;
   /** @internal For tests (ADR 0003): the grace the in-container timer adds, in seconds. */
@@ -105,6 +117,8 @@ export interface StatusOptions {
   docker?: DockerCommand;
   /** For tests (ADR 0003): the name prefix for pipes and containers. */
   prefix?: string;
+  /** For tests (ADR 0003): how old a heartbeat may be before a run counts as gone, in milliseconds. */
+  liveMs?: number;
 }
 
 export interface SlotStatus {
@@ -114,7 +128,31 @@ export interface SlotStatus {
   started?: number;
   repo?: string;
   limit?: number;
+  // The holder's run file id (spec 0003).
+  run?: string;
   held?: true;
+}
+
+// A run as its run file reports it (spec 0003), with what status adds:
+// whether its heartbeat is fresh, a waiter's place in the queue from 1, and
+// whether the process that started it has ended.
+export interface RunStatus extends RunFile {
+  live: boolean;
+  position?: number;
+  callerEnded?: true;
+}
+
+// A container with an athanor slot label, and the labels its run gave it.
+export interface ContainerStatus {
+  name: string;
+  slot: number;
+  orphan: boolean;
+  running: boolean;
+  run?: string;
+  owner?: string;
+  repo?: string;
+  command?: string;
+  started?: string;
 }
 
 // A server lock, as its holder reports it (issue 35).
@@ -133,7 +171,9 @@ export interface StatusResult {
   limit: number;
   limitSource: 'environment' | 'file' | 'default';
   slots: SlotStatus[];
-  containers: { name: string; slot: number; orphan: boolean }[];
+  // Every run file: slot holders, waiters, runs before a slot, and runs that ended without cleaning up.
+  runs: RunStatus[];
+  containers: ContainerStatus[];
   serverLimit: number;
   serverLimitSource: 'file' | 'default';
   servers: ServerStatus[];
@@ -166,18 +206,31 @@ function interruptedResult(partial: SoFar): RunResult {
 // result; athanor's own failures come back as outcome "error", exit 125.
 export async function run(options: RunOptions = {}): Promise<RunResult> {
   const partial: SoFar = {};
+  const held: { record?: RunRecord } = {};
   try {
-    return await runInner(options, partial);
+    return await runInner(options, partial, held);
   } catch (error) {
     if (error instanceof Interrupted) return interruptedResult(partial);
     if (error instanceof AthanorError) return errorResult(error, partial);
     throw error;
+  } finally {
+    // The run file goes on every ending (spec 0003).
+    held.record?.remove();
   }
+}
+
+function busyResult(partial: SoFar, limit: number): RunResult {
+  const waited = Math.round((partial.waitedMs ?? 0) / 1000);
+  return {
+    schema: 1, outcome: 'busy', exitCode: EXIT.busy, ...partial,
+    message: `no run slot came free in ${waited} s of waiting: all ${limit} stayed in use, so nothing ran.`,
+    next: 'Run again later, or run athanor status to see who holds the slots.',
+  };
 }
 
 // The Run: settle the image, take a snapshot, wait for a slot, run the
 // container, and return its outcome.
-async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult> {
+async function runInner(options: RunOptions, partial: SoFar, held: { record?: RunRecord }): Promise<RunResult> {
   const {
     cwd = process.cwd(),
     name,
@@ -194,9 +247,17 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
     prefix = 'athanor',
   } = options;
   const env = process.env;
+  // Both checked before anything else, and before any Docker call (spec 0003).
+  const owner = checkOwner(options.owner);
+  const { maxWaitMinutes } = options;
+  if (maxWaitMinutes !== undefined && !(Number.isInteger(maxWaitMinutes) && maxWaitMinutes >= 1)) {
+    throw new AthanorError(`The most minutes to wait for a slot must be a whole number from 1, not ${String(maxWaitMinutes)}.`, 'Give a whole number of minutes, such as --max-wait 8, or leave it out to wait as long as it takes.');
+  }
+  const times = options.runFileTimes ?? RUN_FILE_TIMES;
 
   const home = stateFolder();
   clearStale(home);
+  clearOldRunFiles(home);
   const machine = readMachineConfig(home);
   const { limit } = resolveRunLimit(env, machine);
   const root = await repoRoot(cwd);
@@ -218,6 +279,15 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
   const timeLimitSeconds = options.timeLimitSeconds ?? config.timeLimitSeconds;
   const graceSeconds = options.graceSeconds ?? 60;
 
+  // The run file, from here to the end of the run (spec 0003).
+  const commandName = override === undefined ? (name ?? 'test') : null;
+  const record = new RunRecord(home, {
+    ...(owner !== undefined ? { owner } : {}),
+    started: Date.now(), worktree: root, repo: basename(root), branch: await branchOf(root),
+    command: commandName, args: command, phase: 'config', timeLimitSeconds,
+  }, times);
+  held.record = record;
+
   const { driver, notices, pinned } = await prepareDocker(docker, env, config.docker);
   for (const notice of notices) onProgress(notice);
   // Every Docker call from here on runs with the checked context and builder pinned.
@@ -228,6 +298,7 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
   let slot: Slot | null = null;
   try {
     // The image: found, or built before waiting for a slot (T1).
+    record.phase('image');
     const ctx = await buildContext(root, scratch, config.build);
     const image: ImageBuild = { docker, env: pinned, root, scratch, ctx, dockerfile: config.build.dockerfileInContext, buildOptions, stderr, signal };
     partial.image = { tag: ctx.tag, built: false };
@@ -236,6 +307,7 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
     }
     markUse(home, ctx.hash);
 
+    record.phase('snapshot');
     const snap = await snapshot(root, scratch, { untracked });
     partial.snapshot = { id: snap.id, untracked: snap.untracked };
     partial.untrackedLeftOut = snap.untrackedLeftOut;
@@ -253,17 +325,37 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
       if (signal?.aborted) return interruptedResult(partial);
     }
 
+    // The queue: every run joins it, and the earliest live waiter takes the
+    // next free slot (spec 0003).
     const waitStart = Date.now();
-    slot = await acquire({
-      prefix,
-      limit,
-      signal,
-      info: { pid: process.pid, started: Date.now(), repo: basename(root) },
-      onWait: () => onProgress(`waiting for a free run slot: all ${limit} are in use. athanor status shows who holds them.`),
-    });
+    record.phase('waiting', { waitingSince: waitStart });
+    const waitStop = new AbortController();
+    const onStop = (): void => waitStop.abort();
+    if (signal?.aborted) waitStop.abort();
+    signal?.addEventListener('abort', onStop, { once: true });
+    const maxWaitMs = options.maxWaitMs ?? (maxWaitMinutes !== undefined ? maxWaitMinutes * 60000 : undefined);
+    let gaveUp = false;
+    const giveUp = maxWaitMs === undefined ? undefined : setTimeout(() => { gaveUp = true; waitStop.abort(); }, maxWaitMs);
+    try {
+      slot = await acquire({
+        prefix,
+        limit,
+        signal: waitStop.signal,
+        info: { pid: process.pid, started: Date.now(), repo: basename(root), run: record.id },
+        mayTake: () => ahead(home, record.id, times.liveMs) === 0,
+        onWait: () => {
+          const n = ahead(home, record.id, times.liveMs);
+          onProgress(`waiting for a free run slot: all ${limit} are in use, ${n === 0 ? 'no run' : n === 1 ? '1 run' : `${n} runs`} ahead of this one. athanor status shows who holds them.`);
+        },
+      });
+    } finally {
+      clearTimeout(giveUp);
+      signal?.removeEventListener('abort', onStop);
+    }
     partial.waitedMs = Date.now() - waitStart;
-    if (!slot) return interruptedResult(partial);
+    if (!slot) return gaveUp && !signal?.aborted ? busyResult(partial, limit) : interruptedResult(partial);
     partial.slot = slot.slot;
+    record.phase('starting', { slot: slot.slot, slotSince: Date.now() });
     await warnOnOtherLimits(prefix, slot.slot, limit, onProgress);
 
     // A prune may have removed the tag while this run waited.
@@ -285,12 +377,20 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
     const container = containerSettings({
       limits, timeLimitSeconds, graceSeconds, prefix, slot: slot.slot, tag: ctx.tag, command,
       ...(base !== undefined ? { baseFormat: scratch.format } : {}),
+      labels: {
+        run: record.id, repo: basename(root), started: new Date(record.data.started).toISOString(),
+        ...(owner !== undefined ? { owner } : {}), ...(commandName !== null ? { command: commandName } : {}),
+      },
     });
     await clearSlotContainer(docker, container.name, pinned);
     if (signal?.aborted) return interruptedResult(partial);
 
+    // The test's output is counted as it streams; no copy is kept (spec 0003).
+    const counted = (sink: Sink | null): Sink => ({ write: (c) => { record.output(c); return sink?.write(c); } });
+    record.phase('running');
     const handed = await runContainer({
-      docker, env: pinned, root, scratch, snapshotId: snap.id, added, container, timeLimitSeconds, stdout, stderr, signal,
+      docker, env: pinned, root, scratch, snapshotId: snap.id, added, container, timeLimitSeconds,
+      stdout: counted(stdout), stderr: counted(stderr), signal,
     });
     const { ran } = handed;
     // Copy out only when the test ran and exited (pass, fail, or the memory limit,
@@ -302,6 +402,7 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
     try {
       markUse(home, ctx.hash);
       if (copies && target) {
+        record.phase('copying');
         tail = await copyStep({
           docker, env: pinned, handed, outputs: config.outputs, target, maxBytes: config.maxOutputBytes,
           maxEntries: options.maxOutputEntries ?? MAX_ENTRIES, timeMs: options.copyTimeMs ?? COPY_TIME_MS,
@@ -309,6 +410,7 @@ async function runInner(options: RunOptions, partial: SoFar): Promise<RunResult>
         });
       }
     } finally {
+      record.phase('cleaning');
       await removeContainer(docker, copies && handed.id !== undefined ? handed.id : container.name, pinned);
     }
     return { schema: 1, ...partial, ...ran, ...tail };
@@ -381,7 +483,7 @@ export function status(): Promise<StatusResult>;
 /** @internal */
 export function status(options: StatusOptions): Promise<StatusResult>;
 export async function status(options: StatusOptions = {}): Promise<StatusResult> {
-  const { docker = ['docker'], prefix = 'athanor' } = options;
+  const { docker = ['docker'], prefix = 'athanor', liveMs = RUN_FILE_TIMES.liveMs } = options;
   const home = stateFolder();
   const machine = readMachineConfig(home);
   const { limit, source } = resolveRunLimit(process.env, machine);
@@ -393,14 +495,32 @@ export async function status(options: StatusOptions = {}): Promise<StatusResult>
     const r = await ask(prefix, n);
     if (r.held) held.add(n);
     const entry: SlotStatus = { slot: n };
-    if (r.held && r.answer) Object.assign(entry, { pid: r.answer.pid, started: r.answer.started, repo: r.answer.repo, limit: r.answer.limit });
+    if (r.held && r.answer) {
+      Object.assign(entry, { pid: r.answer.pid, started: r.answer.started, repo: r.answer.repo, limit: r.answer.limit });
+      if (r.answer.run !== undefined) entry.run = r.answer.run;
+    }
     if (r.held) entry.held = true;
     slots.push(entry);
   }
   const names = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-slot-\\d+$`);
-  const containers = (await listSlotContainers(docker))
+  const containers: ContainerStatus[] = (await listSlotContainers(docker))
     .filter((c) => names.test(c.name))
-    .map((c) => ({ name: c.name, slot: c.slot, orphan: !held.has(c.slot) }));
+    .map(({ image: _image, ...c }) => ({ ...c, orphan: !held.has(c.slot) }));
+
+  // Every run file: holders by slot, then waiters by position, then the rest.
+  const now = Date.now();
+  const files = readRuns(home);
+  const order = queue(files, liveMs, now).map((r) => r.run);
+  const holding = new Set(slots.map((s) => s.run).filter((r) => r !== undefined));
+  const runs: RunStatus[] = files.map((r) => {
+    const entry: RunStatus = { ...r, live: isLive(r, liveMs, now) || holding.has(r.run) };
+    const at = order.indexOf(r.run);
+    if (at !== -1) entry.position = at + 1;
+    if (entry.live && !processAlive(r.parentPid)) entry.callerEnded = true;
+    return entry;
+  });
+  const rank = (r: RunStatus): number => (r.slot !== undefined && holding.has(r.run) ? r.slot : r.position !== undefined ? 1000 + r.position : r.live ? 2000 : 3000);
+  runs.sort((a, b) => rank(a) - rank(b) || a.started - b.started);
 
   const serverNames = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-server-\\d+$`);
   const serverContainers = (await listServerContainers(docker)).filter((c) => serverNames.test(c.name));
@@ -421,7 +541,7 @@ export async function status(options: StatusOptions = {}): Promise<StatusResult>
     servers.push(entry);
   }
   return {
-    schema: 1, limit, limitSource: source, slots, containers,
+    schema: 1, limit, limitSource: source, slots, runs, containers,
     serverLimit: serverLimit.limit, serverLimitSource: serverLimit.source, servers,
     serverContainers: serverContainers.map((c) => ({ name: c.name, server: c.server, orphan: !heldServers.has(c.server) })),
   };

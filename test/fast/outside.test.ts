@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { run, serve } from '#dist/index.js';
 import type { RunOptions, Serving } from '#dist/index.js';
 import { serveCommand } from '#dist/cli.js';
-import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, cli, collector } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, steadyLabels, cli, collector } from '../helpers.ts';
 import type { Fake } from '../helpers.ts';
 
 type From = 'flag' | 'environment';
@@ -226,7 +226,7 @@ test('OC12 status and prune have no --config, the docker run options are unchang
       const docker = fake(t);
       const result = await run({ cwd: repo, docker: docker.docker, prefix, ...extra });
       assert.equal(result.outcome, 'pass', JSON.stringify(result));
-      return callsOf(docker.calls(), 'run')[0]!.args;
+      return steadyLabels(callsOf(docker.calls(), 'run')[0]!.args);
     };
     const outside = await args({ config: { file, from: 'environment' } });
     assert.deepEqual(outside, await args({}));

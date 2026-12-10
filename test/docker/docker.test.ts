@@ -138,6 +138,29 @@ test('C7 U6 the container gets the memory, CPU, process and privilege limits', a
   assert.deepEqual(inspected.Binds ?? [], []);
 });
 
+test('WH8 a real container carries the run\'s labels, and status reads them back', async (t) => {
+  isolate(t);
+  const prefix = uniquePrefix();
+  const repo = fixtureRepo(t);
+  const pending = runReal(t, repo, { prefix, command: ['sleep', '6'], owner: 'lead-1' });
+  const name = `${prefix}-slot-1`;
+  let labels: Record<string, string> = {};
+  await until(() => {
+    const r = docker(['inspect', '--format', '{{json .Config.Labels}}', name]);
+    if (r.status === 0) labels = JSON.parse(r.stdout) ?? {};
+    return r.status === 0;
+  }, 120000, 'the container to start');
+  const s = await status({ prefix });
+  await pending;
+  const own = Object.fromEntries(Object.entries(labels).filter(([k]) => k.startsWith('athanor.')));
+  assert.deepEqual(Object.keys(own).sort(), ['athanor.owner', 'athanor.repo', 'athanor.run', 'athanor.slot', 'athanor.started']);
+  assert.equal(own['athanor.owner'], 'lead-1');
+  assert.match(own['athanor.run']!, /^[0-9a-f]{16}$/);
+  const listed = s.containers.find((c) => c.name === name);
+  assert.equal(listed?.owner, 'lead-1');
+  assert.equal(listed?.running, true);
+});
+
 test('C8 with the default limit, three runs never have more than two containers at once', async (t) => {
   isolate(t);
   const prefix = uniquePrefix();
@@ -284,7 +307,7 @@ test('C15 with --json, stdout holds exactly one JSON object and everything else 
 
   const s = await cli(['status', '--json'], { cwd: repo, env: { ATHANOR_HOME: home } });
   assert.equal(s.code, 0);
-  assert.deepEqual(Object.keys(JSON.parse(s.stdout)).sort(), ['containers', 'limit', 'limitSource', 'schema', 'serverContainers', 'serverLimit', 'serverLimitSource', 'servers', 'slots']);
+  assert.deepEqual(Object.keys(JSON.parse(s.stdout)).sort(), ['containers', 'limit', 'limitSource', 'runs', 'schema', 'serverContainers', 'serverLimit', 'serverLimitSource', 'servers', 'slots']);
   const p = await cli(['prune', '--json', '--dry-run'], { cwd: repo, env: { ATHANOR_HOME: home } });
   assert.equal(p.code, 0);
   assert.deepEqual(Object.keys(JSON.parse(p.stdout)).sort(), ['dryRun', 'kept', 'removed', 'schema']);

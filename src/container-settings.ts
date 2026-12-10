@@ -100,6 +100,27 @@ export interface ContainerRequest {
   command: string[];
   // The repo's object format when a base is carried, which picks the base boot script.
   baseFormat?: string;
+  // Who the run is, for `docker ps` and a container left behind (spec 0003):
+  // athanor.run, athanor.owner, athanor.repo, athanor.command, athanor.started.
+  // Never a path, a branch or an argument. Labels stay on the engine; nothing
+  // inside the container sees them.
+  labels?: RunLabels;
+}
+
+export interface RunLabels {
+  run: string;
+  owner?: string;
+  repo: string;
+  // The named command's name; none for a command given on the command line.
+  command?: string;
+  // The run's start, as an ISO time.
+  started: string;
+}
+
+function labelArgs(l: RunLabels | undefined): string[] {
+  if (l === undefined) return [];
+  const pairs: [string, string | undefined][] = [['run', l.run], ['owner', l.owner], ['repo', l.repo], ['command', l.command], ['started', l.started]];
+  return pairs.flatMap(([k, v]) => (v === undefined ? [] : ['--label', `athanor.${k}=${v}`]));
 }
 
 // The container's fixed name, and the arguments after the Docker command for
@@ -117,6 +138,7 @@ export function containerSettings(r: ContainerRequest): Container {
   const args = [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
     '--name', name, '--label', `athanor.slot=${r.slot}`,
+    ...labelArgs(r.labels),
     '--network', 'none',
     '--memory', r.limits.memory, '--memory-swap', r.limits.memory,
     ...(r.limits.cpus !== undefined ? ['--cpus', String(r.limits.cpus)] : []), '--pids-limit', String(r.limits.processes),

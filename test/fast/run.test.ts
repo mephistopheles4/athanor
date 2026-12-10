@@ -10,7 +10,7 @@ import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
 import { ask } from '#dist/slots.js';
 import { said,
-  makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles,
+  makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, steadyLabels, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles,
 } from '../helpers.ts';
 import type { TarEntry, Fake } from '../helpers.ts';
 
@@ -262,11 +262,13 @@ test('C19 P2 U1 no host environment value, host folder or socket reaches the con
   const docker = fake(t);
   const prefix = uniquePrefix();
   const result = await run({ cwd: repo, docker: docker.docker, prefix });
-  const options = runOptions(callsOf(docker.calls(), 'run')[0].args, result.image!.tag);
+  const options = steadyLabels(runOptions(callsOf(docker.calls(), 'run')[0].args, result.image!.tag));
   // The whole option list, so no flag can slip in under any spelling.
   assert.deepEqual(options, [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
     '--name', `${prefix}-slot-1`, '--label', 'athanor.slot=1',
+    // Who the run is, for docker ps (spec 0003): never a path, branch or argument (WH8).
+    '--label', 'athanor.run=<varies>', '--label', 'athanor.repo=<varies>', '--label', 'athanor.command=test', '--label', 'athanor.started=<varies>',
     '--network', 'none',
     '--memory', '2g', '--memory-swap', '2g', '--pids-limit', '1024',
     '--security-opt', 'no-new-privileges',

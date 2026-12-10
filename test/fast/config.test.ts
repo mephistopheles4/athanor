@@ -11,7 +11,7 @@ import type { RunOptions, RunResult } from '#dist/index.js';
 import { resolveRunLimit, resolveServerLimit } from '#dist/run-config.js';
 import { AthanorError } from '#dist/errors.js';
 import type { Call } from '../helpers.ts';
-import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, callsOf, cli, together, waited } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, callsOf, steadyLabels, cli, together, waited } from '../helpers.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -333,7 +333,7 @@ test('J1 a run configured in athanor.json makes the same Docker calls as the sam
     const result = await run({ cwd: repo, docker: docker.docker, prefix });
     assert.equal(result.outcome, 'pass', JSON.stringify(result));
     // The image tag is part of the comparison: it hashes the context and the inputs.
-    return docker.calls().filter((c) => c.args[0] === 'build' || c.args[0] === 'run').map((c) => c.args);
+    return docker.calls().filter((c) => c.args[0] === 'build' || c.args[0] === 'run').map((c) => steadyLabels(c.args));
   };
   const a = await shape(byFile);
   assert.equal(a.length, 2);
