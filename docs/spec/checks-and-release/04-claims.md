@@ -52,8 +52,8 @@ Each claim names the tests titled by its id, or how it is checked without one.
 
 ## The spec check
 
-**SP1.** Every part under `docs/spec/` is listed in the spec index with its four documents, no other file sits there, and every claim either links a test file whose test or subtest is titled by its id, or says `Checked by hand:` or `Checked in CI:` and how. The check reads one way, from a claim to its tests. Test: [`spec-parts.test.ts`](../../../test/fast/spec-parts.test.ts).
+**SP1.** Every part under `docs/spec/` is listed in the spec index with its four documents, no other file sits there, and every claim links each test file whose test or subtest is titled by its id, or, with no such file, says `Checked by hand:` or `Checked in CI:` and how. The check reads one way, from a claim to its tests. Test: [`spec-parts.test.ts`](../../../test/fast/spec-parts.test.ts).
 
 **SP2.** The spec check passes a well-formed tree: two ids on one title, an id on a subtest, a title on the line after `test(`, a link with a line anchor, a claim over two lines, and a claim checked by hand or in CI. Test: [`spec-parts.test.ts`](../../../test/fast/spec-parts.test.ts).
 
-**SP3.** The spec check names each fault and what to do about it: a missing index or section, a part not listed, a file outside a part, a missing or extra document, a claim with no test and no other check, a linked file with no test titled by the id, a linked file that does not exist, and an id defined twice. Test: [`spec-parts.test.ts`](../../../test/fast/spec-parts.test.ts).
+**SP3.** The spec check names each fault and what to do about it: a missing index or section, a part not listed, a file outside a part, a missing or extra document, a line that starts like a claim but cannot be read as one, a claim with no test and no other check, a linked file with no test titled by the id, a test file titled by the id that the claim does not link, a linked file that does not exist, and an id defined twice. Test: [`spec-parts.test.ts`](../../../test/fast/spec-parts.test.ts).

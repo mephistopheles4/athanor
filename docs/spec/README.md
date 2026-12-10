@@ -64,8 +64,9 @@ take no new claims:
 
 The spec check (`SP1` to `SP3`) fails when a part lacks one of its four
 documents or its line above, when a file sits in this folder outside a part,
-when two claims share an id, and when a claim links no test titled by its id
-and says no other way it is checked. It reads from a claim to its tests only:
+when two claims share an id, when a line starts like a claim but its id is
+not written as above, when a claim does not link every test file titled by its
+id, and when a claim links no such file and says no other way it is checked. It reads from a claim to its tests only:
 a test may carry an id no claim names, and a code change needs a spec edit
 only when it makes a document false.
 
