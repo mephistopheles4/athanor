@@ -1,10 +1,11 @@
 # Spec: who holds a slot, who waits, and how far each run has got — V1
 
-Status: proposed, revision 1. Tier: standard. Item: ATH-26. Claims: `WH<n>`.
+Status: proposed, revision 2. Tier: standard. Item: ATH-26. Claims: `WH<n>`.
 
 <!-- toc -->
 
 - [Objective](#objective)
+- [The owner's decisions (relayed by the lead, 2026-12-09)](#the-owners-decisions-relayed-by-the-lead-2026-12-09)
 - [Where each piece lives](#where-each-piece-lives)
 - [Behaviour](#behaviour)
 - [Commands](#commands)
@@ -47,6 +48,18 @@ The task a new user completes: with three sessions running `athanor run check`
 at once and a run limit of 2, run `athanor status` and name, for each of the
 three runs, the session, the branch, whether it holds a slot or waits (and in
 which position), and when it last printed output.
+
+## The owner's decisions (relayed by the lead, 2026-12-09)
+
+The owner's words, relayed by the Brigade lead: "Athanor should keep track
+and keep it ... first in, first serve. For the other two, I will go with your
+picks."
+
+| Decision | Choice |
+| --- | --- |
+| The queue | Arrival order, first come first served (Behaviour 5, WH6); not position shown alone |
+| A run that gives up waiting | Exit 75 with `outcome: "busy"` (Behaviour 6, WH7); 125 stays a Docker or image fault, which allows the host fallback |
+| The branch | In the run file only; never a container label (WH8) |
 
 ## Where each piece lives
 
@@ -272,7 +285,7 @@ hardening.
 - **An ordered queue against a simple race.** Reliability for a caller with
   its own time limit pulls against simplicity: today the first waiter to poll
   after a release wins, so an unlucky one can wait past its caller's limit.
-  Taken: arrival order. Cost: a run file per waiter, a 15-second hold-up
+  Taken: arrival order (the owner's decision). Cost: a run file per waiter, a 15-second hold-up
   when a waiter dies, and no order between runs with different state folders
   or with older versions.
 - **Files against locks for waiters.** A lock per waiter would free itself
@@ -282,7 +295,7 @@ hardening.
 - **Labels against `docker ps` alone.** Branch and arguments are what a reader
   of `docker ps` most wants after the owner. Taken: out of labels, because a
   branch name or an argument can carry anything, and labels reach a remote
-  engine. `athanor status` shows both.
+  engine. `athanor status` shows both. The owner kept this pick.
 - **A caller that has ended: show, don't stop.** Stopping an orphaned run
   would free its slot sooner, but a parent pid is a weak sign (it may be a
   shell that ended normally while its child goes on). Taken: show it with a
@@ -302,8 +315,5 @@ hardening.
 
 ## Open questions
 
-1. Is arrival order (Behaviour 5) wanted, or only showing the position?
-   Showing alone is smaller, but then a position is a guess.
-2. Exit 75 for a run that gave up waiting: is a new exit code right, or
-   should it be 125 with `outcome: "busy"`?
-3. Should `athanor.branch` go in the labels after all, at the cost above?
+None. The three in revision 1 are settled in
+[The owner's decisions](#the-owners-decisions-relayed-by-the-lead-2026-12-09).
