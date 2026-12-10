@@ -32,6 +32,10 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **WH7.** A run that waits past `--max-wait` or `ATHANOR_MAX_WAIT` ends with exit 75, outcome `busy` and a `NEXT:` line, starts no container and leaves no run file; a value that is not a whole number from 1 exits 125 with a `NEXT:` line. Test: [`runs.test.ts`](../../test/fast/runs.test.ts).
 
+**MA1.** A waiting run prints its place again each time the number of runs ahead of it changes, and not while it stays the same. Test: [`runs.test.ts`](../../test/fast/runs.test.ts).
+
+**MA2.** A run that still waits prints a line each minute saying how long it has waited and how many runs are ahead. Test: [`runs.test.ts`](../../test/fast/runs.test.ts).
+
 ## Run files
 
 **WH1.** An `ATHANOR_OWNER` over 64 characters, or with a character other than letters, digits, space and `. _ - : @ / +`, ends the run with exit 125 and a `NEXT:` line before any Docker call; a valid one shows in `status`, in `status --json` and in the `athanor.owner` label. Test: [`runs.test.ts`](../../test/fast/runs.test.ts).

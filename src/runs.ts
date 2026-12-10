@@ -188,6 +188,15 @@ export function queue(runs: RunFile[], liveMs: number, now = Date.now()): RunFil
     .sort((a, b) => (a.waitingSince! - b.waitingSince!) || (a.run < b.run ? -1 : a.run > b.run ? 1 : 0));
 }
 
+// A span of milliseconds as 4m 12s, 15m or 3s.
+export function span(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  if (m === 0) return `${sec}s`;
+  return sec === 0 ? `${m}m` : `${m}m ${sec}s`;
+}
+
 // How many live waiters are ahead of this run.
 export function ahead(home: string, run: string, liveMs: number): number {
   const order = queue(readRuns(home), liveMs);
