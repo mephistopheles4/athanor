@@ -125,7 +125,7 @@ check.
 
 - **Each ticket is its own issue.** When a spec is cut into tickets, file
   every ticket as a separate issue, a sub-issue of the parent (`parentId`). The
-  parent keeps the spec until it lands in `docs/spec/`. Each ticket issue names
+  parent keeps the spec until its edits land in a part under `docs/spec/`. Each ticket issue names
   its parent, its claims and what it depends on.
 - **A ticket's PR closes its own ticket issue**, not the parent, and signs
   there. When the last sub-issue closes, tell the owner; closing the parent is

@@ -1,4 +1,4 @@
-// An outside configuration (ATH-11, docs/spec/0001-outside-configuration.md):
+// An outside configuration (docs/spec/configuration/):
 // a configuration file named by --config or ATHANOR_CONFIG, read instead of the
 // repo configuration. The configuration folder is a temporary folder outside the
 // tested repo unless the test says otherwise. One top-level test per acceptance

@@ -141,7 +141,7 @@ export async function repoRoot(cwd: string): Promise<string> {
   return root;
 }
 
-// The branch the work tree is on, for the run file (spec 0003): its short
+// The branch the work tree is on, for the run file (docs/spec/machine): its short
 // name, or the commit when HEAD is detached.
 export async function branchOf(root: string): Promise<string> {
   const branch = await call(['git', 'symbolic-ref', '--short', '-q', 'HEAD'], { cwd: root });

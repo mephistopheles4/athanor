@@ -1,4 +1,4 @@
-// An outside configuration's build (ATH-11, docs/spec/0001-outside-configuration.md):
+// An outside configuration's build (docs/spec/configuration/):
 // the object path form, the combinations of dockerfile and context, and the
 // files read from the configuration folder. The configuration folder is a
 // temporary folder outside the tested repo. One top-level test per acceptance

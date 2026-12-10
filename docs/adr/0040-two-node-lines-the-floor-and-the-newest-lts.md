@@ -1,6 +1,6 @@
 # 0040. Two Node lines: the floor and the newest LTS
 
-Date: 2026-11-27 · Status: accepted · Source: the spec in `docs/spec/0002-node-26-beside-the-floor.md`
+Date: 2026-11-27 · Status: accepted · Source: spec 0002, now folded into `docs/spec/checks-and-release/` (the spec index names the last commit that held it)
 
 athanor was tested on Node 24 alone. Node 26 has been the newest long-term
 support (LTS) line since 26.13.0 (2026-10-28), and Node 24 stays supported

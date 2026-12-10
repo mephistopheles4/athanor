@@ -1,6 +1,6 @@
 # 0043. A run's details live in a run file, and slots go in arrival order
 
-Date: 2026-12-10 · Status: accepted, on the owner's merge · Extends: 0004, 0011 · Source: spec 0003 (ATH-26), with the owner's decisions relayed on 2026-12-09
+Date: 2026-12-10 · Status: accepted, on the owner's merge · Extends: 0004, 0011 · Source: spec 0003 (ATH-26), now folded into `docs/spec/machine/`, with the owner's decisions relayed on 2026-12-09
 
 Several agent sessions on one machine ran athanor at once, and nobody could
 tell which run held which slot, who was waiting, or whether a quiet container
