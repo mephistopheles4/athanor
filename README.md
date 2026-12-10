@@ -1,8 +1,8 @@
-![athanor: your tests, sealed](docs/brand/athanor-social.png)
+![athanor: parallel tests queue for agentic swarms](docs/brand/athanor-social.png)
 
 # athanor
 
-**Your tests, sealed.**
+**Parallel tests queue for agentic swarms.**
 
 Run a repo's tests on your current work in a fresh Linux container, with at
 most N runs at once on the machine.
@@ -39,7 +39,17 @@ has the whole list.
   <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
 
-The same story as a 28-second film: [docs/images/parallel-runs.mp4](docs/images/parallel-runs.mp4).
+The same story as a 28-second film with no sound:
+[docs/images/parallel-runs.mp4](docs/images/parallel-runs.mp4). What it shows:
+four agent sessions start `npm test` on one machine at once. The machine's
+load climbs to 100%, and three runs fail: one on a port already in use, one on
+a locked database file and one killed for lack of memory. Then the same four
+sessions run through athanor, drawn as the diagram above. A and B each hand a
+snapshot to a free slot and test in sealed containers, while C and D wait in
+the queue at places 1 and 2 and load stays near half. A passes and its slot
+frees, so C moves in and D becomes place 1. B passes and D moves in. Every
+session gets exit 0 back and the load falls. The film ends on athanor's mark,
+"A steady furnace for your tests" and the install line.
 
 Each session keeps working on the host, and only its test run goes into a
 container. Two runs go at once by default. Raise `maxRuns` in the

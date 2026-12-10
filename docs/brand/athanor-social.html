@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+  Source of docs/brand/athanor-social.png, the README banner and the
+  repository's social preview (2560 x 1280).
+  Fonts: Chivo Mono from Vellum (mephistopheles4/vellum at 8b57614, OFL 1.1),
+  read from ./vellum/ beside this file when rendering; it is not in the repo.
+  Render: chrome --headless=new --screenshot=athanor-social.png
+          --window-size=2560,1280 athanor-social.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>athanor social card</title>
+<style>
+  @font-face { font-family: "Chivo Mono"; src: url(vellum/chivo-mono-latin.woff2) format("woff2"); font-weight: 100 900; }
+  html, body { margin: 0; width: 2560px; height: 1280px; overflow: hidden; background: #FAFAF7; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1280" viewBox="0 0 2560 1280" font-family="'Chivo Mono', ui-monospace, monospace">
+  <defs>
+    <g id="plus" stroke="#C9C9C2" stroke-width="2"><path d="M-14 0 H14 M0 -14 V14"/></g>
+  </defs>
+  <rect x="2" y="2" width="2556" height="1276" fill="#FAFAF7" stroke="#22262B" stroke-width="4"/>
+  <rect x="78" y="78" width="2404" height="1124" fill="none" stroke="#C9C9C2" stroke-width="2"/>
+  <!-- Zone border: columns 1 to 5, rows A to C -->
+  <g stroke="#C9C9C2" stroke-width="2">
+    <path d="M557 2 V78 M1039 2 V78 M1521 2 V78 M2003 2 V78"/>
+    <path d="M557 1202 V1278 M1039 1202 V1278 M1521 1202 V1278 M2003 1202 V1278"/>
+    <path d="M2 452 H78 M2 828 H78 M2482 452 H2558 M2482 828 H2558"/>
+  </g>
+  <g font-size="38" fill="#5C6066" text-anchor="middle">
+    <text x="313" y="54">1</text><text x="795" y="54">2</text><text x="1277" y="54">3</text><text x="1759" y="54">4</text><text x="2241" y="54">5</text>
+    <text x="313" y="1254">1</text><text x="795" y="1254">2</text><text x="1277" y="1254">3</text><text x="1759" y="1254">4</text><text x="2241" y="1254">5</text>
+    <text x="37" y="278">A</text><text x="37" y="654">B</text><text x="37" y="1031">C</text>
+    <text x="2517" y="278">A</text><text x="2517" y="654">B</text><text x="2517" y="1031">C</text>
+  </g>
+  <g fill="none" stroke="#22262B" stroke-width="3">
+    <rect x="2216" y="10" width="55" height="60"/><rect x="2216" y="1210" width="55" height="60"/>
+    <rect x="12" y="609" width="55" height="60"/><rect x="2492" y="609" width="55" height="60"/>
+  </g>
+  <g font-size="38" fill="#22262B" text-anchor="middle">
+    <text x="2243" y="54">5</text><text x="2243" y="1254">5</text><text x="39" y="654">B</text><text x="2519" y="654">B</text>
+  </g>
+  <!-- Grid crosses -->
+  <g>
+    <use href="#plus" x="919" y="199"/><use href="#plus" x="1159" y="199"/><use href="#plus" x="1399" y="199"/><use href="#plus" x="1639" y="199"/><use href="#plus" x="1879" y="199"/><use href="#plus" x="2119" y="199"/>
+    <use href="#plus" x="199" y="919"/><use href="#plus" x="439" y="919"/><use href="#plus" x="679" y="919"/><use href="#plus" x="919" y="919"/><use href="#plus" x="1159" y="919"/><use href="#plus" x="1399" y="919"/><use href="#plus" x="1639" y="919"/><use href="#plus" x="1879" y="919"/><use href="#plus" x="2119" y="919"/><use href="#plus" x="2359" y="919"/>
+    <use href="#plus" x="199" y="1159"/><use href="#plus" x="439" y="1159"/><use href="#plus" x="679" y="1159"/><use href="#plus" x="919" y="1159"/><use href="#plus" x="1159" y="1159"/><use href="#plus" x="1399" y="1159"/><use href="#plus" x="1639" y="1159"/><use href="#plus" x="1879" y="1159"/><use href="#plus" x="2119" y="1159"/><use href="#plus" x="2359" y="1159"/>
+  </g>
+  <!-- Header line -->
+  <text x="150" y="193" font-size="38" letter-spacing="8" fill="#5C6066">TEST RUNNER · NODE 24</text>
+  <text x="2406" y="193" font-size="38" letter-spacing="8" fill="#5C6066" text-anchor="end">MIT</text>
+  <!-- Title block -->
+  <rect x="152" y="392" width="1760" height="403" fill="#FAFAF7" stroke="#22262B" stroke-width="4"/>
+  <text x="226" y="585" font-size="132" font-weight="700" letter-spacing="22" fill="#22262B">ATHANOR</text>
+  <text x="228" y="680" font-size="50" font-weight="700" letter-spacing="7" fill="#22262B">PARALLEL TESTS QUEUE</text>
+  <text x="228" y="748" font-size="50" font-weight="700" letter-spacing="7" fill="#22262B">FOR AGENTIC SWARMS</text>
+  <!-- Mark -->
+  <g transform="translate(2010 393) scale(16)">
+    <rect x="0.8" y="0.8" width="22.4" height="22.4" fill="#22262B"/>
+    <path d="M13.60 7.86 A5.0 5.0 0 1 1 10.40 7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+    <path d="M10.40 7.86 V6.4 H9.4 V4.6 H14.6 V6.4 H13.60 V7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+    <path d="M8.92 16.54 Q8.62 19.4 6.0 19.4 M15.08 16.54 Q15.38 19.4 18.0 19.4" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+    <path d="M8.40 12.6 A3.6 3.6 0 0 0 15.60 12.6 Z" fill="#B45309"/>
+  </g>
+  <!-- Data strip -->
+  <rect x="152" y="982" width="2256" height="145" fill="#FAFAF7" stroke="#22262B" stroke-width="4"/>
+  <path d="M904 984 V1125 M1654 984 V1125" stroke="#C9C9C2" stroke-width="2"/>
+  <g font-size="24" letter-spacing="5" fill="#5C6066">
+    <text x="202" y="1034">PACKAGE</text><text x="953" y="1034">RUNS IN</text><text x="1703" y="1034">QUEUE</text>
+  </g>
+  <g font-size="32" fill="#22262B">
+    <text x="202" y="1090">@mephistopheles4/athanor</text><text x="953" y="1090">A fresh container</text><text x="1703" y="1090">N runs at once, in order</text>
+  </g>
+</svg>
+</body>
+</html>
