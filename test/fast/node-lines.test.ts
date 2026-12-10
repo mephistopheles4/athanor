@@ -1,4 +1,4 @@
-// The Node lines agree (docs/spec/checks-and-release/, claim
+// The Node lines agree (docs/spec/04-claims-checks-and-release.md, claim
 // NV4). package.json names the lowest line athanor supports, the floor, and
 // the types package, ci.yml, release.yml and the test image must match it.
 // The ci job, the one check a merge requires, must keep the shape that makes it

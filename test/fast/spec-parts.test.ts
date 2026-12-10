@@ -1,6 +1,6 @@
-// The spec check (docs/spec/README.md, ADR 0044). Each part under docs/spec/
-// has its four documents and a line in the index, and each claim in a part's
-// 04-claims.md is backed: it links every test file whose test or subtest is
+// The spec check (docs/spec/README.md, ADR 0044). docs/spec/ holds the
+// philosophy, the design patterns, the modules and one or more claims files,
+// each listed in the index, and each claim in a claims file is backed: it links every test file whose test or subtest is
 // titled with the claim's id, or, with none, says how it is checked without one. The
 // check reads one way only, from a claim to its tests: a test may carry an id
 // no claim names, so the check never asks for a claim to be written to match a
@@ -14,8 +14,9 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const specDir = join(root, 'docs', 'spec');
 
-export const DOCUMENTS = ['01-philosophy.md', '02-design-patterns.md', '03-modules.md', '04-claims.md'];
-const PARTS = '## Parts';
+export const DOCUMENTS = ['01-philosophy.md', '02-design-patterns.md', '03-modules.md'];
+const CLAIMS_FILE = /^04-claims-[a-z0-9-]+\.md$/;
+const INDEX = '## Documents';
 // A claim starts a line: its id in bold with a full stop, such as **C1.** or **WH12.**
 const CLAIM = /^\*\*([A-Z]{1,3}\d+)\.\*\*/;
 // How a claim with no test says it is checked.
@@ -50,11 +51,11 @@ export function claimsOf(text: string): { id: string; text: string }[] {
 export interface Tree {
   /** The index, docs/spec/README.md, or null when it is missing. */
   readme: string | null;
-  /** Each folder under docs/spec/ and the files in it. */
-  parts: Record<string, string[]>;
-  /** Files at the top of docs/spec/ besides the folders. */
-  loose: string[];
-  /** Each part's 04-claims.md text, by part. */
+  /** The files at the top of docs/spec/. */
+  files: string[];
+  /** The folders in docs/spec/. */
+  folders: string[];
+  /** Each claims file's text, by its name. */
   claims: Record<string, string>;
   /** Each test file's source, by its repo-relative path. */
   tests: Record<string, string>;
@@ -63,31 +64,35 @@ export interface Tree {
 /** One problem line per fault, none when the specs are whole. */
 export function specProblems(tree: Tree): string[] {
   const problems: string[] = [];
-  if (tree.readme === null) return ['docs/spec/README.md: missing. Restore the index of parts.'];
+  if (tree.readme === null) return ['docs/spec/README.md: missing. Restore the index of the spec documents.'];
   const lines = tree.readme.split(/\r?\n/);
-  const start = lines.indexOf(PARTS);
-  if (start < 0) problems.push(`docs/spec/README.md: no "${PARTS}" section. Add it, with a line linking each part's 01-philosophy.md.`);
+  const start = lines.indexOf(INDEX);
+  if (start < 0) problems.push(`docs/spec/README.md: no "${INDEX}" section. Add it, with a line linking each document.`);
   const section = start < 0 ? [] : lines.slice(start + 1);
   const end = section.findIndex((l) => l.startsWith('## '));
   const listed = (end < 0 ? section : section.slice(0, end)).join('\n');
-  for (const f of tree.loose) {
-    if (f !== 'README.md') problems.push(`docs/spec/${f}: a file outside a part. Move what it says into a part's documents, then delete it.`);
+  for (const d of tree.folders) problems.push(`docs/spec/${d}/: a folder. The specs are one set of documents; fold what it holds into them, then delete it.`);
+  for (const d of DOCUMENTS) if (!tree.files.includes(d)) problems.push(`docs/spec/${d}: missing. The specs hold the philosophy, the design patterns and the modules.`);
+  const claimsFiles = tree.files.filter((f) => CLAIMS_FILE.test(f));
+  if (claimsFiles.length === 0) problems.push('docs/spec/: no claims file. Add one named 04-claims-<area>.md.');
+  for (const f of tree.files) {
+    if (f === 'README.md') continue;
+    if (!DOCUMENTS.includes(f) && !CLAIMS_FILE.test(f)) problems.push(`docs/spec/${f}: not one of the spec documents. Fold it into them, or name a claims file 04-claims-<area>.md.`);
+    else if (start >= 0 && !listed.includes(`](${f})`)) problems.push(`docs/spec/${f}: not listed under "${INDEX}". Add a line linking ${f}.`);
   }
   const seen = new Map<string, string>();
-  for (const [part, files] of Object.entries(tree.parts)) {
-    if (start >= 0 && !listed.includes(`](${part}/01-philosophy.md)`)) problems.push(`docs/spec/${part}/: not listed under "${PARTS}". Add a line linking ${part}/01-philosophy.md.`);
-    for (const d of DOCUMENTS) if (!files.includes(d)) problems.push(`docs/spec/${part}/${d}: missing. Each part has the four documents.`);
-    for (const f of files) if (!DOCUMENTS.includes(f)) problems.push(`docs/spec/${part}/${f}: not one of the four documents. Fold it into them, or ask the owner before adding a fifth.`);
-    const where = `docs/spec/${part}/04-claims.md`;
-    for (const line of (tree.claims[part] ?? '').split(/\r?\n/)) {
+  for (const f of claimsFiles) {
+    const where = `docs/spec/${f}`;
+    const text = tree.claims[f] ?? '';
+    for (const line of text.split(/\r?\n/)) {
       if (line.startsWith('**') && !CLAIM.test(line)) problems.push(`${where}: "${line.slice(0, 40)}" starts like a claim the check cannot read. Write its id in bold with a full stop, such as **C1.**, or start the line another way.`);
     }
-    for (const claim of claimsOf(tree.claims[part] ?? '')) {
+    for (const claim of claimsOf(text)) {
       const before = seen.get(claim.id);
       if (before) problems.push(`${where}: ${claim.id} is also defined in ${before}. Give one of them an id no claim has used.`);
       seen.set(claim.id, where);
       const links = [...claim.text.matchAll(LINK)]
-        .map((m) => relative(root, resolve(specDir, part, m[1])).split(sep).join('/'))
+        .map((m) => relative(root, resolve(specDir, m[1])).split(sep).join('/'))
         .filter((p) => p.endsWith('.test.ts'));
       if (links.length === 0 && !UNTESTED.test(claim.text)) problems.push(`${where}: ${claim.id} links no test file. Link the test titled ${claim.id}, or say "Checked by hand:" or "Checked in CI:" and how.`);
       for (const p of links) {
@@ -112,26 +117,20 @@ function testFiles(dir: string): string[] {
 
 function realTree(): Tree {
   const entries = existsSync(specDir) ? readdirSync(specDir, { withFileTypes: true }) : [];
-  const parts: Record<string, string[]> = {};
-  const claims: Record<string, string> = {};
-  for (const e of entries.filter((e) => e.isDirectory())) {
-    parts[e.name] = readdirSync(join(specDir, e.name));
-    const c = join(specDir, e.name, '04-claims.md');
-    if (existsSync(c)) claims[e.name] = readFileSync(c, 'utf8');
-  }
+  const files = entries.filter((e) => !e.isDirectory()).map((e) => e.name);
   const readme = join(specDir, 'README.md');
   return {
     readme: existsSync(readme) ? readFileSync(readme, 'utf8') : null,
-    parts,
-    loose: entries.filter((e) => !e.isDirectory()).map((e) => e.name),
-    claims,
+    files,
+    folders: entries.filter((e) => e.isDirectory()).map((e) => e.name),
+    claims: Object.fromEntries(files.filter((f) => CLAIMS_FILE.test(f)).map((f) => [f, readFileSync(join(specDir, f), 'utf8')])),
     tests: Object.fromEntries(testFiles('test').map((p) => [p, readFileSync(join(root, p), 'utf8')])),
   };
 }
 
-test('SP1 the real specs are whole: every part is listed with its four documents, and every claim is backed', () => {
+test('SP1 the real specs are whole: every document is listed, and every claim is backed', () => {
   const tree = realTree();
-  assert.ok(Object.keys(tree.parts).length > 0, 'docs/spec/ holds no part');
+  assert.ok(Object.keys(tree.claims).length > 0, 'docs/spec/ holds no claims file');
   assert.deepEqual(specProblems(tree), []);
 });
 
@@ -143,30 +142,32 @@ const TESTS: Record<string, string> = {
 const CLAIMS = [
   '# Example claims',
   '',
-  '**A1.** One. Test: [`a.test.ts`](../../../test/fast/a.test.ts).',
+  '**A1.** One. Test: [`a.test.ts`](../../test/fast/a.test.ts).',
   '',
   '**A2.** Two, over two lines,',
-  'still the same claim. Tests: [`a.test.ts`](../../../test/fast/a.test.ts), [`b.test.ts`](../../../test/docker/b.test.ts#L1).',
+  'still the same claim. Tests: [`a.test.ts`](../../test/fast/a.test.ts), [`b.test.ts`](../../test/docker/b.test.ts#L1).',
   '',
   '**A4.** Four. Checked by hand: once, in the pull request that added it.',
   '',
   '**A5.** Five. Checked in CI: the suite job.',
   '',
 ].join('\n');
+const README = '# Specs\n\n## Documents\n\n- [Philosophy](01-philosophy.md)\n- [Design patterns](02-design-patterns.md)\n- [Modules](03-modules.md)\n- [Example claims](04-claims-example.md)\n\n## Writing\n';
 const tree = (change: Partial<Tree> = {}): Tree => ({
-  readme: '# Specs\n\n## Parts\n\n- [Example](example/01-philosophy.md) — a part.\n\n## Writing\n',
-  parts: { example: [...DOCUMENTS] },
-  loose: ['README.md'],
-  claims: { example: CLAIMS },
+  readme: README,
+  files: ['README.md', ...DOCUMENTS, '04-claims-example.md'],
+  folders: [],
+  claims: { '04-claims-example.md': CLAIMS },
   tests: TESTS,
   ...change,
 });
+const withClaims = (text: string): Partial<Tree> => ({ claims: { '04-claims-example.md': text } });
 
 test('SP2 a well-formed tree passes: two ids on one title, an id on a subtest, a title on the next line, a line anchor, a claim over two lines, hand and CI checks', () => {
   assert.deepEqual([...titleIds(TESTS['test/fast/a.test.ts'])].sort(), ['A1', 'A2', 'A3']);
   assert.deepEqual(claimsOf(CLAIMS).map((c) => c.id), ['A1', 'A2', 'A4', 'A5']);
   assert.deepEqual(specProblems(tree()), []);
-  assert.deepEqual(specProblems(tree({ readme: tree().readme!.replace(/\n/g, '\r\n'), claims: { example: CLAIMS.replace(/\n/g, '\r\n') } })), []);
+  assert.deepEqual(specProblems(tree({ readme: README.replace(/\n/g, '\r\n'), ...withClaims(CLAIMS.replace(/\n/g, '\r\n')) })), []);
 });
 
 test('SP3 each fault is a problem that names its way out', () => {
@@ -177,25 +178,26 @@ test('SP3 each fault is a problem that names its way out', () => {
     assert.match(problems[0], /\. [A-Z]/, 'the problem says what to do next');
   };
   one({ readme: null }, /README\.md: missing/);
-  one({ readme: '# Specs\n\n- [Example](example/01-philosophy.md)\n' }, /no "## Parts" section/);
-  one({ readme: '# Specs\n\n## Parts\n\nNone.\n' }, /example\/: not listed/);
-  one({ loose: ['README.md', '0001-old.md'] }, /0001-old\.md: a file outside a part/);
-  one({ parts: { example: DOCUMENTS.slice(1) } }, /01-philosophy\.md: missing/);
-  one({ parts: { example: [...DOCUMENTS, '05-more.md'] } }, /05-more\.md: not one of the four/);
-  one({ claims: { example: `${CLAIMS}\n**A6.** Six, with nothing behind it.\n` } }, /A6 links no test file/);
-  one({ claims: { example: `${CLAIMS}\n**A7.** Seven, said to be checked by hand, with no how. Checked by hand:\n` } }, /A7 links no test file/);
-  one({ claims: { example: `${CLAIMS}\n**A9.** Nine. Test: [\`a.test.ts\`](../../../test/fast/a.test.ts).\n` } }, /A9 links test\/fast\/a\.test\.ts, where no test title/);
-  one({ claims: { example: `${CLAIMS}\n**A8.** Eight. Test: [\`gone.test.ts\`](../../../test/fast/gone.test.ts).\n` } }, /A8 links test\/fast\/gone\.test\.ts, which does not exist/);
-  one({ claims: { example: `${CLAIMS}\n**A1.** One again. Test: [\`a.test.ts\`](../../../test/fast/a.test.ts).\n` } }, /A1 is also defined in/);
-  one({ claims: { example: `${CLAIMS}\n**A10a.** A claim the check cannot read.\n` } }, /"\*\*A10a\.\*\* A claim the check cannot read\." starts like a claim the check cannot read/);
-  one({ claims: { example: CLAIMS.replace(', [`b.test.ts`](../../../test/docker/b.test.ts#L1)', '') } }, /A2 does not link test\/docker\/b\.test\.ts, where a test title starts with A2/);
-  one({ claims: { example: CLAIMS.replace('**A4.** Four. Checked by hand: once, in the pull request that added it.\n\n**A5.**', '**A6.** Six, with nothing behind it.\n**A5.**') } }, /A6 links no test file/);
+  one({ readme: README.replace('## Documents', '## Parts') }, /no "## Documents" section/);
+  one({ readme: README.replace('- [Modules](03-modules.md)\n', '') }, /03-modules\.md: not listed/);
+  one({ folders: ['run'] }, /docs\/spec\/run\/: a folder/);
+  one({ files: ['README.md', ...DOCUMENTS, '04-claims-example.md', '0001-old.md'] }, /0001-old\.md: not one of the spec documents/);
+  one({ files: ['README.md', ...DOCUMENTS.slice(1), '04-claims-example.md'], readme: README.replace('- [Philosophy](01-philosophy.md)\n', '') }, /01-philosophy\.md: missing/);
+  one({ files: ['README.md', ...DOCUMENTS], claims: {} }, /no claims file/);
+  one(withClaims(`${CLAIMS}\n**A6.** Six, with nothing behind it.\n`), /A6 links no test file/);
+  one(withClaims(`${CLAIMS}\n**A7.** Seven, said to be checked by hand, with no how. Checked by hand:\n`), /A7 links no test file/);
+  one(withClaims(`${CLAIMS}\n**A9.** Nine. Test: [\`a.test.ts\`](../../test/fast/a.test.ts).\n`), /A9 links test\/fast\/a\.test\.ts, where no test title/);
+  one(withClaims(`${CLAIMS}\n**A8.** Eight. Test: [\`gone.test.ts\`](../../test/fast/gone.test.ts).\n`), /A8 links test\/fast\/gone\.test\.ts, which does not exist/);
+  one(withClaims(`${CLAIMS}\n**A1.** One again. Test: [\`a.test.ts\`](../../test/fast/a.test.ts).\n`), /A1 is also defined in/);
+  one(withClaims(`${CLAIMS}\n**A10a.** A claim the check cannot read.\n`), /"\*\*A10a\.\*\* A claim the check cannot read\." starts like a claim the check cannot read/);
+  one(withClaims(CLAIMS.replace(', [`b.test.ts`](../../test/docker/b.test.ts#L1)', '')), /A2 does not link test\/docker\/b\.test\.ts, where a test title starts with A2/);
+  one(withClaims(CLAIMS.replace('**A4.** Four. Checked by hand: once, in the pull request that added it.\n\n**A5.**', '**A6.** Six, with nothing behind it.\n**A5.**')), /A6 links no test file/);
   one(
     {
-      readme: '# Specs\n\n## Parts\n\n- [Example](example/01-philosophy.md)\n- [Other](other/01-philosophy.md)\n',
-      parts: { example: [...DOCUMENTS], other: [...DOCUMENTS] },
-      claims: { example: CLAIMS, other: '**A4.** Four, in a second part. Checked in CI: the suite job.\n' },
+      readme: README.replace('\n\n## Writing', '\n- [Other claims](04-claims-other.md)\n\n## Writing'),
+      files: ['README.md', ...DOCUMENTS, '04-claims-example.md', '04-claims-other.md'],
+      claims: { '04-claims-example.md': CLAIMS, '04-claims-other.md': '**A4.** Four, in a second file. Checked in CI: the suite job.\n' },
     },
-    /other\/04-claims\.md: A4 is also defined in docs\/spec\/example/,
+    /04-claims-other\.md: A4 is also defined in docs\/spec\/04-claims-example\.md/,
   );
 });

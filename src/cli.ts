@@ -29,7 +29,7 @@ interface CliOptions {
   days?: number;
   // The host port athanor serve publishes on (default: one Docker picks).
   port?: number;
-  // The most minutes a run waits for a slot (docs/spec/machine).
+  // The most minutes a run waits for a slot (docs/spec/04-claims-machine.md).
   maxWait?: number;
 }
 
@@ -219,7 +219,7 @@ async function runCommand(options: CliOptions, onProgress: (line: string) => voi
   for (const s of signals) process.on(s, onSignal);
   try {
     const config = outsideConfig(options.config, process.env, process.cwd());
-    // The flag wins; an empty variable counts as unset (docs/spec/machine).
+    // The flag wins; an empty variable counts as unset (docs/spec/04-claims-machine.md).
     const fromEnv = process.env.ATHANOR_MAX_WAIT;
     const maxWait = options.maxWait ?? (fromEnv !== undefined && fromEnv !== '' ? maxWaitMinutes(fromEnv, 'ATHANOR_MAX_WAIT') : undefined);
     const owner = process.env.ATHANOR_OWNER;
@@ -383,7 +383,7 @@ const PHASE_WORDS: Record<string, string> = {
   waiting: 'waiting', starting: 'starting its container', running: 'running', copying: 'copying its outputs', cleaning: 'cleaning up',
 };
 
-// One run's lines in status (docs/spec/machine): who, what, where it has got, and a NEXT: line when its caller has ended.
+// One run's lines in status (docs/spec/04-claims-machine.md): who, what, where it has got, and a NEXT: line when its caller has ended.
 function runLines(r: RunStatus, now: number): string[] {
   const iso = (t: number): string => new Date(t).toISOString();
   const where = `worktree ${shown(r.repo)}, branch ${shown(r.branch)}`;
@@ -432,7 +432,7 @@ export function statusLines(result: StatusResult, platform: NodeJS.Platform = pr
   for (const r of result.runs) lines.push(...runLines(r, now));
   for (const c of result.containers) {
     if (!c.orphan) { lines.push(`container ${c.name} on slot ${c.slot}.`); continue; }
-    // A container left behind says whose it was, from its labels (docs/spec/machine).
+    // A container left behind says whose it was, from its labels (docs/spec/04-claims-machine.md).
     const whose = [c.owner !== undefined ? `owner ${shown(c.owner)}` : undefined, c.repo !== undefined ? `repo ${shown(c.repo)}` : undefined,
       c.command !== undefined ? `command ${shown(c.command)}` : undefined, c.started !== undefined ? `started ${shown(c.started)}` : undefined].filter(Boolean);
     lines.push(`container ${c.name} on slot ${c.slot}, an orphan: its slot is free${whose.length ? `; ${whose.join(', ')}` : ''}; ${c.running ? 'still running' : 'stopped'}.`);

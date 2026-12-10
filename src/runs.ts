@@ -1,6 +1,6 @@
 // The run file: one JSON file per live run in the state folder's runs folder,
 // which says who owns the run, what it runs, its phase and how far it has got
-// (docs/spec/machine). The slot lock's answer carries only the run's id; everything
+// (docs/spec/04-claims-machine.md). The slot lock's answer carries only the run's id; everything
 // else is here, where only the state folder's readers see it. Waiting runs
 // take slots in the order they arrived, which the run files hold.
 import { randomBytes } from 'node:crypto';

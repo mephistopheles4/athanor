@@ -12,5 +12,5 @@ export class AthanorError extends Error {
   }
 }
 
-// busy: no run slot came free within the caller's most minutes to wait (docs/spec/machine).
+// busy: no run slot came free within the caller's most minutes to wait (docs/spec/04-claims-machine.md).
 export const EXIT = Object.freeze({ setup: 125, timeout: 124, interrupted: 130, memory: 137, busy: 75 });

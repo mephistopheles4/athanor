@@ -51,11 +51,11 @@ export interface RunOptions {
   onProgress?: (line: string) => void;
   stdout?: Sink | null;
   stderr?: Sink | null;
-  // Who the caller is, such as a session name (ATHANOR_OWNER, docs/spec/machine): at
+  // Who the caller is, such as a session name (ATHANOR_OWNER, docs/spec/04-claims-machine.md): at
   // most 64 letters, digits, spaces and . _ - : @ / +.
   owner?: string;
   // How long to wait for a slot, in whole minutes, before ending with exit 75
-  // and outcome "busy" (docs/spec/machine). Unset: as long as it takes.
+  // and outcome "busy" (docs/spec/04-claims-machine.md). Unset: as long as it takes.
   maxWaitMinutes?: number;
   /** @internal For tests (ADR 0003): the Docker command as an argument-array prefix. */
   docker?: DockerCommand;
@@ -128,12 +128,12 @@ export interface SlotStatus {
   started?: number;
   repo?: string;
   limit?: number;
-  // The holder's run file id (docs/spec/machine).
+  // The holder's run file id (docs/spec/04-claims-machine.md).
   run?: string;
   held?: true;
 }
 
-// A run as its run file reports it (docs/spec/machine), with what status adds:
+// A run as its run file reports it (docs/spec/04-claims-machine.md), with what status adds:
 // whether its heartbeat is fresh, a waiter's place in the queue from 1, and
 // whether the process that started it has ended.
 export interface RunStatus extends RunFile {
@@ -214,7 +214,7 @@ export async function run(options: RunOptions = {}): Promise<RunResult> {
     if (error instanceof AthanorError) return errorResult(error, partial);
     throw error;
   } finally {
-    // The run file goes on every ending (docs/spec/machine).
+    // The run file goes on every ending (docs/spec/04-claims-machine.md).
     held.record?.remove();
   }
 }
@@ -247,7 +247,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     prefix = 'athanor',
   } = options;
   const env = process.env;
-  // Both checked before anything else, and before any Docker call (docs/spec/machine).
+  // Both checked before anything else, and before any Docker call (docs/spec/04-claims-machine.md).
   const owner = checkOwner(options.owner);
   const { maxWaitMinutes } = options;
   if (maxWaitMinutes !== undefined && !(Number.isInteger(maxWaitMinutes) && maxWaitMinutes >= 1)) {
@@ -279,7 +279,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
   const timeLimitSeconds = options.timeLimitSeconds ?? config.timeLimitSeconds;
   const graceSeconds = options.graceSeconds ?? 60;
 
-  // The run file, from here to the end of the run (docs/spec/machine).
+  // The run file, from here to the end of the run (docs/spec/04-claims-machine.md).
   const commandName = override === undefined ? (name ?? 'test') : null;
   const record = new RunRecord(home, {
     ...(owner !== undefined ? { owner } : {}),
@@ -326,7 +326,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     }
 
     // The queue: every run joins it, and the earliest live waiter takes the
-    // next free slot (docs/spec/machine).
+    // next free slot (docs/spec/04-claims-machine.md).
     const waitStart = Date.now();
     record.phase('waiting', { waitingSince: waitStart });
     const waitStop = new AbortController();
@@ -385,7 +385,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     await clearSlotContainer(docker, container.name, pinned);
     if (signal?.aborted) return interruptedResult(partial);
 
-    // The test's output is counted as it streams; no copy is kept (docs/spec/machine).
+    // The test's output is counted as it streams; no copy is kept (docs/spec/04-claims-machine.md).
     const counted = (sink: Sink | null): Sink => ({ write: (c) => { record.output(c); return sink?.write(c); } });
     record.phase('running');
     const handed = await runContainer({

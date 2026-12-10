@@ -1,4 +1,4 @@
-// An outside configuration (docs/spec/configuration/):
+// An outside configuration (docs/spec/04-claims-configuration.md):
 // a configuration file named by --config or ATHANOR_CONFIG, read instead of the
 // repo configuration. The configuration folder is a temporary folder outside the
 // tested repo unless the test says otherwise. One top-level test per acceptance

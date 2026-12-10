@@ -6,7 +6,7 @@ import net from 'node:net';
 import { AthanorError } from './errors.js';
 
 // What a holder tells whoever asks; `slot` and `limit` are added when it holds.
-// A run slot's holder adds `run`, its run file's id (docs/spec/machine), and nothing else.
+// A run slot's holder adds `run`, its run file's id (docs/spec/04-claims-machine.md), and nothing else.
 export type HolderInfo = { pid: number; started: number; repo: string; [key: string]: unknown };
 
 export type HolderAnswer = HolderInfo & { slot: number; limit: number; run?: string };
@@ -81,7 +81,7 @@ function tryHold(prefix: string, slot: number, info: Record<string, unknown>, ki
 
 // Wait for one of slots 1..limit. Resolves to { slot, release } or null if
 // aborted. `mayTake` is asked before each round: false leaves every slot alone
-// that round, so an earlier waiter takes the next free one (docs/spec/machine).
+// that round, so an earlier waiter takes the next free one (docs/spec/04-claims-machine.md).
 export async function acquire({ prefix, limit, info, signal, onWait, mayTake }: {
   prefix: string;
   limit: number;

@@ -125,7 +125,7 @@ check.
 
 - **Each ticket is its own issue.** When a spec is cut into tickets, file
   every ticket as a separate issue, a sub-issue of the parent (`parentId`). The
-  parent keeps the change's claims and ticket cut until its part edits land
+  parent keeps the change's claims and ticket cut until its spec edits land
   under `docs/spec/`. Each ticket issue names
   its parent, its claims and what it depends on.
 - **A ticket's PR closes its own ticket issue**, not the parent, and signs

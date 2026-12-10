@@ -1,4 +1,4 @@
-// Who holds a slot, who waits, and how far each run has got (docs/spec/machine/).
+// Who holds a slot, who waits, and how far each run has got (docs/spec/04-claims-machine.md).
 // One top-level test per claim, WH1 to WH12.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';

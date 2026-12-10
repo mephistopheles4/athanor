@@ -12,7 +12,7 @@ import { start, feed } from './proc.js';
 import { MARKER, WORK_PREFIX } from './container-settings.js';
 import type { Container } from './container-settings.js';
 
-// busy: the run gave up waiting for a slot, and nothing ran (docs/spec/machine).
+// busy: the run gave up waiting for a slot, and nothing ran (docs/spec/04-claims-machine.md).
 export type Outcome = 'pass' | 'fail' | 'timeout' | 'memory' | 'interrupted' | 'error' | 'busy';
 
 // Where the test command's output goes, such as process.stdout.
