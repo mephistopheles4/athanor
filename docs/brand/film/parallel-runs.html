@@ -22,6 +22,7 @@
       .sess b { font-size:34px; font-weight:600; letter-spacing:var(--vl-track-title); display:block; text-transform:uppercase; }
       .sess span { font-size:28px; color:var(--vl-ink-70); }
       .x { position:absolute; left:600px; width:56px; height:56px; background:var(--vl-ink); color:var(--vl-paper); font-size:40px; text-align:center; line-height:56px; opacity:0; }
+      .spin { position:absolute; left:604px; width:48px; height:48px; border-radius:50%; border:6px solid var(--vl-ink-20, #D3D4D1); border-top-color:var(--vl-caution); box-sizing:border-box; opacity:0; }
       .err { position:absolute; left:740px; font-size:34px; opacity:0; border-left:6px solid var(--vl-ink); padding-left:18px; }
       .load { position:absolute; left:1340px; width:440px; }
       .load .lbl { font-size:22px; letter-spacing:var(--vl-track-label); text-transform:uppercase; color:var(--vl-ink-70); margin-bottom:14px; }
@@ -45,7 +46,7 @@
     </style>
   </head>
   <body>
-    <div id="root" data-composition-id="main" data-start="0" data-duration="44" data-width="1920" data-height="1080">
+    <div id="root" data-composition-id="main" data-start="0" data-duration="59.5" data-width="1920" data-height="1080">
 
       <div class="scene" id="s1">
         <div class="kicker">One machine · no limit</div>
@@ -54,6 +55,10 @@
         <div class="sess" id="c2" style="top:430px"><b>Session B</b><span>npm test</span></div>
         <div class="sess" id="c3" style="top:630px"><b>Session C</b><span>npm test</span></div>
         <div class="sess" id="c4" style="top:830px"><b>Session D</b><span>npm test</span></div>
+        <div class="spin" id="sp1" style="top:281px"></div>
+        <div class="spin" id="sp2" style="top:481px"></div>
+        <div class="spin" id="sp3" style="top:681px"></div>
+        <div class="spin" id="sp4" style="top:881px"></div>
         <div class="x" id="x2" style="top:477px">✕</div>
         <div class="x" id="x3" style="top:677px">✕</div>
         <div class="x" id="x4" style="top:877px">✕</div>
@@ -85,7 +90,7 @@
             <rect x="1" y="1" width="1198" height="598" fill="#F7F8F5" stroke="#14171C" stroke-width="2"/>
             <rect x="24" y="24" width="1152" height="552" fill="none" stroke="#D3D4D1" stroke-width="1"/>
             <text x="56" y="66" font-size="15" font-weight="600" letter-spacing="3" fill="#14171C">ATHANOR · PARALLEL RUNS</text>
-            <text x="1144" y="66" font-size="12" letter-spacing="2" fill="#5A5B5D" text-anchor="end">ONE MACHINE · AT MOST 2 RUNS AT ONCE</text>
+            <text x="1144" y="66" font-size="12" letter-spacing="2" fill="#5A5B5D" text-anchor="end" id="hdr">ONE MACHINE · AT MOST 2 RUNS AT ONCE</text>
             <g font-size="11" letter-spacing="2" fill="#5A5B5D">
               <text x="56" y="104">ON YOUR MACHINE</text><text x="346" y="104">RUN SLOT</text>
               <text x="500" y="104">IN DOCKER · A FRESH CONTAINER PER RUN</text><text x="960" y="104">BACK TO THE SESSION</text>
@@ -122,6 +127,29 @@
               <rect x="366" y="278" width="0" height="7" fill="#A1500C" id="b2"/>
               <text x="401" y="306" font-size="11" fill="#5A5B5D" text-anchor="middle" id="h2">free</text>
             </g>
+
+            <!-- The slot beat: a third slot, then one slot only -->
+            <g id="slot3" opacity="0">
+              <rect x="346" y="344" width="110" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/>
+              <text x="401" y="374" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C" text-anchor="middle">SLOT 3</text>
+              <rect x="366" y="390" width="70" height="7" fill="none" stroke="#A1500C" stroke-width="1"/>
+              <text x="401" y="418" font-size="11" fill="#5A5B5D" text-anchor="middle">free</text>
+            </g>
+            <g id="k3" opacity="0"><rect x="500" y="344" width="420" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="2" stroke-dasharray="8 5"/>
+              <text x="566" y="376" font-size="13" fill="#14171C">$HOME/work › npm test</text>
+              <text x="566" y="404" font-size="11.5" fill="#5A5B5D">the same sealed container, one more at a time</text></g>
+            <g id="lock2" opacity="0">
+              <rect x="346" y="232" width="110" height="88" fill="#F1F2EE" stroke="#7A7C7E" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="401" y="270" font-size="13" font-weight="600" letter-spacing="2" fill="#7A7C7E" text-anchor="middle">SLOT 2</text>
+              <text x="401" y="298" font-size="11" letter-spacing="2" fill="#7A7C7E" text-anchor="middle">LOCKED</text>
+            </g>
+            <g id="lock3" opacity="0">
+              <rect x="346" y="344" width="110" height="88" fill="#F1F2EE" stroke="#7A7C7E" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="401" y="382" font-size="13" font-weight="600" letter-spacing="2" fill="#7A7C7E" text-anchor="middle">SLOT 3</text>
+              <text x="401" y="410" font-size="11" letter-spacing="2" fill="#7A7C7E" text-anchor="middle">LOCKED</text>
+            </g>
+            <g id="cfg" opacity="0"><rect x="346" y="456" width="110" height="28" fill="#14171C"/>
+              <text x="401" y="475" font-size="12" fill="#F7F8F5" text-anchor="middle" id="cfgt">maxRuns: 3</text></g>
 
             <!-- Containers -->
             <g id="k1" opacity="0"><rect x="500" y="120" width="420" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="3"/>
@@ -170,14 +198,14 @@
     </div>
     <script>
       // The scenes are written on a 28-second clock; T() maps it onto the
-      // 44-second voiceover clock, knot by knot, so each line lands on its scene.
-      const KNOTS = [[0, 0], [7, 12], [8.4, 15.4], [9.4, 20], [12.2, 30.4], [13.9, 34.5], [16.5, 36.5], [18.2, 38.2], [22, 40], [28, 44]];
+      // 59.5-second voiceover clock, knot by knot, so each line lands on its scene.
+      const KNOTS = [[0, 0], [7, 14.2], [8.4, 18.39], [9.4, 22.72], [12.2, 34.18], [13.9, 38.62], [16.5, 40.79], [18.2, 42.71], [21.4, 53.8], [22, 54.2], [28, 59.5]];
       const T = t => {
         for (let i = 1; i < KNOTS.length; i++) {
           const [a0, b0] = KNOTS[i - 1], [a1, b1] = KNOTS[i];
           if (t <= a1) return b0 + (t - a0) * (b1 - b0) / (a1 - a0);
         }
-        return 44;
+        return 59.5;
       };
       const span = (v, p) => (v && typeof v.duration === "number" ? { ...v, duration: T(p + v.duration) - T(p) } : v);
       const TL = gsap.timeline({ paused: true });
@@ -195,20 +223,32 @@
           document.getElementById(fillId).style.width = o.v + "%";
         } }, t);
       };
-      // Scene 1: the collision (0 to 7 s)
-      tl.from("#s1 .kicker, #s1 .cap", { opacity: 0, y: -16, duration: 0.5, stagger: 0.1 }, 0.2);
-      tl.from(".sess", { opacity: 0, x: -50, duration: 0.45, stagger: 0.15 }, 0.7);
-      counter("p1", "f1", 0, 100, 1.6, 2.6);
-      [["2", 2.7], ["3", 3.3], ["4", 4.1]].forEach(([n, t]) => {
-        tl.to(["#x" + n, "#e" + n], { opacity: 1, duration: 0.2 }, t);
-        tl.to("#c" + n, { x: "+=10", duration: 0.06, yoyo: true, repeat: 3 }, t);
-        tl.to("#c" + n, { borderWidth: 4, duration: 0.1 }, t);
+      // Scene 1: the collision, timed in real seconds to the voiceover's words:
+      // "maxes out" 4.5 to 5.8, "a port clash" 7.8, "a locked file" 9.1,
+      // "and one out of memory" 10.5 to 11.4.
+      const counterAt = (pctId, fillId, from, to, t, d) => {
+        const o = { v: from };
+        TL.to(o, { v: to, duration: d, ease: "power2.in", onUpdate: () => {
+          document.getElementById(pctId).textContent = Math.round(o.v) + "%";
+          document.getElementById(fillId).style.width = o.v + "%";
+        } }, t);
+      };
+      TL.from("#s1 .kicker, #s1 .cap, #s1 .load", { opacity: 0, y: -16, duration: 0.5, stagger: 0.1 }, 0.2);
+      TL.from(".sess", { opacity: 0, x: -50, duration: 0.45, stagger: 0.3 }, 0.9);
+      counterAt("p1", "f1", 0, 100, 1.4, 4.8);
+      TL.to(".spin", { opacity: 1, duration: 0.3, stagger: 0.15 }, 1.5);
+      TL.to(".spin", { rotation: 360 * 14, ease: "none", duration: 12.5 }, 1.5);
+      TL.to("#p1", { scale: 1.12, transformOrigin: "left center", duration: 0.15, yoyo: true, repeat: 1 }, 6.2);
+      [["2", 8.4], ["3", 9.8], ["4", 11.3]].forEach(([n, t]) => {
+        TL.to("#sp" + n, { opacity: 0, duration: 0.1 }, t);
+        TL.to(["#x" + n, "#e" + n], { opacity: 1, duration: 0.2 }, t);
+        TL.to("#c" + n, { x: "+=10", duration: 0.06, yoyo: true, repeat: 3 }, t);
+        TL.to("#c" + n, { borderWidth: 4, duration: 0.1 }, t);
       });
-      tl.to("#s1", { opacity: 0, duration: 0.5 }, 6.5);
+      TL.to("#s1", { opacity: 0, duration: 0.6 }, 14.0);
 
       // Scene 2: with athanor (7 to 22 s)
       tl.to("#s2", { opacity: 1, duration: 0.6 }, 7.0);
-      tl.from(["#sA", "#sB", "#sC", "#sD"], { opacity: 0, x: -30, duration: 0.4, stagger: 0.12 }, 7.3);
       counter("p2", "f2", 0, 45, 8.2, 1.2);
       // A and B hand off snapshots and take the slots
       const fly = (id, x0, y0, x1, y1, t) => {
@@ -251,6 +291,13 @@
       tl.to("#k2", { opacity: 0.15, duration: 0.25 }, 17.7); tl.to("#b2", { attr: { width: 0 }, duration: 0.25 }, 17.8); txt("h2", "free", 17.8);
       counter("p2", "f2", 45, 8, 17.8, 1.0);
       ["#sA rect", "#sB rect", "#rC", "#rD"].forEach((s, i) => tl.to(s, { attr: { stroke: "#1A6D3D", "stroke-width": 2, "stroke-dasharray": "none" }, duration: 0.3 }, 18.2 + i * 0.1));
+      TL.to(["#slots"], { opacity: 0.45, duration: 0.2, yoyo: true, repeat: 1 }, 46.4);
+      TL.call(() => { document.getElementById("hdr").textContent = "ONE MACHINE · AT MOST 3 RUNS AT ONCE"; }, null, 48.25);
+      TL.to(["#slot3", "#cfg"], { opacity: 1, duration: 0.35 }, 48.25);
+      TL.to("#k3", { opacity: 1, duration: 0.35 }, 48.55);
+      TL.call(() => { document.getElementById("hdr").textContent = "ONE MACHINE · AT MOST 1 RUN AT ONCE"; document.getElementById("cfgt").textContent = "maxRuns: 1"; }, null, 50.05);
+      TL.to("#k3", { opacity: 0, duration: 0.3 }, 50.05);
+      TL.to(["#lock2", "#lock3"], { opacity: 1, duration: 0.35, stagger: 0.25 }, 50.15);
       tl.to("#s2", { opacity: 0, duration: 0.6 }, 21.4);
 
       // Scene 3: the end card (22 to 28 s)
@@ -259,7 +306,7 @@
       tl.from("#s3 .tag", { opacity: 0, y: 16, duration: 0.5 }, 22.6);
       tl.from("#s3 .cmd", { opacity: 0, y: 16, duration: 0.5 }, 23.1);
       window.__timelines = window.__timelines || {};
-      TL.set({}, {}, 44);
+      TL.set({}, {}, 59.5);
       window.__timelines["main"] = TL;
       TL.seek(0);
     </script>

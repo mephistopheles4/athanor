@@ -39,17 +39,22 @@ has the whole list.
   <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
 
-The same story as a 44-second film. Its voiceover script, which is also
-its transcript (cues in [parallel-runs.vtt](docs/brand/film/parallel-runs.vtt)):
+The same story as a one-minute film:
+
+https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
+
+Its voiceover script, which is also its transcript (cues in
+[parallel-runs.vtt](docs/brand/film/parallel-runs.vtt)):
 
 > Four agent sessions on one machine start their tests at once. The machine
 > maxes out, and three runs fail: a port clash, a locked file, and one out of
 > memory. Now the same four, through athanor. A and B each hand over a
 > snapshot of their work, uncommitted edits included, and take the two slots.
-> Each test runs in a fresh container with no network. C and D wait, and each
-> knows its place in the queue. A passes, and C moves in. B passes, and D
-> moves in. All four get their own result back, and all four pass. athanor.
-> A steady furnace for your tests.
+> Each test runs in a fresh container. C and D wait, and each knows its place
+> in the queue. A passes, and C moves in. B passes, and D moves in. All four
+> get their own result back, and all four pass. Two slots is only the
+> default: raise it to run more at once, or set it to one for a single queue.
+> athanor. A steady furnace for your tests.
 
 Each session keeps working on the host, and only its test run goes into a
 container. Two runs go at once by default. Raise `maxRuns` in the
