@@ -17,12 +17,18 @@ You don't have to commit first. A run tests your tracked files as they are in
 the working tree, staged or not, and never changes your working tree, index,
 refs or stash list.
 
+Why not just `docker run`? For one session, that works. With several,
+athanor caps the runs on the machine and queues the rest in arrival order,
+telling each waiting run its place. It snapshots your uncommitted work with
+git, so you don't commit or copy files by hand. And it never writes to your
+working tree, so a test leaves nothing behind there.
+
 athanor is for repos you trust to build. It is not a sandbox: the test run has
 no network, but the image build runs the repo's own Dockerfile with network
 access. [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 has the whole list.
 
-- Start here: [How a run works](#how-a-run-works), [Quick start](#quick-start), [Use](#use)
+- Start here: [How a run works](#how-a-run-works), [Quick start](#quick-start), [Make your agents use it](#make-your-agents-use-it), [Use](#use)
 - Configure: [Set up a repo](#set-up-a-repo), [An outside configuration](#an-outside-configuration), [Serving a dev server](#serving-a-dev-server), [Machine configuration](#machine-configuration)
 - Before you rely on it: [Platforms and the Docker engine](#platforms-and-the-docker-engine), [Release candidates](#release-candidates), [Disk](#disk), [Proxy settings](#proxy-settings), [Secrets](#secrets), [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 
@@ -83,6 +89,37 @@ For a dev server you want to open in a browser while you edit, there is
 
 ## Quick start
 
+### Try it on a Node repo
+
+You need Node 24 or later, git and a running Docker engine. From the root of
+a Node repo that has a `package-lock.json` and an `npm test` script, paste:
+
+```bash
+npm install --save-dev @mephistopheles4/athanor
+mkdir -p test/container
+cat > test/container/Dockerfile <<'DOCKERFILE'
+FROM node:24-alpine
+USER node
+WORKDIR /home/node/work
+COPY --chown=node:node package.json package-lock.json ./
+RUN npm ci
+DOCKERFILE
+cat > athanor.json <<'JSON'
+{
+  "dockerfile": "test/container/Dockerfile",
+  "inputs": ["package.json", "package-lock.json"],
+  "commands": { "test": ["npm", "test"] }
+}
+JSON
+git add test/container/Dockerfile athanor.json package.json package-lock.json
+npx athanor run
+```
+
+The first run builds the test image, which takes a minute or two. Later runs
+reuse it and start in seconds. The steps below explain each part.
+
+### Step by step
+
 1. **Prerequisites.** Node 24 or later, git 2.32 or later, and a Docker engine
    (Docker Desktop on Windows and macOS).
    [Platforms and the Docker engine](#platforms-and-the-docker-engine) has the
@@ -131,6 +168,25 @@ For a dev server you want to open in a browser while you edit, there is
 
 athanor tests itself this way: its own [athanor.json](athanor.json) and
 [test/container/Dockerfile](test/container/Dockerfile) are a working example.
+
+## Make your agents use it
+
+Coding agents run whatever test command they find. Add these lines to the
+repo's `AGENTS.md` or `CLAUDE.md` so they go through athanor:
+
+```markdown
+## Running the tests
+
+Run the tests with `npx athanor run`, never with `npm test` on the host.
+athanor tests your current work, uncommitted edits included, in a fresh
+container, and waits its turn when other sessions are testing.
+Add `--untracked` to include new files you haven't added to git yet.
+If it exits 125, read the `NEXT:` line it prints and do what it says.
+```
+
+Set `ATHANOR_OWNER` to a session's name, as in
+`ATHANOR_OWNER=build-7 npx athanor run`, and `athanor status` shows which
+session holds each slot.
 
 ## Use
 
