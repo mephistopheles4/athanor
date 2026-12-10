@@ -136,7 +136,8 @@ The version bump is release-please's pull request
 (`.github/workflows/release-please.yml`, `release-please-config.json`), which
 reads the pull request titles merged since the last release; `pr-title.yml`
 (`scripts/check-pr-title.mjs`) fails a title that is no Conventional Commit
-and a version move from any other pull request. Title a pull request
+and a version move from any other pull request (a mistake guard, not a
+required check). Title a pull request
 `<type>(ATH-<n>): ...`, as [the tracker rules](docs/agents/issue-tracker.md)
 say. A change to `release-please.yml`, its config or the title check is
 security-sensitive work too, since it decides what the owner's release

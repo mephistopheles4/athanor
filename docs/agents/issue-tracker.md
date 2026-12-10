@@ -33,11 +33,12 @@ Issues live on Linear, in team `athanor` (key `ATH`), project `athanor`
   with the item as its scope, `<type>(ATH-<n>): ...`, and signed `pr-ATH-<n>`.
   The title is the commit subject on `main`, and release-please reads it:
   `fix` releases a patch, `feat` a minor, and `docs`, `test`, `chore`, `ci`,
-  `build`, `refactor`, `perf`, `style` and `revert` nothing. Only the owner
-  marks a major with `!`. The `pr-title` check fails any other title, and a
-  version move outside release-please's own pull request. Titles before ATH-28
-  are not Conventional Commits and need no rewrite: release-please starts from
-  v0.4.0. Public text cites the id with no link.
+  `build`, `refactor`, `perf`, `style` and `revert` nothing. A major, `!`, is
+  the owner's to set. The `pr-title` check fails a `!` someone else set, any
+  other title, and a version move outside release-please's own pull request.
+  It is a mistake guard and not a required check: the owner's merge holds.
+  Titles before ATH-28 are not Conventional Commits and need no rewrite:
+  release-please starts from v0.4.0. Public text cites the id with no link.
 - **Sign what you post** with your session's short label, such as `build-12`,
   never a path, a session id or a link.
 

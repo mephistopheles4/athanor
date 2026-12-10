@@ -159,7 +159,11 @@ the tag, the staged package, the published version and the GitHub release.
   admins) and on tag updates and deletions (blocked); immutable releases; secret
   scanning with push protection; Dependabot security updates; CodeQL default
   setup; and the `npm` environment's required reviewer, which gates the
-  identity token. They do not hold against an admin who changes a ruleset;
+  identity token. One default is loosened for release-please (ATH-28): "Allow
+  GitHub Actions to create and approve pull requests". With it, any workflow
+  token with `pull-requests` write can open pull requests and approve them,
+  so a rule that required an approval would not hold against one; `main`'s
+  ruleset requires none. They do not hold against an admin who changes a ruleset;
   secret scanning matches credentials, not code, and CodeQL finds only what its
   queries know. The reviewer holds only as far as npm enforces the environment
   the trusted publisher names (unconfirmed).
@@ -167,16 +171,25 @@ the tag, the staged package, the published version and the GitHub release.
   updates excepted; a bot pull request's passing check is not evidence of
   safety, and the owner's merge is the control. Actions are pinned by full SHA
   and zizmor checks each pin; install scripts are off; the lockfile pins hashes
-  and `npm audit signatures` checks registry signatures; CI holds no secrets and
-  a read-only token. One workflow holds a write token: `release-please.yml`
+  and `npm audit signatures` checks registry signatures; CI holds no secrets,
+  and every workflow but one has a read-only token. The one with a write token: `release-please.yml`
   runs one pinned action on each push to `main`, with the workflow's own token
   and `contents`, `pull-requests` and `issues` write, and no secret (ATH-28).
   It keeps the release pull request open and makes no tag and no release. The
   `main` ruleset keeps it from pushing to `main`, the tag ruleset keeps it from
   making a tag, and the owner's merge of its pull request is the control. A
   hijacked copy of that action could still write other branches, labels and
-  issues, or make a GitHub release on a tag that already exists, which Zenodo
-  would archive. `pr-title.yml` checks that each pull request title is a
+  issues; make a GitHub release on a tag that already exists, which Zenodo
+  would archive; edit or delete the owner's draft release, whose publish call
+  sets its tag, name and notes from the owner's read, so only a deletion or an
+  asset lands; and rename an open pull request or edit a merged one's body.
+  GitHub starts no workflow run for what that token does, so `pr-title` does
+  not run again on such an edit. Anyone who can edit a merged pull request's
+  body, its author included, can add an override block that release-please
+  reads in place of the title, to set the next version and its changelog
+  lines. The owner's read of the release pull request, which checks its
+  version and each changelog line against the titles merged since the last
+  release (`docs/releasing.md` step 12), holds all of these. `pr-title.yml` checks that each pull request title is a
   Conventional Commit, with a read-only token. It guards against mistakes, not
   against a pull request that edits the check. None of these sees a hijacked compiler, which every build
   uses, and a pin names a commit, not that it is safe. The workflow check and
@@ -211,7 +224,8 @@ action in `publish` could stage the owner's reviewed release candidate under
 `latest` if `npm stage view` shows no dist-tag. No repository setting limits who
 publishes a GitHub release, which Zenodo then archives for good. A deprecated
 version still installs. The class rests on only the owner, the owner's agent
-apps and the update bot being able to write to the repo (collaborators and
+apps, the update bot and `release-please.yml`'s workflow token being able to
+write to the repo (collaborators and
 deploy keys read from GitHub when this page was written; installed apps and
 their permissions not read).
 Sessions check out the agent apps' PRs on the owner's machine before any merge

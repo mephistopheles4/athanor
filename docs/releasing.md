@@ -353,7 +353,10 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     and adds the version's section to `CHANGELOG.md`. Its version comes from
     the pull request titles merged since the last release: `feat` a minor,
     `fix` a patch, `!` a major. Read its diff; it changes those four files
-    and nothing else. If `ci` has not started on it, close and reopen it.
+    and nothing else. Check its version and each `CHANGELOG.md` line against
+    the titles merged since the last release: an override block added to a
+    merged pull request's body, by its author or anyone who can write to the
+    repo, changes both, and `pr-title` doesn't see it. If `ci` has not started on it, close and reopen it.
     Merge it, and wait for CI on `main`.
 
     release-please makes no release candidate. How an rc is versioned under
