@@ -38,6 +38,8 @@ has the whole list.
   <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
 
+The same story as a 28-second film: [docs/images/parallel-runs.mp4](docs/images/parallel-runs.mp4).
+
 Each session keeps working on the host, and only its test run goes into a
 container. Two runs go at once by default. Raise `maxRuns` in the
 [machine configuration](#machine-configuration), or set `ATHANOR_MAX_RUNS`, to

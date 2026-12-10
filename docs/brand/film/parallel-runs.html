@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" data-resolution="landscape">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="vellum/vellum.bundle.css" />
+    <style>
+      @font-face { font-family: "Archivo"; src: url(vellum/archivo-latin.woff2) format("woff2"); font-weight: 100 900; }
+      @font-face { font-family: "Archivo Black"; src: url(vellum/archivo-latin.woff2) format("woff2"); font-weight: 400; }
+      @font-face { font-family: "Chivo Mono"; src: url(vellum/chivo-mono-latin.woff2) format("woff2"); font-weight: 100 900; }
+      @font-face { font-family: "Public Sans"; src: url(vellum/public-sans-latin.woff2) format("woff2"); font-weight: 100 900; }
+      :root { --brand-amber: #B45309; }
+      * { margin:0; padding:0; box-sizing:border-box; }
+      html, body { width:1920px; height:1080px; overflow:hidden; background:var(--vl-paper); }
+      #root { position:relative; width:100%; height:100%; color:var(--vl-ink); font-family:var(--vl-font-mono); }
+      .scene { position:absolute; inset:0; }
+      /* Scene 1: the collision */
+      #s1 .cap { position:absolute; left:120px; top:84px; font-family:var(--vl-font-heading); font-weight:800; font-size:60px; letter-spacing:-0.01em; }
+      #s1 .kicker { position:absolute; left:122px; top:60px; font-size:20px; letter-spacing:var(--vl-track-label); color:var(--vl-ink-70); text-transform:uppercase; }
+      .sess { position:absolute; left:120px; width:560px; height:150px; border:var(--vl-rule-bold) solid var(--vl-ink); background:#fff; padding:24px 30px; }
+      .sess b { font-size:34px; font-weight:600; letter-spacing:var(--vl-track-title); display:block; text-transform:uppercase; }
+      .sess span { font-size:28px; color:var(--vl-ink-70); }
+      .x { position:absolute; left:600px; width:56px; height:56px; background:var(--vl-ink); color:var(--vl-paper); font-size:40px; text-align:center; line-height:56px; opacity:0; }
+      .err { position:absolute; left:740px; font-size:34px; opacity:0; border-left:6px solid var(--vl-ink); padding-left:18px; }
+      .load { position:absolute; left:1340px; width:440px; }
+      .load .lbl { font-size:22px; letter-spacing:var(--vl-track-label); text-transform:uppercase; color:var(--vl-ink-70); margin-bottom:14px; }
+      .load .bar { width:440px; height:44px; border:var(--vl-rule-bold) solid var(--vl-ink); background:#fff; }
+      .load .fill { width:0; height:100%; background:var(--vl-caution); }
+      .load .pct { font-size:56px; margin-top:12px; font-weight:600; }
+      #s1 .load { top:250px; }
+      /* Scene 2: the diagram */
+      #s2 { opacity:0; }
+      #s2 svg { position:absolute; left:0; top:60px; width:1920px; height:960px; }
+      #s2 .load { top:24px; left:1460px; width:360px; display:flex; align-items:center; gap:16px; }
+      #s2 .load .lbl { margin:0; font-size:16px; }
+      #s2 .load .bar { width:160px; height:22px; }
+      #s2 .load .pct { font-size:26px; margin:0; }
+      /* Scene 3: the end card */
+      #s3 { opacity:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:36px; background:var(--vl-paper); }
+      #s3 .name { font-family:"Archivo"; font-weight:900; font-size:150px; letter-spacing:-0.02em; line-height:1; display:flex; align-items:center; gap:44px; }
+      #s3 .tag { font-family:var(--vl-font-heading); font-weight:600; font-size:56px; }
+      #s3 .cmd { font-size:34px; border:var(--vl-rule-bold) solid var(--vl-ink); background:#fff; padding:22px 34px; }
+      #s3 .cmd i { font-style:normal; color:var(--vl-ink-55); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="28" data-width="1920" data-height="1080">
+
+      <div class="scene" id="s1">
+        <div class="kicker">One machine · no limit</div>
+        <div class="cap">Four agent sessions run their tests at once</div>
+        <div class="sess" id="c1" style="top:230px"><b>Session A</b><span>npm test</span></div>
+        <div class="sess" id="c2" style="top:430px"><b>Session B</b><span>npm test</span></div>
+        <div class="sess" id="c3" style="top:630px"><b>Session C</b><span>npm test</span></div>
+        <div class="sess" id="c4" style="top:830px"><b>Session D</b><span>npm test</span></div>
+        <div class="x" id="x2" style="top:477px">✕</div>
+        <div class="x" id="x3" style="top:677px">✕</div>
+        <div class="x" id="x4" style="top:877px">✕</div>
+        <div class="err" id="e2" style="top:482px">EADDRINUSE :3000</div>
+        <div class="err" id="e3" style="top:682px">tmp/db.sqlite is locked</div>
+        <div class="err" id="e4" style="top:882px">killed: out of memory</div>
+        <div class="load"><div class="lbl">Machine load</div><div class="bar"><div class="fill" id="f1"></div></div><div class="pct" id="p1">0%</div></div>
+      </div>
+
+      <div class="scene" id="s2">
+        <div class="load"><div class="lbl">Load</div><div class="bar"><div class="fill" id="f2"></div></div><div class="pct" id="p2">0%</div></div>
+        <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#14171C"/></marker>
+            <g id="mark">
+              <rect x="0.8" y="0.8" width="22.4" height="22.4" fill="#22262B"/>
+              <path d="M13.60 7.86 A5.0 5.0 0 1 1 10.40 7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+              <path d="M10.40 7.86 V6.4 H9.4 V4.6 H14.6 V6.4 H13.60 V7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+              <path d="M8.92 16.54 Q8.62 19.4 6.0 19.4 M15.08 16.54 Q15.38 19.4 18.0 19.4" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+              <path d="M8.40 12.6 A3.6 3.6 0 0 0 15.60 12.6 Z" fill="#B45309"/>
+            </g>
+            <g id="tags" font-size="10" letter-spacing="1" fill="#14171C">
+              <rect x="566" y="0" width="84" height="20" fill="none" stroke="#14171C" stroke-width="1"/><text x="608" y="14" text-anchor="middle">NO NETWORK</text>
+              <rect x="658" y="0" width="122" height="20" fill="none" stroke="#14171C" stroke-width="1"/><text x="719" y="14" text-anchor="middle">NO HOST FOLDERS</text>
+              <rect x="788" y="0" width="116" height="20" fill="none" stroke="#14171C" stroke-width="1"/><text x="846" y="14" text-anchor="middle">6 CAPABILITIES</text>
+            </g>
+          </defs>
+          <g font-family="'Chivo Mono', ui-monospace, monospace">
+            <rect x="1" y="1" width="1198" height="598" fill="#F7F8F5" stroke="#14171C" stroke-width="2"/>
+            <rect x="24" y="24" width="1152" height="552" fill="none" stroke="#D3D4D1" stroke-width="1"/>
+            <text x="56" y="66" font-size="15" font-weight="600" letter-spacing="3" fill="#14171C">ATHANOR · PARALLEL RUNS</text>
+            <text x="1144" y="66" font-size="12" letter-spacing="2" fill="#5A5B5D" text-anchor="end">ONE MACHINE · AT MOST 2 RUNS AT ONCE</text>
+            <g font-size="11" letter-spacing="2" fill="#5A5B5D">
+              <text x="56" y="104">ON YOUR MACHINE</text><text x="346" y="104">RUN SLOT</text>
+              <text x="500" y="104">IN DOCKER · A FRESH CONTAINER PER RUN</text><text x="960" y="104">BACK TO THE SESSION</text>
+            </g>
+            <line x1="478" y1="88" x2="478" y2="516" stroke="#7A7C7E" stroke-width="1" stroke-dasharray="2 4"/>
+
+            <!-- Sessions -->
+            <g id="sA"><rect x="56" y="120" width="230" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/>
+              <text x="72" y="148" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C">SESSION A</text>
+              <text x="72" y="172" font-size="11.5" fill="#5A5B5D">worktree: fix-login</text>
+              <text x="72" y="190" font-size="11.5" fill="#5A5B5D" id="tA">edits not committed yet</text></g>
+            <g id="sB"><rect x="56" y="232" width="230" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/>
+              <text x="72" y="260" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C">SESSION B</text>
+              <text x="72" y="284" font-size="11.5" fill="#5A5B5D">worktree: new-api</text>
+              <text x="72" y="302" font-size="11.5" fill="#5A5B5D" id="tB">same repo, same time</text></g>
+            <g id="sC"><rect x="56" y="344" width="230" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="1" stroke-dasharray="2 3" id="rC"/>
+              <text x="72" y="372" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C">SESSION C</text>
+              <text x="72" y="396" font-size="11.5" fill="#5A5B5D">worktree: docs-pass</text>
+              <text x="72" y="414" font-size="11.5" fill="#A1500C" id="tC">waits · place 1</text></g>
+            <g id="sD"><rect x="56" y="456" width="230" height="56" fill="#FFFFFF" stroke="#14171C" stroke-width="1" stroke-dasharray="2 3" id="rD"/>
+              <text x="72" y="479" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C">SESSION D</text>
+              <text x="72" y="499" font-size="11.5" fill="#A1500C" id="tD">waits · place 2</text></g>
+
+            <!-- Slots -->
+            <g id="slots">
+              <rect x="346" y="120" width="110" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/>
+              <text x="401" y="150" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C" text-anchor="middle">SLOT 1</text>
+              <rect x="366" y="166" width="70" height="7" fill="none" stroke="#A1500C" stroke-width="1"/>
+              <rect x="366" y="166" width="0" height="7" fill="#A1500C" id="b1"/>
+              <text x="401" y="194" font-size="11" fill="#5A5B5D" text-anchor="middle" id="h1">free</text>
+              <rect x="346" y="232" width="110" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/>
+              <text x="401" y="262" font-size="13" font-weight="600" letter-spacing="2" fill="#14171C" text-anchor="middle">SLOT 2</text>
+              <rect x="366" y="278" width="70" height="7" fill="none" stroke="#A1500C" stroke-width="1"/>
+              <rect x="366" y="278" width="0" height="7" fill="#A1500C" id="b2"/>
+              <text x="401" y="306" font-size="11" fill="#5A5B5D" text-anchor="middle" id="h2">free</text>
+            </g>
+
+            <!-- Containers -->
+            <g id="k1" opacity="0"><rect x="500" y="120" width="420" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="3"/>
+              <use href="#mark" transform="translate(514 133) scale(1.6)"/>
+              <text x="566" y="152" font-size="13" fill="#14171C" id="n1">A · $HOME/work › npm test</text>
+              <use href="#tags" transform="translate(0 168)"/>
+              <rect x="500" y="204" width="0" height="4" fill="#14171C" id="r1"/></g>
+            <g id="k2" opacity="0"><rect x="500" y="232" width="420" height="88" fill="#FFFFFF" stroke="#14171C" stroke-width="3"/>
+              <use href="#mark" transform="translate(514 245) scale(1.6)"/>
+              <text x="566" y="264" font-size="13" fill="#14171C" id="n2">B · $HOME/work › npm test</text>
+              <use href="#tags" transform="translate(0 280)"/>
+              <rect x="500" y="316" width="0" height="4" fill="#14171C" id="r2"/></g>
+
+            <rect x="500" y="456" width="420" height="56" fill="#F1F2EE" stroke="#14171C" stroke-width="1.5"/>
+            <text x="516" y="479" font-size="12" font-weight="600" letter-spacing="2" fill="#14171C">TEST IMAGE</text>
+            <text x="516" y="499" font-size="11.5" fill="#5A5B5D">built once from your Dockerfile, used by every run</text>
+            <text x="904" y="479" font-size="11" fill="#5A5B5D" text-anchor="end">↑ every container</text>
+
+            <!-- Results -->
+            <g id="res" font-size="11.5">
+              <g id="xA" opacity="0"><rect x="960" y="120" width="184" height="56" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/><text x="976" y="146" font-size="18" font-weight="600" fill="#1A6D3D">A · exit 0</text><text x="976" y="166" fill="#5A5B5D">passed</text></g>
+              <g id="xB" opacity="0"><rect x="960" y="186" width="184" height="56" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/><text x="976" y="212" font-size="18" font-weight="600" fill="#1A6D3D">B · exit 0</text><text x="976" y="232" fill="#5A5B5D">passed</text></g>
+              <g id="xC" opacity="0"><rect x="960" y="252" width="184" height="56" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/><text x="976" y="278" font-size="18" font-weight="600" fill="#1A6D3D">C · exit 0</text><text x="976" y="298" fill="#5A5B5D">passed</text></g>
+              <g id="xD" opacity="0"><rect x="960" y="318" width="184" height="56" fill="#FFFFFF" stroke="#14171C" stroke-width="1.5"/><text x="976" y="344" font-size="18" font-weight="600" fill="#1A6D3D">D · exit 0</text><text x="976" y="364" fill="#5A5B5D">passed</text></g>
+            </g>
+            <text x="960" y="479" font-size="11.5" fill="#5A5B5D">then the container goes</text>
+            <text x="960" y="499" font-size="11.5" fill="#5A5B5D">and the slot is free</text>
+
+            <!-- Snapshots in flight -->
+            <g id="pA" opacity="0"><rect x="0" y="-9" width="62" height="18" fill="#14171C"/><text x="31" y="4" font-size="10" fill="#F7F8F5" text-anchor="middle">snapshot</text></g>
+            <g id="pB" opacity="0"><rect x="0" y="-9" width="62" height="18" fill="#14171C"/><text x="31" y="4" font-size="10" fill="#F7F8F5" text-anchor="middle">snapshot</text></g>
+            <g id="pC" opacity="0"><rect x="0" y="-9" width="62" height="18" fill="#14171C"/><text x="31" y="4" font-size="10" fill="#F7F8F5" text-anchor="middle">snapshot</text></g>
+            <g id="pD" opacity="0"><rect x="0" y="-9" width="62" height="18" fill="#14171C"/><text x="31" y="4" font-size="10" fill="#F7F8F5" text-anchor="middle">snapshot</text></g>
+
+            <text x="56" y="550" font-size="11" fill="#5A5B5D" id="foot">tracked files as they are now, uncommitted edits included; your working tree is never written</text>
+            <text x="1144" y="550" font-size="10" letter-spacing="1" fill="#5A5B5D" text-anchor="end">THE BUILD HAS THE NETWORK. THE TEST RUN DOES NOT.</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="scene" id="s3">
+        <div class="name"><svg width="150" height="150" viewBox="0 0 24 24"><use href="#mark"/></svg>athanor</div>
+        <div class="tag">Your tests, sealed.</div>
+        <div class="cmd"><i>$</i> npm install --save-dev @mephistopheles4/athanor</div>
+      </div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const txt = (id, s, t) => tl.call(() => { document.getElementById(id).textContent = s; }, null, t);
+      const counter = (pctId, fillId, from, to, t, d) => {
+        const o = { v: from };
+        tl.to(o, { v: to, duration: d, ease: "power1.inOut", onUpdate: () => {
+          document.getElementById(pctId).textContent = Math.round(o.v) + "%";
+          document.getElementById(fillId).style.width = o.v + "%";
+        } }, t);
+      };
+      // Scene 1: the collision (0 to 7 s)
+      tl.from("#s1 .kicker, #s1 .cap", { opacity: 0, y: -16, duration: 0.5, stagger: 0.1 }, 0.2);
+      tl.from(".sess", { opacity: 0, x: -50, duration: 0.45, stagger: 0.15 }, 0.7);
+      counter("p1", "f1", 0, 100, 1.6, 2.6);
+      [["2", 2.7], ["3", 3.3], ["4", 4.1]].forEach(([n, t]) => {
+        tl.to(["#x" + n, "#e" + n], { opacity: 1, duration: 0.2 }, t);
+        tl.to("#c" + n, { x: "+=10", duration: 0.06, yoyo: true, repeat: 3 }, t);
+        tl.to("#c" + n, { borderWidth: 4, duration: 0.1 }, t);
+      });
+      tl.to("#s1", { opacity: 0, duration: 0.5 }, 6.5);
+
+      // Scene 2: with athanor (7 to 22 s)
+      tl.to("#s2", { opacity: 1, duration: 0.6 }, 7.0);
+      tl.from(["#sA", "#sB", "#sC", "#sD"], { opacity: 0, x: -30, duration: 0.4, stagger: 0.12 }, 7.3);
+      counter("p2", "f2", 0, 45, 8.2, 1.2);
+      // A and B hand off snapshots and take the slots
+      const fly = (id, x0, y0, x1, y1, t) => {
+        tl.set(id, { attr: { transform: `translate(${x0} ${y0})` }, opacity: 1 }, t);
+        tl.to(id, { attr: { transform: `translate(${x1} ${y1})` }, duration: 0.7, ease: "power2.inOut" }, t);
+        tl.to(id, { opacity: 0, duration: 0.2 }, t + 0.7);
+      };
+      fly("#pA", 230, 164, 370, 164, 8.4); fly("#pB", 230, 276, 370, 276, 8.6);
+      tl.to("#b1", { attr: { width: 70 }, duration: 0.3 }, 9.1); txt("h1", "held by A", 9.1);
+      tl.to("#b2", { attr: { width: 70 }, duration: 0.3 }, 9.3); txt("h2", "held by B", 9.3);
+      tl.to("#k1", { opacity: 1, duration: 0.4 }, 9.4); tl.to("#k2", { opacity: 1, duration: 0.4 }, 9.6);
+      tl.to("#r1", { attr: { width: 420 }, duration: 2.4, ease: "none" }, 9.8);
+      tl.to("#r2", { attr: { width: 420 }, duration: 3.2, ease: "none" }, 9.9);
+      tl.from(["#tC", "#tD"], { opacity: 0, duration: 0.3, stagger: 0.2 }, 9.4);
+      // A passes; its slot frees; C moves in; D moves up
+      tl.to("#xA", { opacity: 1, duration: 0.3 }, 12.2); txt("tA", "exit 0 · passed", 12.2);
+      tl.to("#k1", { opacity: 0.15, duration: 0.25 }, 12.3);
+      tl.to("#b1", { attr: { width: 0 }, duration: 0.25 }, 12.4); txt("h1", "free", 12.4);
+      tl.set("#r1", { attr: { width: 0 } }, 12.6);
+      fly("#pC", 230, 388, 370, 164, 12.6);
+      tl.to("#b1", { attr: { width: 70 }, duration: 0.3 }, 13.3); txt("h1", "held by C", 13.3);
+      txt("n1", "C · $HOME/work › npm test", 13.3); tl.to("#k1", { opacity: 1, duration: 0.3 }, 13.3);
+      txt("tC", "running", 13.3); tl.to("#tC", { attr: { fill: "#5A5B5D" }, duration: 0.2 }, 13.3);
+      txt("tD", "waits · place 1", 13.4);
+      tl.to("#r1", { attr: { width: 420 }, duration: 2.8, ease: "none" }, 13.6);
+      // B passes; D moves in
+      tl.to("#xB", { opacity: 1, duration: 0.3 }, 13.2); txt("tB", "exit 0 · passed", 13.2);
+      tl.to("#k2", { opacity: 0.15, duration: 0.25 }, 13.3);
+      tl.to("#b2", { attr: { width: 0 }, duration: 0.25 }, 13.4); txt("h2", "free", 13.4);
+      tl.set("#r2", { attr: { width: 0 } }, 13.9);
+      fly("#pD", 230, 484, 370, 276, 13.9);
+      tl.to("#b2", { attr: { width: 70 }, duration: 0.3 }, 14.6); txt("h2", "held by D", 14.6);
+      txt("n2", "D · $HOME/work › npm test", 14.6); tl.to("#k2", { opacity: 1, duration: 0.3 }, 14.6);
+      txt("tD", "running", 14.6); tl.to("#tD", { attr: { fill: "#5A5B5D" }, duration: 0.2 }, 14.6);
+      tl.to("#r2", { attr: { width: 420 }, duration: 2.6, ease: "none" }, 14.9);
+      // C and D pass; every slot frees
+      tl.to("#xC", { opacity: 1, duration: 0.3 }, 16.5); txt("tC", "exit 0 · passed", 16.5);
+      tl.to("#k1", { opacity: 0.15, duration: 0.25 }, 16.6); tl.to("#b1", { attr: { width: 0 }, duration: 0.25 }, 16.7); txt("h1", "free", 16.7);
+      tl.to("#xD", { opacity: 1, duration: 0.3 }, 17.6); txt("tD", "exit 0 · passed", 17.6);
+      tl.to("#k2", { opacity: 0.15, duration: 0.25 }, 17.7); tl.to("#b2", { attr: { width: 0 }, duration: 0.25 }, 17.8); txt("h2", "free", 17.8);
+      counter("p2", "f2", 45, 8, 17.8, 1.0);
+      ["#sA rect", "#sB rect", "#rC", "#rD"].forEach((s, i) => tl.to(s, { attr: { stroke: "#1A6D3D", "stroke-width": 2, "stroke-dasharray": "none" }, duration: 0.3 }, 18.2 + i * 0.1));
+      tl.to("#s2", { opacity: 0, duration: 0.6 }, 21.4);
+
+      // Scene 3: the end card (22 to 28 s)
+      tl.to("#s3", { opacity: 1, duration: 0.6 }, 22.0);
+      tl.from("#s3 .name", { y: 24, duration: 0.6, ease: "power3.out" }, 22.0);
+      tl.from("#s3 .tag", { opacity: 0, y: 16, duration: 0.5 }, 22.6);
+      tl.from("#s3 .cmd", { opacity: 0, y: 16, duration: 0.5 }, 23.1);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
