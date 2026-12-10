@@ -4,12 +4,12 @@
 
 **Parallel tests queue for agentic swarms.**
 
-Run a repo's tests on your current work in a fresh Linux container, with at
-most N runs at once on the machine.
+Run many coding-agent sessions on one machine, and let athanor queue their
+test runs: each one tests the session's current work in a fresh Linux
+container, at most N at a time, in the order they asked.
 
-athanor is for many coding-agent sessions on one machine. When every session
-runs its tests on the host, two suites can collide on a port or a file, and
-several at once can use up the machine. With athanor, each session stays on
+When every session runs its tests on the host, two suites can collide on a
+port or a file, and several at once can use up the machine. With athanor, each session stays on
 the host and only the test run goes into a container. Two suites can't break
 each other through the file system or ports, and the machine stays usable.
 
