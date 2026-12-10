@@ -1,5 +1,6 @@
 // The pull request title check (ATH-28): scripts/check-pr-title.mjs, run as
-// pr-title.yml runs it, against a fake GitHub. Claims RP1 to RP4 are on ATH-28.
+// pr-title.yml runs it, against a fake GitHub. Claims CR1 to CR4 are in
+// docs/spec/04-claims-checks-and-release.md.
 // One top-level test per acceptance claim.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -55,7 +56,7 @@ async function check(t: TestContext, p: Pull): Promise<{ code: number; out: stri
   return { code, out: lines.join('\n') };
 }
 
-test('RP1 a Conventional Commit title passes, and any other is refused with a NEXT: line', async (t) => {
+test('CR1 a Conventional Commit title passes, and any other is refused with a NEXT: line', async (t) => {
   for (const title of ['feat(ATH-28): keep a release pull request', 'fix: a fix', 'docs(ATH-1): words', 'build(deps): bump the dev-packages group']) {
     const r = await check(t, { title });
     assert.equal(r.code, 0, `${title}: ${r.out}`);
@@ -68,7 +69,7 @@ test('RP1 a Conventional Commit title passes, and any other is refused with a NE
   }
 });
 
-test('RP2 a major ("!") passes only when the owner\'s account set the title', async (t) => {
+test('CR2 a major ("!") passes only when the owner\'s account set the title', async (t) => {
   const title = 'feat(ATH-28)!: drop a flag';
   assert.equal((await check(t, { title, user: OWNER })).code, 0);
   const r = await check(t, { title, user: OTHER });
@@ -81,7 +82,7 @@ test('RP2 a major ("!") passes only when the owner\'s account set the title', as
   assert.equal(later.code, 1);
 });
 
-test('RP3 a body or commit that would set the release past the title is refused', async (t) => {
+test('CR3 a body or commit that would set the release past the title is refused', async (t) => {
   for (const body of ['BREAKING CHANGE: gone', 'text\nRelease-As: 2.0.0', 'BEGIN_COMMIT_OVERRIDE\nfeat: x\nEND_COMMIT_OVERRIDE', 'fix(ATH-1)!: hidden major']) {
     const r = await check(t, { title: 'fix: x', body });
     assert.equal(r.code, 1, body);
@@ -94,7 +95,7 @@ test('RP3 a body or commit that would set the release past the title is refused'
   assert.equal((await check(t, { title: 'fix: x', commits: ['feat!: first line only'] })).code, 0);
 });
 
-test('RP4 only release-please\'s pull request moves the version, by one step, and only the owner changes its config', async (t) => {
+test('CR4 only release-please\'s pull request moves the version, by one step, and only the owner changes its config', async (t) => {
   const moved = { 'package.json': JSON.stringify({ version: '0.5.0' }), 'package-lock.json': lock('0.5.0'), '.release-please-manifest.json': JSON.stringify({ '.': '0.5.0' }) };
   const release = { title: 'chore(main): release 0.5.0', user: OTHER, head: 'release-please--branches--main', files: moved };
   assert.equal((await check(t, release)).code, 0);
