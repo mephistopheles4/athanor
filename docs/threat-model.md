@@ -249,7 +249,7 @@ athanor exposes on the network, and release and CI.
   slot names, fake `status`, or swap a file a run reads), the git settings and
   `GIT_*` variables the snapshot's git calls take (ADR 0042), the records athanor
   leaves behind (the state folder with its run files, which hold a live run's
-  worktree path, branch, owner label and arguments (spec 0003), `--output`
+  worktree path, branch, owner label and arguments (ADR 0043), `--output`
   folders and their parents' access rules, leftover containers and their labels, a clean filter's writes in the repo's git folder,
   and paths in messages), and machine load: CPU, the engine's process table, a
   server's missing time limit (ADR 0033). Anything on the machine or processed

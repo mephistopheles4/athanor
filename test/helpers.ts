@@ -192,7 +192,7 @@ export function fake(t: TestContext, scenario: Record<string, unknown> = {}) {
 export const callsOf = (calls: Call[], verb: string): Call[] => calls.filter((c) => c.args[0] === verb);
 
 // A run's labels that change from run to run and repo to repo (its id, start
-// and repo folder name, spec 0003), steadied so two runs' arguments compare.
+// and repo folder name, docs/spec/04-claims-machine.md), steadied so two runs' arguments compare.
 export const steadyLabels = (args: string[]): string[] => args.map((a) => a.replace(/^athanor\.(run|started|repo)=.*$/s, 'athanor.$1=<varies>'));
 
 // A stream stand-in that keeps what is written to it.

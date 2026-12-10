@@ -100,7 +100,7 @@ export interface ContainerRequest {
   command: string[];
   // The repo's object format when a base is carried, which picks the base boot script.
   baseFormat?: string;
-  // Who the run is, for `docker ps` and a container left behind (spec 0003):
+  // Who the run is, for `docker ps` and a container left behind (docs/spec/04-claims-machine.md):
   // athanor.run, athanor.owner, athanor.repo, athanor.command, athanor.started.
   // Never a path, a branch or an argument. Labels stay on the engine; nothing
   // inside the container sees them.
