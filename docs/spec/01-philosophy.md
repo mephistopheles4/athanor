@@ -124,7 +124,7 @@ says what a user can do about each:
   other containers on Docker's default bridge. On Docker Desktop for Windows a
   host edit wakes no file watcher.
   [Serving a dev server](../../README.md#serving-a-dev-server)
-- **The repo's own checks catch honest mistakes.** The controls that hold sit
+- **The repo's own checks catch only honest mistakes.** The controls that hold sit
   outside the repo: the rulesets, the `npm` environment and the owner's
   approval. No check sees a hijacked compiler.
   [Release and CI](../threat-model.md#release-and-ci)

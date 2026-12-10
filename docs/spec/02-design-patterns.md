@@ -1,8 +1,8 @@
 # athanor design patterns
 
-The patterns athanor repeats, each said once, in the order a run meets them:
-the configuration, the snapshot, the container, the result, the machine, the
-server, and athanor's own checks and release. The code wins where this
+The patterns athanor repeats, each said once, grouped by area in roughly the
+order a run meets them: the configuration, the snapshot, the container, the
+result, the machine and the server, then athanor's own checks and release. The code wins where this
 disagrees with it.
 
 <!-- toc -->
@@ -103,7 +103,7 @@ that a refusal later would change the public interface.
 
 `memory`, `cpus`, `timeoutMinutes` and `processes` take the command's own
 value, then the top level, then the machine file, then the default; a server
-does the same and has no time limit, and the `--` form takes the top level.
+does the same and has no time limit, and a whole command given after `--` takes the top level.
 Each picked value carries its source, such as `commands.mutation.memory`, so a
 message names the file to change, and is held to its ceiling; a default over a
 ceiling sends the user to the repo configuration. Only the command that runs
@@ -132,8 +132,7 @@ through links and checked again. A configuration-side path gets the same
 against the configuration folder, and must also be relative, of its kind and
 in no `.git` entry. Both compare segment by segment, ignoring case on Windows,
 and return a path with forward slashes, which an input keeps under the context
-root. The check that a repo's configuration file is a regular file with one
-link was cut.
+root. A repo's configuration file may be a link; ADR 0038 says why.
 [ADR 0010](../adr/0010-inputs-keep-their-repo-relative-path.md) ·
 [ADR 0038](../adr/0038-guards-against-the-owners-own-machine-are-cut.md)
 
@@ -223,7 +222,7 @@ the repository. Without a base, nothing changes.
 [`container-settings.ts`](../../src/container-settings.ts) builds every option
 of the test's `docker run`, the boot script and the command, as an allow-list;
 the fast tier compares the whole list. The ten proxy names are a fixed list,
-so a name a later Docker client adds gets through until it is updated.
+so a name a later Docker client adds gets through until the list is updated.
 [`serve-settings.ts`](../../src/serve-settings.ts) does the same for a server
 and its writable check, with the same capabilities and proxy names.
 `SERVE_BOOT` is fixed text: the `argv` follows as `$@`, and paths go in as
@@ -248,8 +247,8 @@ removes a container published anywhere but 127.0.0.1, and then reports
 
 A host timer removes the container at the time limit, making the outcome
 `timeout`. A second timer in the boot script, 60 seconds later, runs
-`kill -KILL -1` for a caller killed hard; `KILL` is kept for it, and dash reads
-`kill -s KILL -1` as an option. A server's stdin is a pipe athanor holds open
+`kill -KILL -1` for a caller killed hard; `KILL` is kept for it. It is written
+`-KILL` because dash reads the `-1` in `kill -s KILL -1` as an option. A server's stdin is a pipe athanor holds open
 and never writes; when it closes, the boot script sends `kill -TERM -1`, waits
 5 seconds and sends `kill -KILL -1`. On Windows a hard kill leaves the server
 running until the next `serve` sweeps it.
@@ -302,7 +301,7 @@ Docker command and name prefix, exist for tests.
 A run holds slot n by listening on `\\.\pipe\athanor-slot-<n>` on Windows, the
 abstract socket `\0athanor-slot-<n>` on Linux, or `127.0.0.1:<47300 + n>` on
 macOS; a listen that fails means the slot is held. A server lock is the same
-under `athanor-server-<n>` or port 47400 + n, taken at once or refused, never
+under `<prefix>-server-<n>` or port 47400 + n, taken at once or refused, never
 queued. On macOS athanor holds at most 64 of each.
 [ADR 0004](../adr/0004-the-os-lock.md) ·
 [ADR 0037](../adr/0037-the-macos-lock-is-a-loopback-port.md)
@@ -313,7 +312,7 @@ A held lock answers one JSON line: a slot its `slot`, `pid`, `started`,
 `repo`, `limit` and `run`; a server lock its pid, start, repo, limit, name and
 host port. `status` asks with a one-second limit, reads at most 4096 bytes,
 and shows only one line of the right shape. athanor acts only on `limit`:
-after taking a slot, a run asks slots 1 to N + 1 and warns of another run
+after taking a slot, a run asks slots 1 to the run limit plus one and warns of another run
 limit. [ADR 0004](../adr/0004-the-os-lock.md)
 
 ## Three places, three reaches

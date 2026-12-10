@@ -32,7 +32,7 @@ All four kinds are written in the present tense, once for all of athanor.
    `Checked by hand:` or `Checked in CI:` and how instead.
 
 A claim keeps its id for its lifetime, and a removed claim leaves a gap. The
-ids from before the parts keep their letters, so the tests keep their titles.
+ids from before these files keep their letters, so the tests keep their titles.
 A new claim takes its area's own group, numbered from 1. These are two
 letters no older id uses; the older groups, such as `C`, `MC` (macOS) or `WH`,
 take no new claims:
