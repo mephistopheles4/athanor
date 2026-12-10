@@ -1,11 +1,11 @@
 // Who holds a slot, who waits, and how far each run has got (docs/spec/04-claims-machine.md).
-// One top-level test per claim, WH1 to WH12.
+// One top-level test per claim, WH1 to WH12, MA1 and MA2.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { run, status } from '#dist/index.js';
@@ -340,4 +340,58 @@ test('WH12 a live run whose caller has ended is flagged with a NEXT: line, and a
   assert.ok(lines.some((l) => l.includes(`its caller (pid ${gone}) has ended`)), lines.join('\n'));
   assert.ok(lines.includes(`NEXT: stop pid ${process.pid} if nobody needs this run.`), lines.join('\n'));
   assert.equal(docker.calls().filter((c) => c.args[0] !== 'ps').length, 0, 'status stopped nothing');
+});
+
+test('MA1 a waiting run prints its place again each time the runs ahead of it change, and not while it stays the same', async (t) => {
+  const home = isolate(t, { ATHANOR_MAX_RUNS: '1' });
+  const prefix = uniquePrefix();
+  const holder = await holdSlot(t, prefix, 1);
+  const repo = makeRepo(t, { athanor: baseConfig });
+  const docker = fake(t);
+  // Two earlier waiters, live while this test keeps their heartbeats fresh.
+  const a = writeRunFile(home, { run: 'a'.repeat(16), waitingSince: Date.now() - 2000 });
+  const b = writeRunFile(home, { run: 'b'.repeat(16), waitingSince: Date.now() - 1000 });
+  let kept = [a, b];
+  const beat = setInterval(() => { for (const f of kept) writeRunFile(home, { ...f, heartbeatAt: Date.now() }); }, 100);
+  t.after(() => clearInterval(beat));
+  const drop = (f: RunFile): void => { kept = kept.filter((k) => k !== f); rmSync(join(home, 'runs', `${f.run}.json`), { force: true }); };
+  const lines: string[] = [];
+  const pending = run({ cwd: repo, docker: docker.docker, prefix, runFileTimes: times, onProgress: (l) => lines.push(l) });
+  const places = (): string[] => lines.filter((l) => /ahead of this one/.test(l));
+  await until('the first waiting line', places, (p) => p.length === 1);
+  assert.match(places()[0]!, /all 1 are in use, 2 runs ahead of this one/);
+  await sleep(2500);
+  assert.equal(places().length, 1, `no new line while the place stays the same:\n${lines.join('\n')}`);
+  drop(a);
+  await until('the place once one waiter left', places, (p) => p.length === 2);
+  assert.equal(places()[1], 'the queue moved: 1 run ahead of this one.');
+  drop(b);
+  await until('the place once both left', places, (p) => p.length === 3);
+  assert.equal(places()[2], 'the queue moved: no run ahead of this one.');
+  await holder.release();
+  assert.equal((await pending).outcome, 'pass');
+  assert.equal(places().length, 3, lines.join('\n'));
+});
+
+test('MA2 a run that still waits prints a line each minute with how long it has waited and how many runs are ahead', async (t) => {
+  isolate(t, { ATHANOR_MAX_RUNS: '1' });
+  const prefix = uniquePrefix();
+  await holdSlot(t, prefix, 1);
+  const repo = makeRepo(t, { athanor: baseConfig });
+  const docker = fake(t);
+  const lines: string[] = [];
+  // The minute shortened to a second (ADR 0003).
+  const result = await run({ cwd: repo, docker: docker.docker, prefix, maxWaitMs: 2600, waitNoticeMs: 1000, runFileTimes: times, onProgress: (l) => lines.push(l) });
+  assert.equal(result.outcome, 'busy');
+  const still = lines.filter((l) => l.startsWith('still waiting'));
+  assert.equal(still.length, 2, lines.join('\n'));
+  assert.equal(still[0], 'still waiting for a free run slot after 1s: all 1 are in use, no run ahead of this one.');
+  assert.equal(still[1], 'still waiting for a free run slot after 2s: all 1 are in use, no run ahead of this one.');
+
+  await t.test('the default is a minute', async (t) => {
+    isolate(t, { ATHANOR_MAX_RUNS: '1' });
+    const lines: string[] = [];
+    await run({ cwd: repo, docker: docker.docker, prefix, maxWaitMs: 1500, runFileTimes: times, onProgress: (l) => lines.push(l) });
+    assert.equal(lines.filter((l) => l.startsWith('still waiting')).length, 0, lines.join('\n'));
+  });
 });

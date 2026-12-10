@@ -82,12 +82,15 @@ function tryHold(prefix: string, slot: number, info: Record<string, unknown>, ki
 // Wait for one of slots 1..limit. Resolves to { slot, release } or null if
 // aborted. `mayTake` is asked before each round: false leaves every slot alone
 // that round, so an earlier waiter takes the next free one (docs/spec/04-claims-machine.md).
-export async function acquire({ prefix, limit, info, signal, onWait, mayTake }: {
+// `onWait` is called once, after the first round that found no slot; `onRound`
+// after every such round, about once a second.
+export async function acquire({ prefix, limit, info, signal, onWait, onRound, mayTake }: {
   prefix: string;
   limit: number;
   info: HolderInfo;
   signal?: AbortSignal;
   onWait?: () => void;
+  onRound?: () => void;
   mayTake?: () => boolean;
 }): Promise<Slot | null> {
   let told = false;
@@ -103,6 +106,7 @@ export async function acquire({ prefix, limit, info, signal, onWait, mayTake }: 
       onWait?.();
       told = true;
     }
+    onRound?.();
     await sleep(1000, signal);
   }
   return null;

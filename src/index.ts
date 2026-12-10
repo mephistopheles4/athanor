@@ -7,7 +7,7 @@ import { AthanorError, EXIT } from './errors.js';
 import { readMachineConfig, resolveRunLimit, resolveRunConfig, resolveServerLimit, loadConfiguration, sourceLine, DEFAULTS } from './run-config.js';
 import type { ConfigFile, ConfigReport } from './run-config.js';
 import { repoRoot, branchOf, makeScratch, clearStale, snapshot, buildContext, resolveBase, packBase } from './git.js';
-import { RunRecord, RUN_FILE_TIMES, checkOwner, readRuns, queue, ahead, isLive, clearOldRunFiles, processAlive } from './runs.js';
+import { RunRecord, RUN_FILE_TIMES, checkOwner, readRuns, queue, ahead, span, isLive, clearOldRunFiles, processAlive } from './runs.js';
 import type { RunFile, RunFileTimes } from './runs.js';
 import type { ResolvedBase } from './git.js';
 import { stateFolder, markUse, Interrupted, settleImage } from './image.js';
@@ -63,6 +63,8 @@ export interface RunOptions {
   prefix?: string;
   /** @internal For tests (ADR 0003): maxWaitMinutes, in milliseconds. */
   maxWaitMs?: number;
+  /** @internal For tests (ADR 0003): how often a waiting run says it still waits, in milliseconds. */
+  waitNoticeMs?: number;
   /** @internal For tests (ADR 0003): how often the run file is written, and when a heartbeat is stale. */
   runFileTimes?: RunFileTimes;
   /** @internal For tests (ADR 0003): the time limit, in seconds. */
@@ -336,6 +338,11 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     const maxWaitMs = options.maxWaitMs ?? (maxWaitMinutes !== undefined ? maxWaitMinutes * 60000 : undefined);
     let gaveUp = false;
     const giveUp = maxWaitMs === undefined ? undefined : setTimeout(() => { gaveUp = true; waitStop.abort(); }, maxWaitMs);
+    // A waiting run says its place when it changes, and that it still waits
+    // each minute (docs/spec/04-claims-machine.md).
+    const runsAhead = (n: number): string => `${n === 0 ? 'no run' : n === 1 ? '1 run' : `${n} runs`} ahead of this one`;
+    let place: number | undefined;
+    let notice: ReturnType<typeof setInterval> | undefined;
     try {
       slot = await acquire({
         prefix,
@@ -344,12 +351,25 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
         info: { pid: process.pid, started: Date.now(), repo: basename(root), run: record.id },
         mayTake: () => ahead(home, record.id, times.liveMs) === 0,
         onWait: () => {
+          place = ahead(home, record.id, times.liveMs);
+          onProgress(`waiting for a free run slot: all ${limit} are in use, ${runsAhead(place)}. athanor status shows who holds them.`);
+          notice = setInterval(() => {
+            onProgress(`still waiting for a free run slot after ${span(Date.now() - waitStart)}: all ${limit} are in use, ${runsAhead(place ?? 0)}.`);
+          }, options.waitNoticeMs ?? 60000);
+          notice.unref();
+        },
+        onRound: () => {
+          if (place === undefined) return;
           const n = ahead(home, record.id, times.liveMs);
-          onProgress(`waiting for a free run slot: all ${limit} are in use, ${n === 0 ? 'no run' : n === 1 ? '1 run' : `${n} runs`} ahead of this one. athanor status shows who holds them.`);
+          if (n !== place) {
+            place = n;
+            onProgress(`the queue moved: ${runsAhead(n)}.`);
+          }
         },
       });
     } finally {
       clearTimeout(giveUp);
+      clearInterval(notice);
       signal?.removeEventListener('abort', onStop);
     }
     partial.waitedMs = Date.now() - waitStart;

@@ -248,8 +248,9 @@ athanor: run pid 4412: worktree w3, branch spec/y, types (sh -c …), building t
   session's name: at most 64 letters, digits, spaces and `. _ - : @ / +`.
   Without it, a run is named by its worktree folder and branch.
 - **The queue.** Waiting runs take slots in the order they arrived, and
-  `status` shows each one's place. A waiter that stops (killed, or its
-  machine asleep) is passed over within 15 seconds. An older athanor on the
+  `status` shows each one's place. A waiting run also prints its place each
+  time it changes, and a still-waiting line each minute. A waiter that stops
+  (killed, or its machine asleep) is passed over within 15 seconds. An older athanor on the
   same machine doesn't join the queue, so update every caller together.
 - **A caller's own time limit.** An agent harness may end a command after a
   set time, such as 10 minutes, and that time counts the wait for a slot.

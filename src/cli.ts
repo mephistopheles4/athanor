@@ -8,6 +8,7 @@ import type { DockerCommand } from './docker.js';
 import { AthanorError, EXIT } from './errors.js';
 import { lockPort } from './slots.js';
 import type { Kind } from './slots.js';
+import { span } from './runs.js';
 
 type Command = 'run' | 'status' | 'prune' | 'serve';
 
@@ -369,14 +370,7 @@ function printStatus(result: StatusResult): void {
 // Text from a run file or a label, with control characters shown as ?.
 const shown = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 
-// A span of milliseconds as 4m 12s, 15m or 3s.
-export function span(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(total / 60);
-  const sec = total % 60;
-  if (m === 0) return `${sec}s`;
-  return sec === 0 ? `${m}m` : `${m}m ${sec}s`;
-}
+export { span };
 
 const PHASE_WORDS: Record<string, string> = {
   config: 'reading its configuration', image: 'building the test image', snapshot: 'taking its snapshot',
