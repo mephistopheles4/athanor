@@ -1,0 +1,37 @@
+WEBVTT
+
+1
+00:00:00.400 --> 00:00:04.300
+Four agent sessions on one machine start their tests at once.
+
+2
+00:00:04.400 --> 00:00:12.000
+The machine maxes out, and three runs fail: a port clash, a locked file, and one out of memory.
+
+3
+00:00:12.200 --> 00:00:15.200
+Now the same four, through athanor.
+
+4
+00:00:15.400 --> 00:00:22.400
+A and B each hand over a snapshot of their work, uncommitted edits included, and take the two slots.
+
+5
+00:00:22.600 --> 00:00:26.100
+Each test runs in a fresh container with no network.
+
+6
+00:00:26.300 --> 00:00:30.100
+C and D wait, and each knows its place in the queue.
+
+7
+00:00:30.300 --> 00:00:36.000
+A passes, and C moves in. B passes, and D moves in.
+
+8
+00:00:36.200 --> 00:00:40.000
+All four get their own result back, and all four pass.
+
+9
+00:00:40.200 --> 00:00:43.900
+athanor. A steady furnace for your tests.
