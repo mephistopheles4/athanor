@@ -363,7 +363,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
           const n = ahead(home, record.id, times.liveMs);
           if (n !== place) {
             place = n;
-            onProgress(`the queue moved: ${runsAhead(n)}.`);
+            onProgress(`waiting for a free run slot: the queue moved, ${runsAhead(n)}.`);
           }
         },
       });

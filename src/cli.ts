@@ -370,7 +370,6 @@ function printStatus(result: StatusResult): void {
 // Text from a run file or a label, with control characters shown as ?.
 const shown = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 
-export { span };
 
 const PHASE_WORDS: Record<string, string> = {
   config: 'reading its configuration', image: 'building the test image', snapshot: 'taking its snapshot',
