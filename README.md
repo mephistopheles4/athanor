@@ -20,8 +20,9 @@ refs or stash list.
 Why not just `docker run`? For one session, that works. With several,
 athanor caps the runs on the machine and queues the rest in arrival order,
 telling each waiting run its place. It snapshots your uncommitted work with
-git, so you don't commit or copy files by hand. And it never writes to your
-working tree, so a test leaves nothing behind there.
+git, so you don't commit or copy files by hand. And it never changes your
+working tree, index, refs or stash list, so a test leaves nothing behind in
+them.
 
 athanor is for repos you trust to build. It is not a sandbox: the test run has
 no network, but the image build runs the repo's own Dockerfile with network
@@ -93,8 +94,9 @@ For a dev server you want to open in a browser while you edit, there is
 
 ### Try it on a Node repo
 
-You need Node 24 or later, git and a running Docker engine. From the root of
-a Node repo that has a `package-lock.json` and an `npm test` script, paste:
+You need Node 24 or later, git 2.32 or later and a running Docker engine.
+From the root of a Node repo that has a `package-lock.json` and an `npm test`
+script, paste this into a bash shell (Git Bash on Windows):
 
 ```bash
 npm install --save-dev @mephistopheles4/athanor
@@ -183,7 +185,8 @@ Run the tests with `npx athanor run`, never with `npm test` on the host.
 athanor tests your current work, uncommitted edits included, in a fresh
 container, and waits its turn when other sessions are testing.
 Add `--untracked` to include new files you haven't added to git yet.
-If it exits 125, read the `NEXT:` line it prints and do what it says.
+If athanor itself refuses or fails, it prints a `NEXT:` line on stderr:
+do what it says.
 ```
 
 Set `ATHANOR_OWNER` to a session's name, as in
