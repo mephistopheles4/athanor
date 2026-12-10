@@ -68,7 +68,10 @@
   the owner's agent apps has a long-lived private key, kept in the owner's
   Windows Credential Manager, that mints short-lived tokens for pushing
   branches and opening PRs; sessions run those PRs on the owner's machine
-  (`docs/agents/issue-tracker.md`; same class). The owner's
+  (`docs/agents/issue-tracker.md`; same class). `release-please.yml` gets a
+  short-lived workflow token on each push to `main`, with `contents`,
+  `pull-requests` and `issues` write, which it hands to one pinned action; it
+  stores no secret (ATH-28; same class). The owner's
   npm session token sits in the user npm configuration from login to logout,
   unencrypted at file level. It relies on the machine's disk encryption, which
   the owner confirmed is on (2026-10-24), and on npm's two-factor check on

@@ -50,6 +50,18 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **F5.** The publish job stages only when the version in the tarball's `package/package.json` equals its file name's and the tag's, and takes the dist-tag from that version alone, `latest` for `X.Y.Z` and `next` for `X.Y.Z-rc.N`. Any other tarball, such as one with two manifests, an entry outside `package/` or a manifest that is a link, stops it before npm with no tarball text printed; this is proven on Linux, and skipped on macOS and where there is no `sh`. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 
+## The pull request title check
+
+The repo squash-merges, so a pull request's title is the commit subject release-please reads to choose the next version (ATH-28). The check is a mistake guard, not a required check.
+
+**CR1.** The title check passes a Conventional Commit title, a type from `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style` or `test`, with an optional scope, and refuses any other title, such as `ATH-28: ...` or `Bump ...`, with a `NEXT:` line. Test: [`pr-title.test.ts`](../../test/fast/pr-title.test.ts).
+
+**CR2.** A title that marks a major with `!` passes only when the owner's account set it, as its author or by the last rename to that title. Test: [`pr-title.test.ts`](../../test/fast/pr-title.test.ts).
+
+**CR3.** The title check refuses a body, or a commit's body, that carries what release-please would read past the title: a `BREAKING CHANGE` note, a `Release-As` footer, an override or nested-commit block, or a line marked with `!`. Test: [`pr-title.test.ts`](../../test/fast/pr-title.test.ts).
+
+**CR4.** Only release-please's pull request, from its branch in this repo, moves the version in `package.json`, `package-lock.json` (both of its versions) or `.release-please-manifest.json`, and only by one patch, minor or major step; only a pull request the owner's account opened changes `release-please-config.json`. Test: [`pr-title.test.ts`](../../test/fast/pr-title.test.ts).
+
 ## The spec check
 
 **SP1.** `docs/spec/` holds the philosophy, the design patterns, the modules and one or more `04-claims-<area>.md` files, each listed in the spec index, and nothing else; and every claim links each test file whose test or subtest is titled by its id, or, with no such file, says `Checked by hand:` or `Checked in CI:` and how. The check reads one way, from a claim to its tests. Test: [`spec-parts.test.ts`](../../test/fast/spec-parts.test.ts).

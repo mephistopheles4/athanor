@@ -1,0 +1,58 @@
+# The pull request title is the release (ATH-28), as in grimoire.
+#
+# The repo squash-merges, so a pull request's title becomes the commit subject
+# on main, and release-please (release-please.yml) reads those subjects to
+# choose the next version: feat a minor, fix a patch, a "!" a major, the other
+# types none. scripts/check-pr-title.mjs fails a title that is no Conventional
+# Commit subject, a "!" the owner's account did not set, a footer in the body
+# or a commit that would set the release past the title, a change to
+# release-please-config.json from a pull request the owner did not open, and a
+# version move from any pull request but release-please's own. An edited title
+# runs it again.
+#
+# The base's script, not the pull request's: the checkout is the commit the
+# pull request merges into (or main, when started by hand). GitHub runs this
+# file as the pull request has it, so a pull request that edits it is held by
+# review, not by this check.
+#
+# Read-only: contents, pull-requests and issues read, no secret, and the
+# checkout keeps no credential. The title reaches the script through the API,
+# never through ${{ }}.
+
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  # By hand, it judges each open pull request whose head is the commit.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Started by hand, main's script judges the commit it was started on.
+          ref: ${{ github.event.pull_request.base.sha || 'refs/heads/main' }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      # Every value from the event arrives through env:, never inside run:.
+      - name: The title, the commits and the version
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DISPATCH_SHA: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+        run: node scripts/check-pr-title.mjs
