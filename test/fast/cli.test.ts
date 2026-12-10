@@ -15,9 +15,9 @@ test('C20 --version prints the package version', async () => {
   assert.equal(r.stdout.trim(), pkg.version);
 });
 
-// ATH-25 C3: every exit-125 path prints the message line, then a NEXT: line with
+// NX1: every exit-125 path prints the message line, then a NEXT: line with
 // the way out, on stderr; with --json the error result carries the same next.
-test('ATH-25 C3 a refusal prints its message, then a NEXT: line, and --json carries next', async (t) => {
+test('NX1 a refusal prints its message, then a NEXT: line, and --json carries next', async (t) => {
   await t.test('a line the parser refuses', async () => {
     const r = await cli(['run', '--bogus']);
     assert.equal(r.code, 125);

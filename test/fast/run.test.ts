@@ -267,7 +267,7 @@ test('C19 P2 U1 no host environment value, host folder or socket reaches the con
   assert.deepEqual(options, [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
     '--name', `${prefix}-slot-1`, '--label', 'athanor.slot=1',
-    // Who the run is, for docker ps (spec 0003): never a path, branch or argument (WH8).
+    // Who the run is, for docker ps (ADR 0043): never a path, branch or argument (WH8).
     '--label', 'athanor.run=<varies>', '--label', 'athanor.repo=<varies>', '--label', 'athanor.command=test', '--label', 'athanor.started=<varies>',
     '--network', 'none',
     '--memory', '2g', '--memory-swap', '2g', '--pids-limit', '1024',

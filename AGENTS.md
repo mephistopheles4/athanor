@@ -126,7 +126,7 @@ workflows' own rules and the docker tier. Every test sets its own `ATHANOR_HOME`
 prefix, so tests never touch a live machine's slots, configuration or image
 marks.
 
-Each test is named by the acceptance claim it backs, such as `F5`. The spec or pull request that set the claim says how it is checked. To find it, read the test file's header, which may name it, or search the tracker for the claim's id. A new spec takes a letter that no earlier claim uses; a search of the tracker shows which are taken. `ci-windows` runs the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own.
+Each test is named by the claim it backs, such as `F5`. The claims are in the `04-claims-<area>.md` files under [docs/spec/](docs/spec/README.md); a new claim takes its area's own group, as the spec index says, and `test/fast/spec-parts.test.ts` fails a claim that links no test titled by its id and says no other way it is checked. `ci-windows` runs the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own.
 ## Releases
 
 Releases after the first are staged by `.github/workflows/release.yml`, which
@@ -150,7 +150,7 @@ GitHub issue there. Before you read or post to the tracker,
 read [the issue tracker rules](docs/agents/issue-tracker.md), including whose
 text counts. Labels: [triage labels](docs/agents/triage-labels.md).
 
-Read changes to `docs/spec/` closely.
+Read changes to `docs/spec/` closely. At Design, propose the edit to the spec documents in a draft pull request; keep a change's acceptance claims, measures and ticket cut on its Linear item until they are built. A change edits only what it makes false in a spec, and adds an ADR for a choice that is hard to reverse.
 
 ## Security
 

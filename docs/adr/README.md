@@ -44,3 +44,4 @@ changed one gets a new record that names the one it replaces.
 | [0041](0041-no-word-caps-on-docs.md) | No word caps on docs (amends 0036) |
 | [0042](0042-a-snapshots-git-calls-take-the-hosts-git-settings.md) | A snapshot's git calls take the host's git settings (amends 0007) |
 | [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011) |
+| [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |

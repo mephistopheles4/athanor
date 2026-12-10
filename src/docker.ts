@@ -375,7 +375,7 @@ export async function readExit(docker: DockerCommand, name: string, env?: NodeJS
 }
 
 // Every container with an athanor slot label: its name, slot, image, whether
-// it runs, and the labels a run gives it (spec 0003), when present.
+// it runs, and the labels a run gives it (docs/spec/04-claims-machine.md), when present.
 export interface SlotContainer {
   name: string;
   slot: number;

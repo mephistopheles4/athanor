@@ -125,7 +125,8 @@ check.
 
 - **Each ticket is its own issue.** When a spec is cut into tickets, file
   every ticket as a separate issue, a sub-issue of the parent (`parentId`). The
-  parent keeps the spec until it lands in `docs/spec/`. Each ticket issue names
+  parent keeps the change's claims and ticket cut until its spec edits land
+  under `docs/spec/`. Each ticket issue names
   its parent, its claims and what it depends on.
 - **A ticket's PR closes its own ticket issue**, not the parent, and signs
   there. When the last sub-issue closes, tell the owner; closing the parent is
@@ -144,7 +145,8 @@ check.
   read the GitHub original.
 - **Read one** with `gh issue view <n> -R mephistopheles4/athanor --json author,body,comments`;
   search them with `gh search issues --repo mephistopheles4/athanor <words>`.
-- **"Search the tracker"**, as for a claim's id, means Linear (`list_issues`
+- **"Search the tracker"**, as for the pull request or issue that set an
+  older claim, means Linear (`list_issues`
   with `query`, then comments) and these GitHub issues.
 - **Post nothing new there.** Where a doc says to record on an old issue, record
   on the Linear item for the work, naming the number. Text added to a GitHub
