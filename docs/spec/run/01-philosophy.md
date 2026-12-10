@@ -17,11 +17,13 @@ without a run reaching the host it came from.
 - **The container gets nothing from the host** but the snapshot on stdin and
   `ATHANOR_GRACE_LIMIT`: no network, no mount, no socket and no host
   environment value. The ten proxy names are set empty so the Docker client's
-  proxy settings stay out. [Six capabilities](../../adr/0016-the-container-keeps-six-capabilities.md)
+  proxy settings stay out.
+  [Nothing from the host](../../adr/0016-the-container-keeps-six-capabilities.md)
 - **It keeps six capabilities.** The container drops every Linux capability and
   adds back six, so a capability a later Docker adds to its defaults never
-  arrives. A test that needs one of the eight Docker would also give fails
-  with a permission error, and no key gives one back.
+  arrives. A test that needs one of the eight capabilities Docker grants by
+  default and athanor drops fails with a permission error, and no key gives
+  one back.
   [Six capabilities](../../adr/0016-the-container-keeps-six-capabilities.md)
 - **It isolates parallel runs; it is not a sandbox.** The repo's own tests are
   trusted. The controls keep runs apart and the machine usable, and the

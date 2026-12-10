@@ -12,9 +12,9 @@ Each claim names the tests titled by its id, or how it is checked without one.
 
 **MC4.** Run slot n listens on port 47300 + n and server lock n on 47400 + n, for n up to 65; a lock number above 65 has no port and counts as held by nobody. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
 
-**MC6.** On macOS a port another program holds counts as a held slot: `status` names the port and the `lsof` command that shows the program, and a run waits for it. On Linux and Windows such a slot's line keeps its old wording. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
+**MC6.** On macOS a port another program holds counts as a held slot: `status` names the port and the `lsof` command that shows the program, and a run waits for it. On Linux and Windows a run slot held with no athanor answer still reads `free.`, and such a server lock reads `held.`. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
 
-**MC13.** On Linux and Windows a lock listens on the abstract socket `\0<prefix>-<kind>-<n>` or the pipe `\\.\pipe\<prefix>-<kind>-<n>`, as before the macOS lock. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
+**MC13.** On Linux and Windows a lock listens on the abstract socket `\0<prefix>-<kind>-<n>` or the pipe `\\.\pipe\<prefix>-<kind>-<n>`. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
 
 **WH9.** A run slot's holder answers with `slot`, `pid`, `started`, `repo`, `limit` and its 16-hex `run` id, and nothing else. Test: [`runs.test.ts`](../../../test/fast/runs.test.ts).
 
@@ -22,13 +22,13 @@ Each claim names the tests titled by its id, or how it is checked without one.
 
 **C8.** With the default limit of 2, three runs started together never have more than two containers at once, exactly one of them says it waits for a free slot, all three pass, and `status` sees both holders. Test: [`docker.test.ts`](../../../test/docker/docker.test.ts).
 
-**C9.** `ATHANOR_MAX_RUNS` sets the run limit; a value that is not a positive whole number, empty included, ends the run with exit 125 before any Docker call; and a run that finds slot N + 1 held warns that another caller uses a different limit. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
+**C9.** `ATHANOR_MAX_RUNS` sets the run limit; a value that is not a positive whole number, empty included, ends the run with exit 125 before any Docker call; and a run that finds the slot after the limit held warns that another caller uses a different limit. Test: [`slots.test.ts`](../../../test/fast/slots.test.ts).
 
 ## The queue and giving up
 
 **WH5.** With a limit of 1 and three runs, `status` shows one holder and two waiters at positions 1 and 2, in the order they arrived. Test: [`runs.test.ts`](../../../test/fast/runs.test.ts).
 
-**WH6.** Runs take slots in the order they started waiting, and a free slot is left to an earlier waiter while it is live; a waiter whose heartbeat stopped is passed over once its heartbeat is older than the live time. Test: [`runs.test.ts`](../../../test/fast/runs.test.ts).
+**WH6.** Runs take slots in the order they started waiting, and a free slot is left to an earlier waiter while it is live; a waiter whose heartbeat stopped is passed over once its heartbeat is 15 seconds old, which ends it being [live](../../../GLOSSARY.md). Test: [`runs.test.ts`](../../../test/fast/runs.test.ts).
 
 **WH7.** A run that waits past `--max-wait` or `ATHANOR_MAX_WAIT` ends with exit 75, outcome `busy` and a `NEXT:` line, starts no container and leaves no run file; a value that is not a whole number from 1 exits 125 with a `NEXT:` line. Test: [`runs.test.ts`](../../../test/fast/runs.test.ts).
 

@@ -49,7 +49,9 @@ Each part has four documents in the present tense.
 
 A claim keeps its id for its lifetime, and a removed claim leaves a gap. The
 ids from before the parts keep their letters, so the tests keep their titles.
-A new claim takes its part's own group, numbered from 1:
+A new claim takes its part's own group, numbered from 1. These are two
+letters no older id uses; the older groups, such as `C`, `MC` (macOS) or `WH`,
+take no new claims:
 
 | Part | New claims |
 | --- | --- |

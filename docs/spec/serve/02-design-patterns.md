@@ -79,8 +79,8 @@ The container's stdin is a pipe that athanor keeps open and never writes. The
 fixed boot script saves it on descriptor 3, starts a background line that
 reads it to its end, then runs the server with `/dev/null` as stdin. When the
 caller dies, or a signal makes athanor close the pipe, that line sends
-`kill -TERM -1`, waits 5 seconds and sends `kill -KILL -1`. The words are the
-ones both dash and busybox take. On Windows a hard kill of the caller leaves
+`kill -TERM -1`, waits 5 seconds and sends `kill -KILL -1`. Both dash and
+busybox accept these `kill` forms. On Windows a hard kill of the caller leaves
 the container running, so the sweep is the fallback.
 [ADR 0034](../../adr/0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md)
 
