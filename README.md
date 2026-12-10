@@ -1,15 +1,15 @@
-![athanor: your tests, sealed](docs/brand/athanor-social.png)
+![athanor: parallel tests queue for agentic swarms](docs/brand/athanor-social.png)
 
 # athanor
 
-**Your tests, sealed.**
+**Parallel tests queue for agentic swarms.**
 
-Run a repo's tests on your current work in a fresh Linux container, with at
-most N runs at once on the machine.
+Run many coding-agent sessions on one machine, and let athanor queue their
+test runs: each one tests the session's current work in a fresh Linux
+container, at most N at a time, in the order they asked.
 
-athanor is for many coding-agent sessions on one machine. When every session
-runs its tests on the host, two suites can collide on a port or a file, and
-several at once can use up the machine. With athanor, each session stays on
+When every session runs its tests on the host, two suites can collide on a
+port or a file, and several at once can use up the machine. With athanor, each session stays on
 the host and only the test run goes into a container. Two suites can't break
 each other through the file system or ports, and the machine stays usable.
 
@@ -17,20 +17,43 @@ You don't have to commit first. A run tests your tracked files as they are in
 the working tree, staged or not, and never changes your working tree, index,
 refs or stash list.
 
+Why not just `docker run`? For one session, that works. With several,
+athanor caps the runs on the machine and queues the rest in arrival order,
+telling each waiting run its place. It snapshots your uncommitted work with
+git, so you don't commit or copy files by hand. And it never changes your
+working tree, index, refs or stash list, so a test leaves nothing behind in
+them.
+
 athanor is for repos you trust to build. It is not a sandbox: the test run has
 no network, but the image build runs the repo's own Dockerfile with network
 access. [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 has the whole list.
 
-- Start here: [How a run works](#how-a-run-works), [Quick start](#quick-start), [Use](#use)
+- Start here: [How a run works](#how-a-run-works), [Quick start](#quick-start), [Make your agents use it](#make-your-agents-use-it), [Use](#use)
 - Configure: [Set up a repo](#set-up-a-repo), [An outside configuration](#an-outside-configuration), [Serving a dev server](#serving-a-dev-server), [Machine configuration](#machine-configuration)
 - Before you rely on it: [Platforms and the Docker engine](#platforms-and-the-docker-engine), [Release candidates](#release-candidates), [Disk](#disk), [Proxy settings](#proxy-settings), [Secrets](#secrets), [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
+
+https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
 
 ## How a run works
 
 <p align="center">
   <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
+
+The film above tells the same story in a minute. Its voiceover script, which
+is also its transcript (cues in
+[parallel-runs.vtt](docs/brand/film/parallel-runs.vtt)):
+
+> Four agent sessions on one machine start their tests at once. The machine
+> maxes out, and three runs fail: a port clash, a locked file, and one out of
+> memory. Now the same four, through athanor. A and B each hand over a
+> snapshot of their work, uncommitted edits included, and take the two slots.
+> Each test runs in a fresh container. C and D wait, and each knows its place
+> in the queue. A passes, and C moves in. B passes, and D moves in. All four
+> get their own result back, and all four pass. Two slots is only the
+> default: raise it to run more at once, or set it to one for a single queue.
+> athanor. A steady furnace for your tests.
 
 Each session keeps working on the host, and only its test run goes into a
 container. Two runs go at once by default. Raise `maxRuns` in the
@@ -83,6 +106,38 @@ For a dev server you want to open in a browser while you edit, there is
 
 ## Quick start
 
+### Try it on a Node repo
+
+You need Node 24 or later, git 2.32 or later and a running Docker engine.
+From the root of a Node repo that has a `package-lock.json` and an `npm test`
+script, paste this into a bash shell (Git Bash on Windows):
+
+```bash
+npm install --save-dev @mephistopheles4/athanor
+mkdir -p test/container
+cat > test/container/Dockerfile <<'DOCKERFILE'
+FROM node:24-alpine
+USER node
+WORKDIR /home/node/work
+COPY --chown=node:node package.json package-lock.json ./
+RUN npm ci
+DOCKERFILE
+cat > athanor.json <<'JSON'
+{
+  "dockerfile": "test/container/Dockerfile",
+  "inputs": ["package.json", "package-lock.json"],
+  "commands": { "test": ["npm", "test"] }
+}
+JSON
+git add test/container/Dockerfile athanor.json package.json package-lock.json
+npx athanor run
+```
+
+The first run builds the test image, which takes a minute or two. Later runs
+reuse it and start in seconds. The steps below explain each part.
+
+### Step by step
+
 1. **Prerequisites.** Node 24 or later, git 2.32 or later, and a Docker engine
    (Docker Desktop on Windows and macOS).
    [Platforms and the Docker engine](#platforms-and-the-docker-engine) has the
@@ -131,6 +186,26 @@ For a dev server you want to open in a browser while you edit, there is
 
 athanor tests itself this way: its own [athanor.json](athanor.json) and
 [test/container/Dockerfile](test/container/Dockerfile) are a working example.
+
+## Make your agents use it
+
+Coding agents run whatever test command they find. Add these lines to the
+repo's `AGENTS.md` or `CLAUDE.md` so they go through athanor:
+
+```markdown
+## Running the tests
+
+Run the tests with `npx athanor run`, never with `npm test` on the host.
+athanor tests your current work, uncommitted edits included, in a fresh
+container, and waits its turn when other sessions are testing.
+Add `--untracked` to include new files you haven't added to git yet.
+If athanor itself refuses or fails, it prints a `NEXT:` line on stderr:
+do what it says.
+```
+
+Set `ATHANOR_OWNER` to a session's name, as in
+`ATHANOR_OWNER=build-7 npx athanor run`, and `athanor status` shows which
+session holds each slot.
 
 ## Use
 
