@@ -23,10 +23,16 @@ Issues live on Linear, in team `athanor` (key `ATH`), project `athanor`
 - **Read an item** with the Linear connector's `get_issue`, then
   `list_comments` for its discussion, every page.
 - **Post** through the connector, as its app, Mephisto's Homunculus: new issues
-  and comments, never a rewrite of posted text (updating `assignee` or workflow
-  `state` with `save_issue` is fine). Without the connector, post nothing to
-  Linear.
+  and comments, never a rewrite of posted text (updating `assignee`,
+  `delegate` or workflow `state` with `save_issue` is fine). Without the
+  connector, post nothing to Linear.
 - **Create an issue** with `save_issue`, with that team and project.
+- **Delegate:** when you take an issue, set your own Linear app as its `delegate`
+  in the same `save_issue` call that assigns the owner, with the user id the
+  connector's `whoami` gives. Leave it set when the work finishes, so a done
+  issue shows who did it; clear it (`null`) if work stops before that. It is no
+  claim. If Linear refuses the delegate, make the call again without it and
+  tell the owner.
 - **Labels:** `save_issue` with `addLabels` or `removeLabels`; `labels`
   replaces the whole set.
 - **Names:** an item is `ATH-<n>`. Its PR is titled as a Conventional Commit
@@ -51,7 +57,7 @@ if not):
 - **`Todo`:** when queued for an active run or orchestration (optional; starting
   from `Backlog` is fine).
 - **`In Progress`:** as soon as a session claims or starts work on the issue
-  (alongside assigning the owner).
+  (alongside assigning the owner and setting the delegate).
 - **`In Review`:** as soon as the PR is marked Ready for review (waiting on the
   owner's review and merge).
 - **`Done`:** when the PR merges (or work finishes with no PR), if GitHub–Linear
