@@ -785,8 +785,9 @@ accounts read it. Run `mkdir -p ~/.athanor && chmod 700 ~/.athanor`, with your
 
 ## Platforms and the Docker engine
 
-athanor needs Node 24 or later, git 2.32 or later, and a Docker engine (Docker
-Desktop on Windows and macOS). It is tested on Node 24, and on Node 26 on Linux
+athanor needs Node 24 or later, git 2.32 or later, and a Docker engine: Docker
+Desktop on Windows and macOS; Docker Engine, rootful or rootless, on Linux.
+Podman's Docker API is not tested, and the threat model doesn't cover it. It is tested on Node 24, and on Node 26 on Linux
 only. On macOS, athanor is tested only in CI, on Apple Silicon and without a
 Docker engine. Docker Desktop, Colima and OrbStack are expected to work there,
 but none is checked on a Mac, and nor is an Intel Mac.

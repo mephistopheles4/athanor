@@ -55,7 +55,8 @@ evidence: see "Stop conditions and rollback".
 
 ## The first publish, by hand
 
-Run these commands in PowerShell 7, from a checkout of the commit being
+Run these commands in PowerShell 7.4 or later or in a POSIX shell (bash or
+zsh), from a checkout of the commit being
 released.
 
 1. Check that the checkout is clean and that nothing stray can ship from
@@ -63,7 +64,7 @@ released.
    tracked and untracked file, so an edit outside `bin/` cannot be built and
    published; the second adds the ignored files under `bin/`:
 
-   ```powershell
+   ```sh
    git status --porcelain
    git status --porcelain --ignored -- bin
    ```
@@ -71,19 +72,19 @@ released.
    `dist/` needs no check here, because the build in step 3 clears it.
 2. Install the dev packages from the lockfile:
 
-   ```powershell
+   ```sh
    npm ci
    ```
 
 3. Build `dist/`:
 
-   ```powershell
+   ```sh
    node scripts/build.mjs
    ```
 
 4. List what the package would hold:
 
-   ```powershell
+   ```sh
    npm pack --dry-run
    ```
 
@@ -96,7 +97,7 @@ released.
    print nothing: the login belongs in your own npm configuration, never in the
    repo's file.
 
-   ```powershell
+   ```sh
    npm login
    ```
 
@@ -104,14 +105,14 @@ released.
    publish, set the package's publishing access on npmjs.com to require
    two-factor authentication and disallow tokens.
 
-   ```powershell
+   ```sh
    npm publish
    ```
 
 7. Log out straight after, whether or not the publish worked. This revokes the
    session token and removes it from your npm configuration:
 
-   ```powershell
+   ```sh
    npm logout
    npm whoami
    ```
@@ -184,10 +185,27 @@ new, empty folder outside any checkout.
 7. In a clean checkout of the dry run's commit, make two packs, extract each,
    and compare them:
 
+   PowerShell:
+
    ```powershell
    git status --porcelain
    npm ci
    New-Item -ItemType Directory <pack-1>, <pack-2>, <files-1>, <files-2>
+   node scripts/build.mjs
+   npm pack --pack-destination <pack-1>
+   node scripts/build.mjs
+   npm pack --pack-destination <pack-2>
+   tar -xzf <pack-1>/<tarball> -C <files-1>
+   tar -xzf <pack-2>/<tarball> -C <files-2>
+   git -c core.autocrlf=false diff --no-index --exit-code <files-1> <files-2>
+   ```
+
+   POSIX shell (bash, zsh):
+
+   ```sh
+   git status --porcelain
+   npm ci
+   mkdir <pack-1> <pack-2> <files-1> <files-2>
    node scripts/build.mjs
    npm pack --pack-destination <pack-1>
    node scripts/build.mjs
@@ -213,7 +231,7 @@ project `.npmrc` from the nearest parent folder that holds a `package.json`
 or a `node_modules`, so check the folder first, before each `npm login` and
 before the npm-side install in step 15:
 
-```powershell
+```sh
 npm prefix
 npm config get registry
 ```
@@ -228,7 +246,7 @@ npm config get registry
    the first publish, check the flags against `npm help trust`, and log out
    straight after, as in its step 7:
 
-   ```powershell
+   ```sh
    npm trust github @mephistopheles4/athanor --repo mephistopheles4/athanor --file release.yml --env npm --allow-stage-publish
    npm trust list @mephistopheles4/athanor
    ```
@@ -277,13 +295,24 @@ They hold against anyone without admin rights. An admin can lift them, so in
 Settings, General, Releases, also turn on immutable releases: a published
 release's tag then stays on its commit while the release exists.
 
-The commands on this page need gh 2.103.0 or later and PowerShell 7.4 or
-later (`gh --version`, `$PSVersionTable.PSVersion`). Run these checks with
+The commands on this page need gh 2.103.0 or later (`gh --version`), and
+either PowerShell 7.4 or later (`$PSVersionTable.PSVersion`) or a POSIX shell.
+A block that differs between the two is given twice; any other block runs
+unchanged in both. Run these checks with
 your own gh login, which is the repo's admin; without admin rights, fields
 can come back empty:
 
+PowerShell:
+
 ```powershell
 gh api repos/mephistopheles4/athanor/rulesets --jq '.[] | select(.target == "tag") | .id' | ForEach-Object { gh api "repos/mephistopheles4/athanor/rulesets/$_" --jq '{name, enforcement, include: .conditions.ref_name.include, exclude: .conditions.ref_name.exclude, rules: [.rules[].type], bypass: .bypass_actors}' }
+gh api repos/mephistopheles4/athanor/immutable-releases --jq .enabled
+```
+
+POSIX shell (bash, zsh):
+
+```sh
+for id in $(gh api repos/mephistopheles4/athanor/rulesets --jq '.[] | select(.target == "tag") | .id'); do gh api "repos/mephistopheles4/athanor/rulesets/$id" --jq '{name, enforcement, include: .conditions.ref_name.include, exclude: .conditions.ref_name.exclude, rules: [.rules[].type], bypass: .bypass_actors}'; done
 gh api repos/mephistopheles4/athanor/immutable-releases --jq .enabled
 ```
 
@@ -311,7 +340,7 @@ other settings as step 3 has them.
 
 Check it with your own gh login, now and before each release (step 12):
 
-```powershell
+```sh
 gh api repos/mephistopheles4/athanor/environments/npm --jq '{name, can_admins_bypass, deployment_branch_policy, rules: [.protection_rules[] | {type, prevent_self_review, reviewers: [.reviewers[]?.reviewer.login]}]}'
 gh api repos/mephistopheles4/athanor/environments/npm/deployment-branch-policies --jq '{total_count, policies: [.branch_policies[] | {name, type}]}'
 ```
@@ -368,18 +397,29 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     commit is `main`'s head or behind it. `<commit>` is the full hash of the
     merge commit:
 
+    PowerShell:
+
     ```powershell
     git fetch origin
     git merge-base --is-ancestor <commit> origin/main
     $LASTEXITCODE
     ```
 
-    `merge-base` prints nothing; `$LASTEXITCODE` must print `0`. Anything else
+    POSIX shell (bash, zsh):
+
+    ```sh
+    git fetch origin
+    git merge-base --is-ancestor <commit> origin/main
+    echo $?
+    ```
+
+    `merge-base` prints nothing; `$LASTEXITCODE` (PowerShell) or `$?` (POSIX
+    shell) must print `0`. Anything else
     is a stop: the commit is not on `main`. Then tag it and push the tag, which
     starts `release` (the workflow checks that the tag is `v` plus the version
     in `package.json`):
 
-    ```powershell
+    ```sh
     git tag v<version> <commit>
     git push origin v<version>
     ```
@@ -391,20 +431,20 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     After the tag is pushed, mark release-please's merged pull request as
     tagged; until then it opens no next release pull request:
 
-    ```powershell
+    ```sh
     gh pr edit <release-pr> -R mephistopheles4/athanor --remove-label "autorelease: pending" --add-label "autorelease: tagged"
     ```
 13. When `check` has passed, check that you started this run, that the commit
     named on the approval is the one you merged, and read the diff since the
     last version that went live, an rc included:
 
-    ```powershell
+    ```sh
     git diff v<last> <commit>
     ```
 
     `v<last>` is the newest tag whose version went live. The identity token is
     minted when you approve, so repeat the ancestor check from step 12 first,
-    with its visible result (`$LASTEXITCODE` prints `0`), in the same checkout
+    with its visible result (`$LASTEXITCODE` or `$?` prints `0`), in the same checkout
     after `git fetch origin`. Then approve the deployment, within 3 days of
     the check job, while its artifact lasts. If it has expired, reject the
     deployment and re-run the run on its tag, or bump the version and tag anew.
@@ -413,6 +453,8 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     11.19.1, the npm that Node 24.22.3 bundles, which the release jobs pin. If
     it doesn't, install that Node before you go on. No install, build or repo
     script runs after the login.
+
+    PowerShell:
 
     ```powershell
     npm --version
@@ -424,11 +466,25 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     node scripts/check-pack.mjs <local>/<tarball>
     ```
 
+    POSIX shell (bash, zsh):
+
+    ```sh
+    npm --version
+    git status --porcelain
+    npm ci
+    node scripts/build.mjs
+    mkdir <local>
+    npm pack --pack-destination <local>
+    node scripts/check-pack.mjs <local>/<tarball>
+    ```
+
     `git status --porcelain` must print nothing, and the pack check must pass.
 15. Leave the checkout for a new, empty folder outside any checkout, and check
     it as the first workflow release says. Log in there, as in step 5 of the
     first publish, and look. `<id>` is the stage id that the publish job's
     summary and `npm stage list` show.
+
+    PowerShell:
 
     ```powershell
     Set-Location <outside>
@@ -441,6 +497,25 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     Push-Location <staged>
     npm stage download <id>
     Pop-Location
+    tar -tzf <staged>/<tarball> > <staged>/entries.txt
+    tar -tzf <local>/<tarball> > <local>/entries.txt
+    git diff --no-index --exit-code <staged>/entries.txt <local>/entries.txt
+    tar -xzf <staged>/<tarball> -C <staged-files>
+    tar -xzf <local>/<tarball> -C <local-files>
+    git -c core.autocrlf=false diff --no-index --exit-code <staged-files> <local-files>
+    ```
+
+    POSIX shell (bash, zsh):
+
+    ```sh
+    cd <outside>
+    npm prefix
+    npm config get registry
+    npm login
+    npm stage list @mephistopheles4/athanor
+    npm stage view <id> --json
+    mkdir <staged> <staged-files> <local-files>
+    (cd <staged> && npm stage download <id>)
     tar -tzf <staged>/<tarball> > <staged>/entries.txt
     tar -tzf <local>/<tarball> > <local>/entries.txt
     git diff --no-index --exit-code <staged>/entries.txt <local>/entries.txt
@@ -466,9 +541,18 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
       above pass, read the staged tarball's own `package.json`, then the
       checkout's, with the same command:
 
+      PowerShell:
+
       ```powershell
       Get-Content -Raw <staged-files>/package/package.json | ConvertFrom-Json | Select-Object dependencies, optionalDependencies, peerDependencies, bundleDependencies, bundledDependencies, scripts, bin | ConvertTo-Json
       Get-Content -Raw <checkout>/package.json | ConvertFrom-Json | Select-Object dependencies, optionalDependencies, peerDependencies, bundleDependencies, bundledDependencies, scripts, bin | ConvertTo-Json
+      ```
+
+      POSIX shell (bash, zsh):
+
+      ```sh
+      node -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));const o={};for(const k of ['dependencies','optionalDependencies','peerDependencies','bundleDependencies','bundledDependencies','scripts','bin'])o[k]=p[k]??null;console.log(JSON.stringify(o,null,2))" <staged-files>/package/package.json
+      node -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));const o={};for(const k of ['dependencies','optionalDependencies','peerDependencies','bundleDependencies','bundledDependencies','scripts','bin'])o[k]=p[k]??null;console.log(JSON.stringify(o,null,2))" <checkout>/package.json
       ```
 
       The five dependency fields must all be `null`. If any isn't, stop
@@ -479,7 +563,8 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
       in step 13's diff. The registry's own manifest, which a publish sends apart
       from the tarball, is first seen in step 17, after the version is live
       (accepted class "The release and CI supply chain").
-    - Only npm, `tar`, `git` and PowerShell run here: nothing from the repo
+    - Only npm, `tar`, `git`, your shell and, for the JSON read in a POSIX
+      shell, `node -e` with the inline code above run here: nothing from the repo
       or from the extracted folders.
 
     Run this only after the integrity, `tar` and `package.json` checks above
@@ -487,6 +572,8 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     install scripts, git dependencies and URL dependencies all off, and it
     must match the local pack file for file. This covers a tarball that
     `tar` and npm would read differently.
+
+    PowerShell:
 
     ```powershell
     New-Item -ItemType Directory <npm-files>
@@ -498,6 +585,14 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     git -c core.autocrlf=false -c core.filemode=false diff --no-index --exit-code <npm-files>/node_modules/@mephistopheles4/athanor <local-files>/package
     ```
 
+    POSIX shell (bash, zsh):
+
+    ```sh
+    mkdir <npm-files>
+    (cd <npm-files> && npm prefix && npm config get registry && npm install <staged>/<tarball> --ignore-scripts --allow-git=none --allow-remote=none --no-save)
+    git -c core.autocrlf=false -c core.filemode=false diff --no-index --exit-code <npm-files>/node_modules/@mephistopheles4/athanor <local-files>/package
+    ```
+
 
     If anything differs, reject every staged entry with
     `npm stage reject <id>`, log out, and stop. Any other entry is an
@@ -505,7 +600,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     left by a run of yours that failed, as "If a run fails" says.
 16. Approve with two-factor authentication, then log out straight after:
 
-    ```powershell
+    ```sh
     npm stage approve <id>
     npm logout
     npm whoami
@@ -532,7 +627,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     empty folder outside any checkout, checked as in step 15, so that no
     project `.npmrc` picks the registry:
 
-    ```powershell
+    ```sh
     npm view @mephistopheles4/athanor dist-tags --json
     ```
 
@@ -556,7 +651,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     version that went live (not an rc), whose tag is `v<last>`; step 13's
     diff may have used a newer rc's tag:
 
-    ```powershell
+    ```sh
     gh auth status
     ```
 
@@ -573,14 +668,14 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     Check that no release, draft or published, is on the tag. This prints
     nothing when none is:
 
-    ```powershell
+    ```sh
     gh api repos/mephistopheles4/athanor/releases --paginate --jq '.[] | select(.tag_name == "v<version>") | {id, draft, author: .author.login}'
     ```
 
     If it prints anything, see "If a run fails". Otherwise make the release
     as a draft, which makes no Zenodo record:
 
-    ```powershell
+    ```sh
     gh release create v<version> -R mephistopheles4/athanor --draft --verify-tag --title v<version> --generate-notes --notes-start-tag v<last>
     ```
 
@@ -588,7 +683,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     list again: it must print exactly one release, `draft` true, with your
     account as author. Note its `id`, and read it by that id:
 
-    ```powershell
+    ```sh
     gh api repos/mephistopheles4/athanor/releases/<id> --jq '{tag_name, name, draft, author: .author.login, assets: [.assets[].name], body}'
     ```
 
@@ -606,7 +701,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     Once the notes are right, save them to a file outside any checkout, and
     read that file: it is what the publish puts on record.
 
-    ```powershell
+    ```sh
     gh api repos/mephistopheles4/athanor/releases/<id> --jq .body > <read-notes>
     ```
 
@@ -619,15 +714,23 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
     GitHub's own clock, which also stamps `published_at`; the line it prints
     is in UTC, to the second:
 
+    PowerShell:
+
     ```powershell
     gh api -i rate_limit | Select-String '^Date:'
+    ```
+
+    POSIX shell (bash, zsh):
+
+    ```sh
+    gh api -i rate_limit | grep '^Date:'
     ```
 
     Then publish the draft by its id, with
     the tag and the notes you read set in the same call, so that an edit made
     after your read can't reach the record:
 
-    ```powershell
+    ```sh
     gh api -X PATCH repos/mephistopheles4/athanor/releases/<id> -f tag_name=v<version> -f name=v<version> -F body=@<read-notes> -F draft=false --jq '{tag_name, name, draft, author: .author.login, assets: [.assets[].name], published_at}'
     ```
 
@@ -698,7 +801,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
   - **One published release, your own:** read it by its id with the
     publish call's fields:
 
-    ```powershell
+    ```sh
     gh api repos/mephistopheles4/athanor/releases/<id> --jq '{tag_name, name, draft, author: .author.login, assets: [.assets[].name], published_at, body}'
     ```
 
@@ -729,7 +832,7 @@ Every log-out on this page ends with `npm whoami` failing, as in step 16.
 - **If an rc went live on `latest`:** log in as in step 15, move `latest` back
   to the newest stable version, deprecate the rc, and log out as in step 16:
 
-  ```powershell
+  ```sh
   npm dist-tag add @mephistopheles4/athanor@<newest stable> latest
   npm deprecate @mephistopheles4/athanor@<rc version> "<reason>"
   npm logout
@@ -750,7 +853,7 @@ On the owner's machine, `athanor` resolves to a global `npm link` of a
 checkout, which shadows the mise pin until it is unlinked. To test an
 unreleased build, point that link's checkout at the ref you want:
 
-```powershell
+```sh
 git checkout <ref>
 npm ci --ignore-scripts
 node scripts/build.mjs
@@ -760,7 +863,7 @@ Run these in the linked checkout. If the link was ever removed, `npm link`
 makes the checkout the machine's `athanor` again. To go back to the release
 the mise pin names:
 
-```powershell
+```sh
 npm unlink -g @mephistopheles4/athanor
 ```
 

@@ -241,6 +241,17 @@ two-factor approval hold.
 **In scope:** the boundaries above: a shared or remote engine or builder, what
 athanor exposes on the network, and release and CI.
 
+**Engines:** the boundaries hold the same on Docker Desktop (Windows and
+macOS), Docker Engine on Linux, rootful or rootless, Colima and OrbStack. What
+differs is where the engine runs, and that is the machine's: Docker Desktop,
+Colima and OrbStack run it in a VM on the machine, and Docker Engine on Linux
+runs it on the machine itself, so a container that escapes lands in the VM or
+on the host. A rootless engine maps the container's root and its six
+capabilities to the owner's own user. Who can reach the engine's socket is the
+socket's access rules, and an engine others can reach is the shared engine
+above. Podman's Docker API, and any engine not named here, is not tested and
+not modelled.
+
 **Out of scope:**
 
 - **The machine.** Every program, process, account, file and memory made there
@@ -267,7 +278,8 @@ athanor exposes on the network, and release and CI.
   Windows, and on any system when PATH holds a relative entry such as `.`, a
   program file in the repo or the working folder can be started in place of git
   or docker, on the host (ADR 0038).
-- **Third parties relied on:** Docker, Docker Desktop and its VM, git, Node,
+- **Third parties relied on:** Docker and the engine named under Engines,
+  with its VM where it has one, git, Node,
   npm, GitHub, the operating system, and the agent harness and its model
   provider: what athanor prints goes to its caller and, for an agent session,
   on to that provider. The root of trust is the owner's account, the owner's
