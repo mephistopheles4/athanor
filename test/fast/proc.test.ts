@@ -3,17 +3,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { call } from '#dist/proc.js';
+import { call, start } from '#dist/proc.js';
 import { AthanorError } from '#dist/errors.js';
 import { tempDir } from '../helpers.ts';
 
 test('I22 captured output with a multibyte character split across chunks comes back as written', async () => {
-  // Write the two bytes of "é" in separate writes, a pause apart, on both streams.
+  // Write the two bytes of "é" on both streams, the second only once the first
+  // has arrived on each, so they come as separate chunks.
   const script = `
     const [a, b] = [Buffer.from([0xc3]), Buffer.from([0xa9])];
     process.stdout.write(a); process.stderr.write(a);
-    setTimeout(() => { process.stdout.write(b); process.stderr.write(b); }, 100);`;
-  const ended = await call([process.execPath, '-e', script]);
+    process.stdin.once('data', () => { process.stdout.write(b); process.stderr.write(b); process.exit(0); });`;
+  let seen = 0;
+  const { child, done } = start([process.execPath, '-e', script], {
+    stdin: 'pipe',
+    onStdout: () => { if (++seen === 2) child.stdin?.end('go'); },
+    onStderr: () => { if (++seen === 2) child.stdin?.end('go'); },
+  });
+  const ended = await done;
   assert.equal(ended.stdout, 'é');
   assert.equal(ended.stderr, 'é');
 });

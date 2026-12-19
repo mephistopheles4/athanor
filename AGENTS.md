@@ -101,6 +101,19 @@ the hand publish. Then one runner, named tiers, from the repo root:
 - `node scripts/check-source.mjs` — the source check (no shell use). It reads
   every JavaScript and TypeScript source file, not `dist/`.
 
+A test waits for the event, never for a time (ATH-36). It waits with `until`
+or `comes` from `test/wait.ts`, which give up only after 90 seconds and say
+what never came. To show that nothing more happens, it makes a later event
+happen on the same path and checks nothing came first; to show that something
+does not wait, it holds the slow part back (`heldOpen()`, `holdUntil`) instead
+of timing it; and a clock the product reads goes in as an `@internal` option.
+No test sleeps, reads a stopwatch, or sets a deadline of its own, and every
+synchronous child process starts through `bounded`, which fails the test if
+the child runs past its limit. Only the fakes
+pace themselves, through `pace`. `test/fast/test-hygiene.test.ts` refuses a
+break of these rules in any file under `test/`, the runner `test/run.mjs`
+aside, and no file is exempt.
+
 The tests run the compiled output in `dist/`. Each tier first clears `dist/`
 and builds it (`scripts/build.mjs`); a compile error ends the run with
 `result: <tier> fail`. Because each run clears `dist/`, run one test run at a

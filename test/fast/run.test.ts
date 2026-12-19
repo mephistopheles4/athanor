@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync, readdirSync, unlinkSync, statSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, readdirSync, unlinkSync, statSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
@@ -13,7 +13,7 @@ import { said,
   makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, steadyLabels, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles, heldOpen,
 } from '../helpers.ts';
 import type { TarEntry, Fake } from '../helpers.ts';
-import { until } from '../wait.ts';
+import { until, comes } from '../wait.ts';
 
 const runWith = (t: TestContext, repo: string, docker: Fake, extra: RunOptions = {}) =>
   run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix(), ...extra });
@@ -173,7 +173,7 @@ test('C11 V1 a command past the time limit ends with exit 124, no containerExitC
   // The container never ends by itself, so only the host-side timer can end the run.
   const docker = fake(t, { run: heldOpen() });
   const prefix = uniquePrefix();
-  const result = await run({ cwd: repo, docker: docker.docker, prefix, timeLimitSeconds: 1, graceSeconds: 2 });
+  const result = await comes('the run to end at its time limit', run({ cwd: repo, docker: docker.docker, prefix, timeLimitSeconds: 1, graceSeconds: 2 }));
   assert.equal(result.outcome, 'timeout');
   assert.equal(result.exitCode, 124);
   assert.equal('containerExitCode' in result, false);
@@ -193,7 +193,7 @@ test('C12 an interrupt removes the container, frees the slot and returns 130', a
   const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: controller.signal, stderr });
   await until('the container', () => callsOf(docker.calls(), 'run').length > 0);
   controller.abort();
-  const result = await pending;
+  const result = await comes('the run to end', pending);
   assert.equal(result.outcome, 'interrupted');
   assert.equal(result.exitCode, 130);
   assert.equal(readdirSync(join(docker.dir, 'containers')).length, 0, 'the container is gone');
@@ -202,14 +202,22 @@ test('C12 an interrupt removes the container, frees the slot and returns 130', a
   await t.test('an interrupt during the image build returns 130, not a build failure', async (t) => {
     isolate(t);
     const cold = makeRepo(t, { athanor: baseConfig });
-    const d = fake(t, { buildHangMs: 20000, buildGrandchild: true });
+    // The build runs until it is stopped, and leaves a grandchild holding its output
+    // open until the test ends: a run that waited for that output to close would hang.
+    const holdDir = tempDir(undefined, 'athanor-hold-');
+    const grandchildEnds = join(holdDir, 'end');
+    t.after(() => {
+      writeFileSync(grandchildEnds, '');
+      rmSync(holdDir, { recursive: true, force: true, maxRetries: 5 });
+    });
+    const d = fake(t, { buildHoldUntil: heldOpen().holdUntil, buildGrandchild: grandchildEnds });
     const c = new AbortController();
     const lines: string[] = [];
     const waiting = run({ cwd: cold, docker: d.docker, prefix: uniquePrefix(), signal: c.signal, onProgress: (l) => lines.push(l) });
     // The build has its grandchild once the fake has recorded the build call.
     await until('the build to start', () => lines.some((l) => /building/.test(l)) && callsOf(d.calls(), 'build').length > 0);
     c.abort();
-    const r = await waiting;
+    const r = await comes('the run to end after the interrupt, with the grandchild still up', waiting);
     assert.equal(r.outcome, 'interrupted', JSON.stringify(r));
     assert.equal(r.exitCode, 130);
     assert.equal(callsOf(d.calls(), 'run').length, 0);

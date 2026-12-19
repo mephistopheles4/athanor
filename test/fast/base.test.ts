@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +13,7 @@ import type { RunOptions, RunResult } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
 import type { Call, TarEntry } from '../helpers.ts';
 import { said, makeRepo, isolate, fake, uniquePrefix, withCommands, cli, git, writeFiles, callsOf, tempDir, tarNames, gitState } from '../helpers.ts';
-import { until } from '../wait.ts';
+import { until, comes, bounded } from '../wait.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -323,11 +322,11 @@ function intoFreshRepo(t: TestContext, files: Record<string, Buffer>, format = '
   // update-ref --stdin below runs without the helper's committer (see git() in helpers.ts).
   git(dir, ['config', 'user.name', 'athanor-test']);
   git(dir, ['config', 'user.email', 'athanor-test@localhost']);
-  const r = spawnSync('git', ['index-pack', '--stdin'], { cwd: dir, input: files.pack, shell: false });
+  const r = bounded('git', ['index-pack', '--stdin'], { cwd: dir, input: files.pack, shell: false });
   assert.equal(r.status, 0, String(r.stderr));
   const gitDir = join(dir, '.git');
   writeFileSync(join(gitDir, 'shallow'), files.shallow!);
-  const u = spawnSync('git', ['update-ref', '--stdin'], { cwd: dir, input: files.refs, shell: false });
+  const u = bounded('git', ['update-ref', '--stdin'], { cwd: dir, input: files.refs, shell: false });
   assert.equal(u.status, 0, String(u.stderr));
   git(dir, ['symbolic-ref', 'HEAD', 'refs/heads/athanor']);
   git(dir, ['read-tree', files.tree!.toString('utf8').trim()]);
@@ -567,13 +566,13 @@ test('B7 a failure while building the pack exits 125, frees the slot and leaves 
   assert.match(said(result), /pack/);
   assert.equal(callsOf(docker.calls(), 'run').length, 0, 'no container');
   assert.deepEqual(readdirSync(join(home, 'runs')), [], 'no scratch folder is left');
-  const again = await run({ cwd: repo, docker: docker.docker, prefix, name: 'check', signal: AbortSignal.timeout(30_000) });
+  const again = await comes('the second run', run({ cwd: repo, docker: docker.docker, prefix, name: 'check' }));
   assert.equal(again.outcome, 'pass', `the slot was freed: ${JSON.stringify(again)}`);
   assert.equal(again.slot, 1);
   // A folder where the pack file should land, so the step that writes the four files fails.
   const taken = tempDir(t, 'athanor-taken-');
   writeFiles(taken, { 'pack/held': 'x\n' });
-  const files = await run({ cwd: repo, docker: docker.docker, prefix, name: 'check', basePackFolder: taken, signal: AbortSignal.timeout(30_000) });
+  const files = await comes('the run with a taken pack folder', run({ cwd: repo, docker: docker.docker, prefix, name: 'check', basePackFolder: taken }));
   assert.equal(files.exitCode, 125, JSON.stringify(files));
   assert.match(said(files), /could not write the base's pack/);
   assert.equal(said(files).includes(taken), false, 'the message names no path');

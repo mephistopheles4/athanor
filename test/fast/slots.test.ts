@@ -12,7 +12,7 @@ import { run, status } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, ask, askServer, lockPath, lockPort } from '#dist/slots.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, together, waited, heldOpen } from '../helpers.ts';
-import { until } from '../wait.ts';
+import { until, comes } from '../wait.ts';
 
 // Hold a slot from this process with any answer line; returns a closer.
 function holdSlot(t: TestContext, prefix: string, slot: number, line: string) {
@@ -143,13 +143,13 @@ test('MC1 on macOS a held run slot refuses a second holder, and answers on its l
   // On 127.0.0.1 only: the Mac's own network address does not reach the lock.
   const outside = Object.values(networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal);
   assert.ok(outside, 'this host has a network address to try');
-  const reached = await new Promise<boolean>((resolve) => {
+  // The Mac's own address is local, so nothing listening there refuses at once.
+  const reached = await comes('an answer or a refusal on the Mac\'s own address', new Promise<boolean>((resolve) => {
     const socket = net.connect({ host: outside.address, port: lockPort(prefix, 'slot', 1)! });
     const done = (value: boolean) => { socket.destroy(); resolve(value); };
-    socket.setTimeout(3000, () => done(false));
     socket.on('connect', () => done(true));
     socket.on('error', () => done(false));
-  });
+  }));
   assert.equal(reached, false, `the lock answers on ${outside.address}`);
 });
 
@@ -159,8 +159,9 @@ test('MC2 a slot is free within 2 seconds of its holder being hard-killed', { sk
     import { acquire } from ${JSON.stringify(import.meta.resolve('#dist/slots.js'))};
     await acquire({ prefix: ${JSON.stringify(prefix)}, limit: 1, info: { pid: process.pid, started: Date.now(), repo: 'mc' } });
     console.log('ready');
-    setInterval(() => {}, 1 << 30);`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'], shell: false });
+    process.stdin.resume();`;
+  // Its stdin stays open, so it holds the slot until it is killed.
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['pipe', 'pipe', 'inherit'], shell: false });
   t.after(() => child.kill('SIGKILL'));
   await new Promise((resolve, reject) => {
     child.stdout.once('data', resolve);
@@ -200,7 +201,7 @@ test('MC3 with every slot held, another caller is told once, waits, and gets the
   const third = take(undefined, () => { toldAgain++; isWaiting(); });
   await onceWaiting;
   await first?.release();
-  const got = await third;
+  const got = await comes('the wait for a slot to end', third);
   t.after(() => got?.release());
   assert.equal(got?.slot, 1);
   assert.equal(toldAgain, 1);
@@ -280,7 +281,7 @@ test('MC6 on macOS a port another program holds shows as a held slot, with how t
     await until('two notices that the run still waits', () => settled || progress.filter((l) => l.startsWith('still waiting')).length >= 2);
     assert.equal(settled, false, 'the run is still waiting');
     stop.abort();
-    const result = await pending;
+    const result = await comes('the wait for a slot to end', pending);
     assert.equal(result.outcome, 'interrupted');
     assert.equal(result.slot, undefined);
     assert.equal(callsOf(docker.calls(), 'run').length, 0);

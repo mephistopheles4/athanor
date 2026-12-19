@@ -3,17 +3,17 @@
 // One top-level test per acceptance claim.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isolate, tempDir, writeFiles } from '../helpers.ts';
+import { bounded } from '../wait.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const dist = join(root, 'dist');
 const build = join(root, 'scripts', 'build.mjs');
 const sourceCheck = fileURLToPath(new URL('../../scripts/check-source.mjs', import.meta.url));
-const check = (...dirs: string[]) => spawnSync(process.execPath, [sourceCheck, ...dirs], { encoding: 'utf8', shell: false });
+const check = (...dirs: string[]) => bounded(process.execPath, [sourceCheck, ...dirs], { encoding: 'utf8', shell: false });
 
 test('T4 a compile error fails the build of a copy, which clears its dist/ first, and the run ends as a failure; the repo\'s dist/ is untouched', (t) => {
   isolate(t);
@@ -28,7 +28,7 @@ test('T4 a compile error fails the build of a copy, which clears its dist/ first
     'src/planted.ts':"export const planted: number = 'not a number';\n",
     'dist/stale.mjs': 'export {};\n',
   });
-  const r = spawnSync(process.execPath, [build, copy], { encoding: 'utf8', shell: false });
+  const r = bounded(process.execPath, [build, copy], { encoding: 'utf8', shell: false });
   assert.notEqual(r.status, 0, 'the build fails');
   const errors = (r.stdout + r.stderr).match(/^.*error TS\d+.*$/gm) ?? [];
   assert.equal(errors.length, 1, `only the planted error: ${errors.join('\n')}`);
@@ -43,7 +43,7 @@ test('T4 a compile error fails the build of a copy, which clears its dist/ first
   writeFiles(copy, {
     'scripts/build.mjs': `process.argv[2] = ${JSON.stringify(copy)};\nawait import(${JSON.stringify(pathToFileURL(build).href)});\n`,
   });
-  const ran = spawnSync(process.execPath, [join(copy, 'test', 'run.mjs'), 'fast'], { encoding: 'utf8', shell: false });
+  const ran = bounded(process.execPath, [join(copy, 'test', 'run.mjs'), 'fast'], { encoding: 'utf8', shell: false });
   assert.equal(ran.status, 1, 'the run exits non-zero');
   assert.match(ran.stdout + ran.stderr, /planted\.ts.*error TS2322/);
   assert.equal(ran.stdout.trim().split('\n').at(-1), 'result: fast fail');
