@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, dirname, delimiter } from 'node:path';
@@ -13,11 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { tempDir, writeFiles } from '../helpers.ts';
 import { buildTar } from '../tar.ts';
 import type { TarSpec } from '../tar.ts';
-import { CHILD_LIMIT_MS } from '../wait.ts';
+import { bounded } from '../wait.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const script = (name: string) => join(root, 'scripts', name);
-const node = (args: string[], cwd?: string) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
+const node = (args: string[], cwd?: string) => bounded(process.execPath, args, { cwd, encoding: 'utf8', shell: false });
 
 // Builds <dir>/package.tgz from the named entries only, so it holds no
 // directory entry unless one is named. tar runs in <dir> with bare names,
@@ -28,7 +27,7 @@ function tarball(dir: string, files: Record<string, string>, extraEntries: strin
     writeFileSync(join(dir, path), text);
   }
   for (const entry of extraEntries) mkdirSync(join(dir, entry), { recursive: true });
-  const made = spawnSync('tar', ['-czf', 'package.tgz', ...Object.keys(files), ...extraEntries], { cwd: dir, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
+  const made = bounded('tar', ['-czf', 'package.tgz', ...Object.keys(files), ...extraEntries], { cwd: dir, encoding: 'utf8', shell: false });
   assert.equal(made.status, 0, made.stderr);
   return join(dir, 'package.tgz');
 }
@@ -264,7 +263,7 @@ test('F2 the release ref check refuses a tag name that is not v plus the version
     const dir = tempDir(t);
     writeFiles(dir, { 'package.json': JSON.stringify({ version: '0.2.1' }) });
     const env = { ...process.env, GITHUB_REF: 'refs/tags/v0.2.1', GITHUB_REF_NAME: 'v0.2.1', GH_TOKEN: 'planted-secret-value' };
-    const r = spawnSync(process.execPath, [script('check-release-ref.mjs'), '--ref', 'refs/tags/v0.2.0', '--package', join(dir, 'package.json')], { cwd: dir, env, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
+    const r = bounded(process.execPath, [script('check-release-ref.mjs'), '--ref', 'refs/tags/v0.2.0', '--package', join(dir, 'package.json')], { cwd: dir, env, encoding: 'utf8', shell: false });
     assert.equal(r.status, 1, 'the ref argument decides, not GITHUB_REF');
     assert.ok(!(r.stdout + r.stderr).includes('planted-secret-value'));
   });
@@ -294,7 +293,7 @@ const releaseFails = (t: TestContext, yaml: string, line: number, what: RegExp) 
 // no sh skips it by name, and so does macOS: the block reads GNU tar's listing,
 // which the publish job's Ubuntu has, and macOS's tar writes dates another way,
 // so there it refuses every manifest. Linux proves it, in athanor's run and in CI.
-const hasSh = spawnSync('sh', ['-c', 'exit 0'], { shell: false, timeout: CHILD_LIMIT_MS }).status === 0;
+const hasSh = bounded('sh', ['-c', 'exit 0'], { shell: false }).status === 0;
 const noF5 = !hasSh
   ? 'no sh on this host; the block is proven on Linux, in athanor\'s run and in CI'
   : process.platform === 'darwin' && 'the block reads GNU tar\'s listing, not macOS tar\'s; it is proven on Linux, in athanor\'s run and in CI';
@@ -345,7 +344,7 @@ test('F5 publish stops unless the tarball\'s package.json version equals the fil
     // Paths are relative to the folder the block runs in, so a drive letter
     // on a Windows host with sh never reaches tar.
     const env = { PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ''}`, TARBALL: file, REF_NAME: opts.ref ?? 'v0.2.0', DIST_TAG_FILE: 'dist-tag' };
-    const r = spawnSync('sh', ['-c', block], { cwd: dir, env, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
+    const r = bounded('sh', ['-c', block], { cwd: dir, env, encoding: 'utf8', shell: false });
     return { r, distTag: existsSync(join(dir, 'dist-tag')) ? readFileSync(join(dir, 'dist-tag'), 'utf8') : null };
   };
   // It stops for the reason named, so a bad case can't pass by failing early.
@@ -449,7 +448,7 @@ test('F5 publish stops unless the tarball\'s package.json version equals the fil
       writeFileSync(join(dir, 'bin', 'npm'), '#!/bin/sh\nprintf \'%s\\n\' "$*" > "$RUNNER_TEMP/npm-args"\nprintf \'{"@x/y":{"stageId":"stage-1"}}\\n\'\n', { mode: 0o755 });
       if (distTag !== null) writeFileSync(join(dir, 'dist-tag'), distTag);
       const env = { PATH: `${join(dir, 'bin')}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ''}`, RUNNER_TEMP: '..', GITHUB_STEP_SUMMARY: '../summary', DIST_TAG_FILE: '../dist-tag' };
-      const r = spawnSync('sh', ['-c', stage], { cwd: join(dir, 'release'), env, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
+      const r = bounded('sh', ['-c', stage], { cwd: join(dir, 'release'), env, encoding: 'utf8', shell: false });
       const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
       return { r, args: read('npm-args'), summary: read('summary') };
     };

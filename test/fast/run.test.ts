@@ -173,7 +173,7 @@ test('C11 V1 a command past the time limit ends with exit 124, no containerExitC
   // The container never ends by itself, so only the host-side timer can end the run.
   const docker = fake(t, { run: heldOpen() });
   const prefix = uniquePrefix();
-  const result = await run({ cwd: repo, docker: docker.docker, prefix, timeLimitSeconds: 1, graceSeconds: 2 });
+  const result = await comes('the run to end at its time limit', run({ cwd: repo, docker: docker.docker, prefix, timeLimitSeconds: 1, graceSeconds: 2 }));
   assert.equal(result.outcome, 'timeout');
   assert.equal(result.exitCode, 124);
   assert.equal('containerExitCode' in result, false);

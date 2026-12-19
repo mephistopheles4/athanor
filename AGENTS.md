@@ -108,7 +108,8 @@ happen on the same path and checks nothing came first; to show that something
 does not wait, it holds the slow part back (`heldOpen()`, `holdUntil`) instead
 of timing it; and a clock the product reads goes in as an `@internal` option.
 No test sleeps, reads a stopwatch, or sets a deadline of its own, and every
-synchronous child process has a `timeout` (`CHILD_LIMIT_MS`). Only the fakes
+synchronous child process starts through `bounded`, which fails the test if
+the child runs past its limit. Only the fakes
 pace themselves, through `pace`. `test/fast/test-hygiene.test.ts` refuses a
 break of these rules in any file under `test/`, the runner `test/run.mjs`
 aside, and no file is exempt.

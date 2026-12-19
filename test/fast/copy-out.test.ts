@@ -434,11 +434,12 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
   });
 
   await t.test('the time bound runs from the copy\'s start, not from each output', async (t) => {
-    // Two outputs, each held open 1500 ms after its tar, under a 2500 ms bound. A fresh
+    // Two outputs, each held open 2500 ms after its tar, under a 4000 ms bound. A fresh
     // bound per output would let both finish; the bound from the copy's start has at
-    // most 1000 ms left for the second, so it ends it however slow the runner is.
-    const s = scene(t, { outputs: ['one', 'two'], cp: { one: served(buildTar([{ name: 'one/a' }]), { lingerMs: 1500 }), two: served(buildTar([{ name: 'two/b' }]), { lingerMs: 1500 }) } });
-    const { result, calls } = await copy(s, { copyTimeMs: 2500 });
+    // most 1500 ms left for the second, so it ends it however slow the runner is. The
+    // first finishes unless its copy starts more than 1500 ms after the bound does.
+    const s = scene(t, { outputs: ['one', 'two'], cp: { one: served(buildTar([{ name: 'one/a' }]), { lingerMs: 2500 }), two: served(buildTar([{ name: 'two/b' }]), { lingerMs: 2500 }) } });
+    const { result, calls } = await copy(s, { copyTimeMs: 4000 });
     assert.equal(result.outcome, 'error', JSON.stringify(result));
     assert.match(said(result), /took longer/);
     const outputOf = (c: Call): string => c.args[1]!.split('/').at(-1)!;

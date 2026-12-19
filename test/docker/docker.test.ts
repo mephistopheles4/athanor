@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -13,7 +13,7 @@ import { run, status, serve } from '#dist/index.js';
 import type { RunOptions, ServeOptions, Serving } from '#dist/index.js';
 import { ask } from '#dist/slots.js';
 import { said, makeRepo, isolate, uniquePrefix, collector, cli, tempDir, bin } from '../helpers.ts';
-import { until, comes, CHILD_LIMIT_MS } from '../wait.ts';
+import { until, comes, bounded } from '../wait.ts';
 
 const driver = join(dirname(fileURLToPath(import.meta.url)), 'driver.ts');
 const FIXTURE = {
@@ -22,7 +22,7 @@ const FIXTURE = {
 const config = { dockerfile: 'test/Dockerfile', commands: { test: ['sh', '-c', 'echo fixture-ok'] } };
 const builtTags = new Set<string>();
 after(() => {
-  for (const tag of builtTags) spawnSync('docker', ['rmi', '-f', tag], { shell: false, timeout: CHILD_LIMIT_MS });
+  for (const tag of builtTags) bounded('docker', ['rmi', '-f', tag], { shell: false });
 });
 
 function fixtureRepo(t: TestContext, files: Record<string, string> = {}) {
@@ -38,7 +38,7 @@ async function runReal(t: TestContext, repo: string, extra: RunOptions = {}) {
 }
 
 function docker(args: string[]) {
-  return spawnSync('docker', args, { encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
+  return bounded('docker', args, { encoding: 'utf8', shell: false });
 }
 
 function runningCount(prefix: string) {
@@ -426,7 +426,7 @@ test('N9 a test that hits its process limit ends as its own failure, not memory 
 // empty.
 function baseRepo(t: TestContext, commands: Record<string, unknown>, files: Record<string, string> = {}) {
   const repo = makeRepo(t, { athanor: { ...config, commands: { ...config.commands, ...commands } }, files: { ...FIXTURE, ...files } });
-  const g = (args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS }).stdout.trim();
+  const g = (args: string[]) => bounded('git', args, { cwd: repo, encoding: 'utf8', shell: false }).stdout.trim();
   const commit = (file: string, text = `${file}\n`) => {
     writeFileSync(join(repo, file), text);
     g(['add', '--', file]);

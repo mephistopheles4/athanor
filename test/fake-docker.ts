@@ -234,7 +234,8 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       if (scenario.buildGrandchild) {
         // Like the buildx plugin: a child that keeps this process's output open,
         // here until the test writes the file buildGrandchild names (ATH-36).
-        const lives = "const fs = require('fs'); const f = process.argv[1]; const w = fs.watch(require('path').dirname(f), () => { if (fs.existsSync(f)) w.close(); }); if (fs.existsSync(f)) w.close();";
+        // It also ends once that file's folder is gone, so it never outlives the test.
+        const lives = "const fs = require('fs'); const f = process.argv[1]; const dir = require('path').dirname(f); const done = () => fs.existsSync(f) || !fs.existsSync(dir); const w = fs.watch(dir, () => { if (done()) w.close(); }); w.on('error', () => w.close()); if (done()) w.close();";
         spawn(process.execPath, ['-e', lives, scenario.buildGrandchild], { stdio: ['ignore', 'inherit', 'inherit'], shell: false });
       }
       // The build runs until the test writes the file buildHoldUntil names.

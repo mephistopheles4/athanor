@@ -366,7 +366,9 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
     assert.ok(sweep.asked() - before <= 1, `it asked again ${sweep.asked() - before} times after the stop`);
   });
-  // The one retry after the wait is the one the maxServers 1 case counts.
+  // Each try of the locks asks the sweep's holder once, and so does each look for a
+  // sweep while it waits. Without the wait there would be two asks, the try and the
+  // one retry; with it there is at least one more.
   await t.test('maxServers 2: the wait on a sweep that never lets go ends at its limit, and serve exits 125', async (t) => {
     const home = isolate(t);
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
@@ -377,7 +379,7 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     const result = await comes('the wait to end at its limit', serveIn(t, repo, fake(t), { prefix, sweepWaitMs: 1500 }).result);
     assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
     assert.match(said(result), /all 2 servers are in use/);
-    assert.ok(sweep.asked() >= 2, `it asked the sweep's holder again while it waited (${sweep.asked()} times)`);
+    assert.ok(sweep.asked() >= 3, `it asked the sweep's holder again while it waited (${sweep.asked()} times)`);
   });
 });
 

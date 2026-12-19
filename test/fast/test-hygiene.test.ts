@@ -29,28 +29,17 @@ function sources(): { name: string; text: string }[] {
 
 // Names put together here, so this file does not match its own rules.
 const word = (...parts: string[]): string => parts.join('');
-const TIMER = new RegExp(`\\b(${word('set', 'Timeout')}|${word('set', 'Interval')})\\b|${word('node:', 'timers')}|${word('AbortSignal', '.timeout')}|${word('Atomics', '.wait')}`);
-const STOPWATCH = new RegExp(`${word('performance', '.now')}|\\b${word('hr', 'time')}\\b`);
-const NOW = word('Date', '.now()').replace(/[.()]/g, '\\$&');
+const TIMER = new RegExp(`\\b(${word('set', 'Timeout')}|${word('set', 'Interval')})\\b|${word('node:ti', 'mers')}|['"]${word('tim', 'ers')}(/promises)?['"]|${word('AbortSignal', '.timeout')}|${word('Atomics', '.wait')}`);
+const STOPWATCH = new RegExp(`${word('performance', '.now')}|\\b${word('hr', 'time')}\\b|${word('process', '.uptime')}`);
+// The clock read either way: Date.now() or new Date().getTime().
+const NOW = `(?:${word('Date', '.now()').replace(/[.()]/g, '\\$&')}|${word('new Date()', '.getTime()').replace(/[.()]/g, '\\$&')})`;
 const CLOCK_COMPARED = new RegExp(`${NOW}\\s*[<>]|[<>]=?\\s*${NOW}`);
 const SHARED = new RegExp(`\\b(function|const|let|var)\\s+(${word('un', 'til')}|${word('co', 'mes')}|${word('pa', 'ce')})\\b`);
 const PACE_IN_TEST = new RegExp(`import\\s*\\{[^}]*\\b${word('pa', 'ce')}\\b[^}]*\\}\\s*from\\s*'[^']*wait\\.ts'`);
 
-// Each call of a synchronous child-process function, to its closing bracket.
-function syncCalls(text: string): string[] {
-  const calls: string[] = [];
-  const start = new RegExp(`\\b(${word('spawn', 'Sync')}|${word('execFile', 'Sync')}|${word('exec', 'Sync')})\\(`, 'g');
-  for (let m = start.exec(text); m; m = start.exec(text)) {
-    let depth = 0;
-    let i = m.index + m[0].length - 1;
-    for (; i < text.length; i++) {
-      if (text[i] === '(') depth++;
-      else if (text[i] === ')' && --depth === 0) break;
-    }
-    calls.push(text.slice(m.index, i + 1));
-  }
-  return calls;
-}
+// A synchronous child process started anywhere but through bounded in test/wait.ts,
+// which ends it at a limit and fails the test if it ran that long.
+const SYNC_CHILD = new RegExp(`\\b(${word('spawn', 'Sync')}|${word('execFile', 'Sync')}|${word('exec', 'Sync')})\\b`);
 
 // What each file breaks, one line each.
 function problems(name: string, text: string): string[] {
@@ -63,16 +52,15 @@ function problems(name: string, text: string): string[] {
   at(STOPWATCH, 'reads a stopwatch; check the order of events or count the work');
   at(CLOCK_COMPARED, 'compares the clock with a moment, a wait loop or deadline of its own; use until or comes');
   // A difference from a clock read kept in a name: an elapsed time.
-  const kept = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*${NOW}`, 'g'))].map((m) => m[1]!);
+  const kept = [...text.matchAll(new RegExp(`\\b(\\w+)\\s*=\\s*${NOW}`, 'g'))].map((m) => m[1]!);
   for (const k of kept) at(new RegExp(`${NOW}\\s*-\\s*${k}\\b`), `measures time elapsed since ${k}; check the order of events or count the work`);
   lines.forEach((l, i) => {
-    for (const m of l.matchAll(/\btimeout:\s*([\d_]+)/g)) {
-      if (Number(m[1]!.replaceAll('_', '')) < 60_000) out.push(`${name}:${i + 1} sets a timeout under 60 s; a hang limit is about ten times the slowest pass measured: ${l.trim()}`);
+    // A literal of 60 s or more, or one of the shared limits; a name or a sum could hide a short one.
+    for (const m of l.matchAll(/\btimeout:\s*(?!(?:CHILD_LIMIT_MS|WAIT_LIMIT_MS)\b)([\w.]+)/g)) {
+      if (!/^[\d_]+$/.test(m[1]!) || Number(m[1]!.replaceAll('_', '')) < 60_000) out.push(`${name}:${i + 1} sets a timeout under 60 s; a hang limit is about ten times the slowest pass measured: ${l.trim()}`);
     }
   });
-  for (const call of syncCalls(text)) {
-    if (!/\btimeout\b/.test(call)) out.push(`${name}: a synchronous child process with no timeout, which can hang the file for ever: ${call.split('\n')[0]!.trim()}`);
-  }
+  at(SYNC_CHILD, 'starts a synchronous child process of its own; use bounded from test/wait.ts, which fails a child that runs past its limit');
   at(SHARED, 'copies a shared wait; import it from test/wait.ts');
   if (/\.test\.ts$/.test(name)) at(PACE_IN_TEST, 'uses the fakes\' pace in a test; wait for the event with until or comes');
   return out;
@@ -87,22 +75,31 @@ test('ATH-36 the scan refuses each way of racing a clock, and passes a wait on t
   const T = word('set', 'Timeout');
   const refused = [
     `await new Promise((r) => ${T}(r, 50));`,
-    `import { ${T} as sleep } from '${word('node:', 'timers')}/promises';`,
+    `import { ${T} as sleep } from '${word('node:ti', 'mers')}/promises';`,
     `const s = ${word('AbortSignal', '.timeout')}(1500);`,
     `const ms = ${word('performance', '.now')}();`,
     `while (${word('Date', '.now()')} < end) {}`,
     `const began = ${word('Date', '.now()')};\nassert.ok(${word('Date', '.now()')} - began < 3000);`,
     `test('x', { timeout: ${word('2', '0000')} }, () => {});`,
     `const r = ${word('spawn', 'Sync')}('git', ['status'], { shell: false });`,
+    `const r = ${word('spawn', 'Sync')}('git', ['status'], { shell: false, timeout: 120_000 });`,
+    `const out = ${word('execFile', 'Sync')}('git', ['status']);`,
     `async function ${word('un', 'til')}() {}`,
+    `while (${word('new Date()', '.getTime()')} < end) {}`,
+    `if (${word('process', '.uptime')}() > 5) {}`,
+    `let began;\nbegan = ${word('Date', '.now()')};\nconst took = ${word('Date', '.now()')} - began;`,
+    `const SHORT = 2000;\ntest('x', { ${word('time', 'out')}: SHORT }, () => {});`,
+    `test('x', { ${word('time', 'out')}: 5e3 }, () => {});`,
+    `const { ${T} } = require('${word('tim', 'ers')}');`,
   ];
   for (const text of refused) assert.notDeepEqual(problems('x.test.ts', text), [], text);
   assert.notDeepEqual(problems('x.test.ts', `import { ${word('pa', 'ce')} } from '../wait.ts';`), []);
   const passed = [
     `await until('the container', () => callsOf(docker.calls(), 'run').length > 0);`,
-    `const r = ${word('spawn', 'Sync')}('git', ['status'], { shell: false, timeout: 120_000 });`,
+    `const r = bounded('git', ['status'], { encoding: 'utf8' });`,
     `const before = ${word('Date', '.now()')};\nassert.ok(lastAt >= before);`,
     `test('x', { timeout: 120_000 }, () => {});`,
+    `const r = run('x', { timeout: WAIT_LIMIT_MS });`,
   ];
   for (const text of passed) assert.deepEqual(problems('x.test.ts', text), [], text);
 });
