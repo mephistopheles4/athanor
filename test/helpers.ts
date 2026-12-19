@@ -13,7 +13,7 @@ import { run } from '#dist/index.js';
 import { testPrograms } from '#dist/proc.js';
 import { fakeDocker as fakeDockerProgram } from './fake-docker.ts';
 import type { RunResult } from '#dist/index.js';
-import { until } from './wait.ts';
+import { until, CHILD_LIMIT_MS } from './wait.ts';
 
 // A refusal as the user reads it: the message, then its way out (ATH-25).
 // Fails when the refusal names no next step.
@@ -36,6 +36,8 @@ function strippedFake(): string {
     process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
     fakeDockerJs = join(dir, 'fake-docker.mjs');
     writeFileSync(fakeDockerJs, stripTypeScriptTypes(readFileSync(fakeDocker, 'utf8')));
+    // The fake's one import that is not a type.
+    writeFileSync(join(dir, 'wait.ts'), readFileSync(join(here, 'wait.ts')));
   }
   return fakeDockerJs;
 }
@@ -77,7 +79,7 @@ export function cli(args: string[], { cwd, env = {}, input }: { cwd?: string; en
 const COMMITTER = { GIT_COMMITTER_NAME: 'athanor-test', GIT_COMMITTER_EMAIL: 'athanor-test@localhost' };
 
 export function git(cwd: string, args: string[], env: Record<string, string> = {}): string {
-  const r = spawnSync('git', args, { cwd, env: { ...COMMITTER, ...process.env, ...env }, encoding: 'utf8', shell: false });
+  const r = spawnSync('git', args, { cwd, env: { ...COMMITTER, ...process.env, ...env }, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
   return r.stdout;
 }

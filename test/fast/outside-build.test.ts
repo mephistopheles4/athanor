@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { run } from '#dist/index.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, tarFile, tarNames } from '../helpers.ts';
 import type { Call, TarEntry } from '../helpers.ts';
+import { CHILD_LIMIT_MS } from '../wait.ts';
 
 const bareRepo = (t: TestContext, files: Record<string, string> = {}) => makeRepo(t, { files });
 const buildTar = (calls: Call[]): TarEntry[] => callsOf(calls, 'build').at(-1)!.tar!;
@@ -116,7 +117,7 @@ test('OC7 a path that leaves the configuration folder, and a link inside a confi
     isolate(t);
     const repo = bareRepo(t);
     const { folder, file } = sideConfig(t, { dockerfile: inConfig('image/Dockerfile') });
-    assert.equal(spawnSync('mkfifo', [join(folder, 'image', 'pipe')], { shell: false }).status, 0);
+    assert.equal(spawnSync('mkfifo', [join(folder, 'image', 'pipe')], { shell: false, timeout: CHILD_LIMIT_MS }).status, 0);
     await refused(t, repo, file, /image\/pipe.*not a regular file or folder/);
   });
 });

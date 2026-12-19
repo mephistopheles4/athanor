@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type { TarEntry } from './helpers.ts';
-
+// Its one clock: how long a step of the fake takes (ATH-36).
+import { pace } from './wait.ts';
 
 // What one call of the fake reads and writes: a process's own, or, in the
 // test's own process (ATH-14), the streams of the stand-in child.
@@ -48,11 +49,7 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
   const fileFor = (base: string, name: string | undefined): string => join(base, encodeURIComponent(String(name)) + '.json');
   const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'));
   // A wait that a kill ends early, as a killed process stops waiting.
-  const sleep = (ms: number): Promise<void> => new Promise((r) => {
-    if (killed()) return r();
-    const timer = setTimeout(r, ms);
-    io.signal?.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true });
-  });
+  const sleep = (ms: number): Promise<void> => (killed() ? Promise.resolve() : pace(ms, io.signal));
 
   function readStdin(): Promise<Buffer> {
     return new Promise((resolve) => {
@@ -235,10 +232,13 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       const entries = readTar(input);
       record({ tar: entries });
       if (scenario.buildGrandchild) {
-        // Like the buildx plugin: a child that keeps this process's output open.
-        spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: ['ignore', 'inherit', 'inherit'], shell: false });
+        // Like the buildx plugin: a child that keeps this process's output open,
+        // here until the test writes the file buildGrandchild names (ATH-36).
+        const lives = "const fs = require('fs'); const f = process.argv[1]; const w = fs.watch(require('path').dirname(f), () => { if (fs.existsSync(f)) w.close(); }); if (fs.existsSync(f)) w.close();";
+        spawn(process.execPath, ['-e', lives, scenario.buildGrandchild], { stdio: ['ignore', 'inherit', 'inherit'], shell: false });
       }
-      if (scenario.buildHangMs) await sleep(scenario.buildHangMs);
+      // The build runs until the test writes the file buildHoldUntil names.
+      if (scenario.buildHoldUntil) while (!existsSync(scenario.buildHoldUntil)) { if (killed()) return 137; await sleep(25); }
       if (scenario.buildFails) { console.error('ERROR: failed to solve: process did not complete successfully'); return 1; }
       if (scenario.loadRequired && !args.includes('--load')) {
         console.error('WARNING: No output specified with docker-container driver. Build result will only remain in the build cache.');
@@ -374,13 +374,6 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       if (plan.marker) io.stderr.write(workLines + 'athanor-boot-ok\n');
       if (plan.stdout) io.stdout.write(plan.stdout);
       if (plan.stderr) io.stderr.write(plan.stderr);
-      if (plan.hangMs) {
-        const until = Date.now() + plan.hangMs;
-        while (Date.now() < until) {
-          if (killed() || !existsSync(path)) return 137; // killed, or removed with rm -f
-          await sleep(25);
-        }
-      }
       // Held until the test writes plan.holdUntil, so a test can look while it runs (ATH-36).
       if (plan.holdUntil) {
         while (!existsSync(plan.holdUntil)) {
@@ -420,13 +413,13 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     // Real Docker takes a while to make the container and seed its volumes.
     if (plan.startDelayMs) await sleep(plan.startDelayMs);
     // Or until the test writes plan.startHoldUntil, whatever happens meanwhile (ATH-36).
-    if (plan.startHoldUntil) while (!existsSync(plan.startHoldUntil)) await sleep(25);
+    if (plan.startHoldUntil) while (!existsSync(plan.startHoldUntil) && !killed()) await sleep(25);
     writeFileSync(path, JSON.stringify({ name, labels, image, running: true, ...(hostPort ? { hostPort: Number(hostPort) } : {}) }));
     if (plan.marker) io.stderr.write('athanor-boot-ok\n');
     if (plan.stdout) io.stdout.write(plan.stdout);
     if (plan.stderr) io.stderr.write(plan.stderr);
-    const until = plan.exitAfterMs !== undefined ? Date.now() + plan.exitAfterMs : Infinity;
-    while (Date.now() < until) {
+    // Up for exitAfterMs, counted in the fake's own steps of 25 ms.
+    for (let left = plan.exitAfterMs ?? Infinity; left > 0; left -= 25) {
       if (killed() || !existsSync(path)) return 137; // killed, or removed with rm -f
       if (stdinEnded) { rmSync(path, { force: true }); return 137; }
       await sleep(25);

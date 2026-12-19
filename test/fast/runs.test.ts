@@ -12,7 +12,7 @@ import type { RunResult, RunFile } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, lockPath } from '#dist/slots.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, cli, tempDir, heldOpen } from '../helpers.ts';
-import { until } from '../wait.ts';
+import { until, CHILD_LIMIT_MS, comes } from '../wait.ts';
 
 // Short intervals, so no test waits long (ADR 0003).
 const times = { heartbeatMs: 200, writeMs: 100, liveMs: 1500 };
@@ -130,7 +130,7 @@ test('WH3 status names the phase of a run that holds no slot yet', async (t) => 
     const home = isolate(t);
     const prefix = uniquePrefix();
     const repo = makeRepo(t, { athanor: baseConfig });
-    const docker = fake(t, { buildHangMs: 20000 });
+    const docker = fake(t, { buildHoldUntil: heldOpen().holdUntil });
     const stop = new AbortController();
     t.after(() => stop.abort());
     const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: stop.signal, runFileTimes: times });
@@ -198,14 +198,14 @@ test('WH5 with a limit of 1 and three runs, status shows one holder and two wait
   const lines = statusLines(s);
   assert.ok(lines.some((l) => l.startsWith('waiting 1: ')) && lines.some((l) => l.startsWith('waiting 2: ')), lines.join('\n'));
   release();
-  await Promise.all(pending);
+  await comes('the queued runs to end', Promise.all(pending));
 });
 
 test('WH6 slots go in arrival order, and a waiter whose heartbeat stopped is passed over once it is 15 seconds old', async (t) => {
   await t.test('arrival order', async (t) => {
     const { pending, ended, release } = await queued(t, 3);
     release();
-    const results = await Promise.all(pending);
+    const results = await comes('the queued runs to end', Promise.all(pending));
     assert.deepEqual(results.map((r) => r.outcome), ['pass', 'pass', 'pass']);
     assert.deepEqual(ended, [0, 1, 2]);
   });
@@ -226,7 +226,7 @@ test('WH6 slots go in arrival order, and a waiter whose heartbeat stopped is pas
     await until('the run to wait behind the live waiter', () => lines, (l) => l.some((x) => /waiting for a free run slot: .*1 run ahead of this one/.test(x)));
     assert.equal(callsOf(docker.calls(), 'run').length, 0, 'it left the free slot to the earlier waiter while it was live');
     clock = beat + 15000;
-    const result = await pending;
+    const result = await comes('the queued runs to end', pending);
     assert.equal(result.outcome, 'pass', 'and passed it over once its heartbeat was 15 s old');
     assert.equal(callsOf(docker.calls(), 'run').length, 1);
   });
@@ -334,7 +334,7 @@ test('WH11 a run file gone stale shows as ended without cleaning up; the next ru
 
 test('WH12 a live run whose caller has ended is flagged with a NEXT: line, and athanor stops nothing', async (t) => {
   const home = isolate(t);
-  const gone = spawnSync(process.execPath, ['-e', 'process.exit(0)']).pid!;
+  const gone = spawnSync(process.execPath, ['-e', 'process.exit(0)'], { timeout: CHILD_LIMIT_MS }).pid!;
   writeRunFile(home, { parentPid: gone, phase: 'running', waitingSince: undefined, slot: 1 });
   const docker = fake(t);
   const s = await status({ docker: docker.docker, prefix: uniquePrefix() });

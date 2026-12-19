@@ -9,6 +9,7 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../helpers.ts';
+import { CHILD_LIMIT_MS } from '../wait.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const hook = join(root, '.claude', 'hooks', 'athanor-guard.mjs');
@@ -30,7 +31,7 @@ function fakeAthanor(dir: string): string {
 
 function runHook(input: unknown, path: string, cwd?: string): string {
   const env = { ...process.env, PATH: path, Path: path };
-  const r = spawnSync(process.execPath, [hook], { input: JSON.stringify(input), env, cwd, encoding: 'utf8', shell: false });
+  const r = spawnSync(process.execPath, [hook], { input: JSON.stringify(input), env, cwd, encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
   assert.equal(r.status, 0, 'the hook always exits 0');
   assert.equal(r.stderr, '');
   return r.stdout;
@@ -73,19 +74,19 @@ test('H2 everything else passes in silence: no athanor, the docker tier, a named
     'node scripts/check-source.mjs',
   ]) assert.equal(runHook(call(command), path), '', command);
   assert.equal(runHook({ tool_name: 'Read', tool_input: { command: 'node test/run.mjs fast' } }, path), '');
-  const r = spawnSync(process.execPath, [hook], { input: 'not json', encoding: 'utf8', shell: false });
+  const r = spawnSync(process.execPath, [hook], { input: 'not json', encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
 });
 
 test('H3 the runner takes --host-fallback=<reason> on the fast tier only, prints it, and refuses a bad reason without echoing it', (t) => {
-  const runs = (...args: string[]) => spawnSync(process.execPath, [runner, ...args], { encoding: 'utf8', shell: false });
+  const runs = (...args: string[]) => spawnSync(process.execPath, [runner, ...args], { encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
   // A copy with no build script beside it prints the reason, then fails at
   // the build, so this repo's dist/ is never rebuilt under the running tests.
   const copy = join(tempDir(t), 'test', 'run.mjs');
   mkdirSync(dirname(copy));
   copyFileSync(runner, copy);
-  const ok = spawnSync(process.execPath, [copy, 'fast', '--host-fallback=docker is stopped'], { encoding: 'utf8', shell: false });
+  const ok = spawnSync(process.execPath, [copy, 'fast', '--host-fallback=docker is stopped'], { encoding: 'utf8', shell: false, timeout: CHILD_LIMIT_MS });
   assert.match(ok.stdout, /^host fallback: docker is stopped$/m);
   for (const [args, why] of [
     [['fast', '--host-fallback'], /after =/],

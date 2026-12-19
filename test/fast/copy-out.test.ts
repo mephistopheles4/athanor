@@ -14,7 +14,7 @@ import { parseArgs } from '#dist/cli.js';
 import type { Call } from '../helpers.ts';
 import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands, heldOpen } from '../helpers.ts';
 import { buildTar } from '../tar.ts';
-import { until } from '../wait.ts';
+import { until, comes } from '../wait.ts';
 import type { TarSpec } from '../tar.ts';
 
 const mutation = (outputs: unknown) => ({ test: ['true'], mutation: { argv: ['npx', 'stryker', 'run'], outputs } });
@@ -404,7 +404,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
     const pending = copy(s, { signal: controller.signal });
     await waitFor(s, 'run');
     controller.abort();
-    const { result, calls } = await pending;
+    const { result, calls } = await comes('the run to end', pending);
     assert.equal(result.outcome, 'interrupted', JSON.stringify(result));
     assert.equal(callsOf(calls, 'cp').length, 0);
     assert.equal(existsSync(s.dir), false);
@@ -416,7 +416,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
     const pending = copy(s, { signal: controller.signal });
     await waitFor(s, 'cp');
     controller.abort();
-    const { result, calls } = await pending;
+    const { result, calls } = await comes('the run to end', pending);
     assert.equal(result.outcome, 'interrupted', JSON.stringify(result));
     assert.equal(existsSync(s.dir), false);
     assert.ok(callsOf(calls, 'rm').some((c) => c.args.at(-1) === idOfSlot(s.prefix)));

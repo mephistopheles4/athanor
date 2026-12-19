@@ -205,7 +205,7 @@ test('E4 Checks before the container: each exits 125 with its message and starts
       if (row.file) writeFileSync(join(repo, row.file), 'x');
       const docker = fake(t, row.scenario);
       const run = serveIn(t, repo, docker, row.port === undefined ? {} : { port: row.port });
-      const result = await run.result;
+      const result = await comes('the serve to end', run.result);
       assert.equal(result.exitCode, 125, JSON.stringify(result));
       assert.equal(result.outcome, 'error');
       assert.match(said(result), row.says);
@@ -228,7 +228,7 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
     assert.equal(serving.url, `http://127.0.0.1:${serving.port}/`);
     assert.equal(serving.server, 'dev');
     run.abort();
-    const result = await run.result;
+    const result = await comes('the serve to end', run.result);
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
     assert.match(out.text(), /listening/);
     assert.deepEqual(containerFiles(docker), []);
@@ -250,7 +250,7 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
   await t.test('a server that exits while the stop is handled still ends stopped 130', async (t) => {
     const docker = fake(t, { rmFails: true, serve: { exitAfterMs: 400, exitCode: 3 } });
     const run = serveIn(t, repo, docker, { onServing: () => run.abort() });
-    const result = await run.result;
+    const result = await comes('the serve to end', run.result);
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
   });
   for (const row of [{ name: 'the start marker still comes, so ranMs is reported', serve: {}, ranMs: true }, { name: 'with no start marker, ranMs is left out', serve: { marker: false }, ranMs: false }]) {
@@ -283,7 +283,7 @@ test('E6 End: each way a server ends has its outcome, and the container goes wit
       const repo = serverRepo(t);
       const docker = fake(t, { serve: row.serve });
       const run = serveIn(t, repo, docker, { portPollMs: 500 });
-      const result = await run.result;
+      const result = await comes('the serve to end', run.result);
       assert.deepEqual([result.outcome, result.exitCode], [row.outcome, row.exitCode], JSON.stringify(result));
       if (row.outcome === 'error') assert.equal(result.ranMs, undefined, 'the container never started');
       else assert.equal(typeof result.ranMs, 'number');
@@ -327,7 +327,7 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     assert.ok((result.waitedMs ?? 0) < 1000, 'the run did not wait');
     a.abort();
     b.abort();
-    await Promise.all([a.result, b.result]);
+    await comes('the serve to end', Promise.all([a.result, b.result]));
   });
   await t.test('maxServers 2: a serve that starts during another\'s slow sweep waits for it and gets the free lock', async (t) => {
     const home = isolate(t);
@@ -341,14 +341,14 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     const sweeping = (): boolean => dockerA.calls().some((c) => c.args.includes('inspect') && c.args.at(-1) === `${prefix}-server-2`);
     await until('A to begin its sweep', sweeping);
     const b = serveIn(t, repo, dockerB, { prefix });
-    await Promise.all([a.ready, b.ready]);
+    await comes('both serves to be ready', Promise.all([a.ready, b.ready]));
     const results = [a.serving(), b.serving()];
     if (!b.serving()) assert.fail(`B did not serve: ${(await b.result).message}`);
     assert.ok(a.serving(), 'A serves');
     assert.deepEqual(results.map((s) => s!.lock).sort(), [1, 2]);
     a.abort();
     b.abort();
-    await Promise.all([a.result, b.result]);
+    await comes('the serve to end', Promise.all([a.result, b.result]));
   });
   await t.test('maxServers 2: a stop while waiting on a sweep ends stopped 130, at once', async (t) => {
     const home = isolate(t);
@@ -362,7 +362,7 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     await until('the serve to wait on the sweep', sweep.asked, (n) => n >= 2);
     const before = sweep.asked();
     waiting.abort();
-    const result = await waiting.result;
+    const result = await comes('the serve to end', waiting.result);
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
     assert.ok(sweep.asked() - before <= 1, `it asked again ${sweep.asked() - before} times after the stop`);
   });
