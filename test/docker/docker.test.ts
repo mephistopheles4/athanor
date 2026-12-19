@@ -140,10 +140,13 @@ test('WH8 a real container carries the run\'s labels, and status reads them back
   const pending = runReal(t, repo, { prefix, command: ['sleep', '600'], owner: 'lead-1', signal: stop.signal });
   const name = `${prefix}-slot-1`;
   let labels: Record<string, string> = {};
-  await until('the container to start', () => {
-    const r = docker(['inspect', '--format', '{{json .Config.Labels}}', name]);
-    if (r.status === 0) labels = JSON.parse(r.stdout) ?? {};
-    return r.status === 0;
+  // Inspect answers once the container exists, which can be before it runs; status
+  // is read once Docker says it is running.
+  await until('the container to run', () => {
+    const r = docker(['inspect', '--format', '{{.State.Running}} {{json .Config.Labels}}', name]);
+    if (r.status !== 0 || !r.stdout.startsWith('true ')) return false;
+    labels = JSON.parse(r.stdout.slice('true '.length)) ?? {};
+    return true;
   });
   const s = await status({ prefix });
   stop.abort();
