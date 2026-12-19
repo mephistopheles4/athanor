@@ -13,6 +13,7 @@ import type { RunResult, RunFile } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, lockPath } from '#dist/slots.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, cli } from '../helpers.ts';
+import { until } from '../wait.ts';
 
 // Short intervals, so no test waits long (ADR 0003).
 const times = { heartbeatMs: 200, writeMs: 100, liveMs: 1500 };
@@ -22,16 +23,6 @@ const runFiles = (home: string): RunFile[] => {
   try { names = readdirSync(join(home, 'runs')); } catch { return []; }
   return names.filter((n) => /^[0-9a-f]{16}\.json$/.test(n)).map((n) => JSON.parse(readFileSync(join(home, 'runs', n), 'utf8')));
 };
-
-async function until<T>(what: string, get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 10000): Promise<T> {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await get();
-    if (ok(v)) return v;
-    if (Date.now() > end) assert.fail(`timed out waiting for ${what}: ${JSON.stringify(v)}`);
-    await sleep(50);
-  }
-}
 
 // A run file another process might have left, written by hand.
 function writeRunFile(home: string, fields: Partial<RunFile>): RunFile {
@@ -206,7 +197,7 @@ test('WH5 with a limit of 1 and three runs, status shows one holder and two wait
   await Promise.all(pending);
 });
 
-test('WH6 slots go in arrival order, and a waiter whose heartbeat stopped is passed over within the live time', { timeout: 30000 }, async (t) => {
+test('WH6 slots go in arrival order, and a waiter whose heartbeat stopped is passed over once it is 15 seconds old', async (t) => {
   await t.test('arrival order', async (t) => {
     const { pending, ended } = await queued(t, 3);
     const results = await Promise.all(pending);
@@ -219,13 +210,20 @@ test('WH6 slots go in arrival order, and a waiter whose heartbeat stopped is pas
     // An earlier waiter that no longer writes its heartbeat; every slot is free.
     const repo = makeRepo(t, { athanor: baseConfig });
     const docker = fake(t);
-    const beat = Date.now();
+    // The queue reads a hand clock (ADR 0003): the waiter's last heartbeat is 1 s
+    // old until the test moves the clock to 15 s past it. This run's own heartbeats
+    // come later than that beat, so the run itself stays live at both times.
+    const beat = Date.now() - 1000;
     writeRunFile(home, { waitingSince: beat - 60000, heartbeatAt: beat });
-    const result = await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix(), runFileTimes: { ...times, liveMs: 3000 } });
-    assert.equal(result.outcome, 'pass');
-    const at = callsOf(docker.calls(), 'run')[0]!.at!;
-    assert.ok(at >= beat + 3000 - 100, `it left the free slot to the earlier waiter while it was live (${at - beat} ms)`);
-    assert.ok(at < beat + 3000 + 2500, `and passed it over once its heartbeat was stale (${at - beat} ms)`);
+    let clock = beat + 1000;
+    const lines: string[] = [];
+    const pending = run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix(), runFileTimes: { ...times, liveMs: 15000 }, now: () => clock, onProgress: (l) => lines.push(l) });
+    await until('the run to wait behind the live waiter', () => lines, (l) => l.some((x) => /waiting for a free run slot: .*1 run ahead of this one/.test(x)));
+    assert.equal(callsOf(docker.calls(), 'run').length, 0, 'it left the free slot to the earlier waiter while it was live');
+    clock = beat + 15000;
+    const result = await pending;
+    assert.equal(result.outcome, 'pass', 'and passed it over once its heartbeat was 15 s old');
+    assert.equal(callsOf(docker.calls(), 'run').length, 1);
   });
 });
 

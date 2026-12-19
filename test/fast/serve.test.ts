@@ -12,7 +12,9 @@ import { collector, gitState, cli, steadyLabels } from '../helpers.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { serveCommand } from '#dist/cli.js';
 import type { Fake, RepoOptions } from '../helpers.ts';
-import { askServer, tryServerLock } from '#dist/slots.js';
+import { askServer, tryServerLock, lockPath } from '#dist/slots.js';
+import net from 'node:net';
+import { until } from '../wait.ts';
 
 const server = { argv: ['node', 'server.js'], port: 4321 };
 const withServers = (servers: unknown) => ({ ...baseConfig, servers });
@@ -256,7 +258,7 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
     await t.test(`a signal before Docker has made the container ends serve: ${row.name}`, async (t) => {
       const docker = fake(t, { serve: row.serve });
       const run = serveIn(t, repo, docker);
-      await until(() => serverRuns(docker).length === 1, 5000, 'docker run to start');
+      await until('docker run to start', () => serverRuns(docker).length === 1);
       run.abort();
       const result = await Promise.race([run.result, sleep(10_000).then(() => 'hung' as const)]);
       assert.notEqual(result, 'hung', 'serve ended after the signal');
@@ -293,21 +295,16 @@ test('E6 End: each way a server ends has its outcome, and the container goes wit
 });
 
 test('E7 The limit: a full machine refuses at once, two servers get two locks, and a server holds no run slot', async (t) => {
-  await t.test('maxServers 1: the second serve exits 125 within 3 seconds', async (t) => {
+  await t.test('maxServers 1: with the lock held, serve tries once more and exits 125', async (t) => {
     const home = isolate(t);
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 1 }));
     const repo = serverRepo(t);
     const prefix = uniquePrefix();
-    const first = serveIn(t, repo, fake(t), { prefix });
-    await first.ready;
-    const began = Date.now();
+    const held = await countingLock(t, prefix, 1, 1);
     const second = await serveIn(t, repo, fake(t), { prefix }).result;
-    assert.ok(Date.now() - began < 3000, 'within 3 seconds');
-    assert.ok(Date.now() - began >= 1000, 'after one retry');
     assert.deepEqual([second.outcome, second.exitCode], ['error', 125]);
     assert.match(said(second), /all 1 servers are in use/);
-    first.abort();
-    await first.result;
+    assert.equal(held.asked(), 2, 'it asked the holder on its first try and on its one retry');
   });
   await t.test('maxServers 2: locks 1 and 2 and two container names; no run slot is held', async (t) => {
     const home = isolate(t);
@@ -341,7 +338,7 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     const dockerB = fake(t);
     const a = serveIn(t, repo, dockerA, { prefix });
     const sweeping = (): boolean => dockerA.calls().some((c) => c.args.includes('inspect') && c.args.at(-1) === `${prefix}-server-2`);
-    for (const until = Date.now() + 20_000; !sweeping(); await sleep(20)) assert.ok(Date.now() < until, 'A began its sweep');
+    await until('A to begin its sweep', sweeping);
     const b = serveIn(t, repo, dockerB, { prefix });
     await Promise.all([a.ready, b.ready]);
     const results = [a.serving(), b.serving()];
@@ -365,15 +362,16 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
     const repo = serverRepo(t);
     const prefix = uniquePrefix();
-    await holdWithSweep(t, prefix);
-    const waiting = serveIn(t, repo, fake(t), { prefix });
-    // Past the one retry, so only the wait on the sweep keeps it going.
-    await sleep(2000);
-    const stoppedAt = Date.now();
+    await countingLock(t, prefix, 1, 2);
+    const sweep = await countingLock(t, prefix, 2, 2, { sweep: true });
+    // A wait on the sweep far longer than the test, so only the stop can end it.
+    const waiting = serveIn(t, repo, fake(t), { prefix, sweepWaitMs: 3_600_000 });
+    await until('the serve to wait on the sweep', sweep.asked, (n) => n >= 2);
+    const before = sweep.asked();
     waiting.abort();
     const result = await waiting.result;
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
-    assert.ok(Date.now() - stoppedAt < 1000, 'ended within a second of the stop');
+    assert.ok(sweep.asked() - before <= 1, `it asked again ${sweep.asked() - before} times after the stop`);
   });
   await t.test('maxServers 2: the wait on a sweep that never lets go ends at its limit, then one retry and 125', async (t) => {
     const home = isolate(t);
@@ -578,10 +576,24 @@ test('E9 status and prune: a server shows in status, an unheld container is an o
   });
 });
 
-async function until(check: () => boolean, withinMs: number, what: string): Promise<void> {
-  const end = Date.now() + withinMs;
-  while (!check()) {
-    if (Date.now() > end) throw new Error('timed out waiting for ' + what);
-    await sleep(20);
-  }
+// Server lock n, held by this test, answering as a serve's holder does and
+// counting how often it is asked (ATH-36). A serve asks every holder once each
+// time it finds no free lock, so the count is the number of its tries.
+async function countingLock(t: TestContext, prefix: string, n: number, limit: number, extra: Record<string, unknown> = {}): Promise<{ asked: () => number }> {
+  const address = lockPath(prefix, n, 'server');
+  assert.ok(address !== null);
+  let asked = 0;
+  const holder = net.createServer((socket) => {
+    asked++;
+    socket.on('error', () => {});
+    socket.end(JSON.stringify({ server: n, limit, pid: process.pid, started: Date.now(), repo: 'x', name: 'other', ...extra }) + '\n');
+  });
+  await new Promise<void>((resolve, reject) => {
+    holder.once('error', reject);
+    // Two calls because listen's types take a path or a port object, not either.
+    if (typeof address === 'string') holder.listen(address, resolve);
+    else holder.listen(address, resolve);
+  });
+  t.after(() => new Promise<void>((r) => holder.close(() => r())));
+  return { asked: () => asked };
 }

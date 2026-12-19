@@ -67,6 +67,8 @@ export interface RunOptions {
   waitNoticeMs?: number;
   /** @internal For tests (ADR 0003): how often the run file is written, and when a heartbeat is stale. */
   runFileTimes?: RunFileTimes;
+  /** @internal For tests (ADR 0003, ATH-36): the clock the queue reads when it asks whether a waiter's heartbeat is live, in milliseconds since 1970. */
+  now?: () => number;
   /** @internal For tests (ADR 0003): the time limit, in seconds. */
   timeLimitSeconds?: number;
   /** @internal For tests (ADR 0003): the grace the in-container timer adds, in seconds. */
@@ -343,15 +345,16 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     const runsAhead = (n: number): string => `${n === 0 ? 'no run' : n === 1 ? '1 run' : `${n} runs`} ahead of this one`;
     let place: number | undefined;
     let notice: ReturnType<typeof setInterval> | undefined;
+    const now = options.now ?? Date.now;
     try {
       slot = await acquire({
         prefix,
         limit,
         signal: waitStop.signal,
         info: { pid: process.pid, started: Date.now(), repo: basename(root), run: record.id },
-        mayTake: () => ahead(home, record.id, times.liveMs) === 0,
+        mayTake: () => ahead(home, record.id, times.liveMs, now()) === 0,
         onWait: () => {
-          place = ahead(home, record.id, times.liveMs);
+          place = ahead(home, record.id, times.liveMs, now());
           onProgress(`waiting for a free run slot: all ${limit} are in use, ${runsAhead(place)}. athanor status shows who holds them.`);
           notice = setInterval(() => {
             onProgress(`still waiting for a free run slot after ${span(Date.now() - waitStart)}: all ${limit} are in use, ${runsAhead(place ?? 0)}.`);
@@ -360,7 +363,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
         },
         onRound: () => {
           if (place === undefined) return;
-          const n = ahead(home, record.id, times.liveMs);
+          const n = ahead(home, record.id, times.liveMs, now());
           if (n !== place) {
             place = n;
             onProgress(`waiting for a free run slot: the queue moved, ${runsAhead(n)}.`);

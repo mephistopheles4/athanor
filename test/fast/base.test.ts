@@ -14,6 +14,7 @@ import type { RunOptions, RunResult } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
 import type { Call, TarEntry } from '../helpers.ts';
 import { said, makeRepo, isolate, fake, uniquePrefix, withCommands, cli, git, writeFiles, callsOf, tempDir, tarNames, gitState } from '../helpers.ts';
+import { until } from '../wait.ts';
 
 async function runIn(t: TestContext, repo: string, extra: RunOptions = {}) {
   const docker = fake(t);
@@ -539,16 +540,15 @@ test('B9 a run with a base leaves the repo as it was and no scratch folder behin
   // The copy of the history goes as soon as the stream is written, while the container still runs.
   const folder = tempDir(t, 'athanor-pack-');
   writeFileSync(join(folder, 'keep.txt'), 'kept\n');
-  const hanging = fake(t, { run: { hangMs: 1500 } });
+  // The container runs until the test lets it end.
+  const release = join(tempDir(t, 'athanor-hold-'), 'release');
+  const hanging = fake(t, { run: { holdUntil: release } });
   const running = run({ cwd: repo, docker: hanging.docker, prefix: uniquePrefix(), name: 'check', basePackFolder: folder });
   let done = false;
   void running.then(() => { done = true; });
-  const deadline = Date.now() + 20_000;
-  while (existsSync(join(folder, 'pack')) || callsOf(hanging.calls(), 'run').length === 0) {
-    assert.ok(Date.now() < deadline, 'the pack is removed once streamed');
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await until('the pack to be removed once streamed', () => !existsSync(join(folder, 'pack')) && callsOf(hanging.calls(), 'run').length > 0);
   assert.equal(done, false, 'the pack went before the run ended');
+  writeFileSync(release, '');
   assert.equal((await running).outcome, 'pass');
   assert.ok(existsSync(join(folder, 'keep.txt')), 'only the four files are removed, not the folder they were written in');
 });

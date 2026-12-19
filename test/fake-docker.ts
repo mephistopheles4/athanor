@@ -381,6 +381,13 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
           await sleep(25);
         }
       }
+      // Held until the test writes plan.holdUntil, so a test can look while it runs (ATH-36).
+      if (plan.holdUntil) {
+        while (!existsSync(plan.holdUntil)) {
+          if (killed() || !existsSync(path)) return 137;
+          await sleep(25);
+        }
+      }
       if (!existsSync(path)) return 137;
       finish(path, plan.exitCode, plan.oom === true);
       return plan.exitCode;

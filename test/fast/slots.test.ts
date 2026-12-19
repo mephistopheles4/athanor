@@ -13,6 +13,7 @@ import { run, status } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, ask, askServer, lockPath, lockPort } from '#dist/slots.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, together, waited } from '../helpers.ts';
+import { until } from '../wait.ts';
 
 // Hold a slot from this process with any answer line; returns a closer.
 function holdSlot(t: TestContext, prefix: string, slot: number, line: string) {
@@ -69,7 +70,7 @@ test('C13 status lists the limit and its source, each holder, and every athanor 
   const done = new AbortController();
   t.after(() => done.abort());
   const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: done.signal });
-  while (callsOf(docker.calls(), 'run').length === 0) await new Promise((r) => setTimeout(r, 50));
+  await until('the container', () => callsOf(docker.calls(), 'run').length > 0);
   docker.addContainer(`${prefix}-slot-3`, { 'athanor.slot': '3' });
   await holdSlot(t, prefix, 2, 'not json\n');
   const runsBefore = callsOf(docker.calls(), 'run').length;

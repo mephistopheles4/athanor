@@ -14,6 +14,7 @@ import { parseArgs } from '#dist/cli.js';
 import type { Call } from '../helpers.ts';
 import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands } from '../helpers.ts';
 import { buildTar } from '../tar.ts';
+import { until } from '../wait.ts';
 import type { TarSpec } from '../tar.ts';
 
 const mutation = (outputs: unknown) => ({ test: ['true'], mutation: { argv: ['npx', 'stryker', 'run'], outputs } });
@@ -394,7 +395,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
   }
 
   const waitFor = async (s: Scene, verb: string): Promise<void> => {
-    for (let i = 0; i < 200 && callsOf(s.docker.calls(), verb).length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    await until(`a docker ${verb} call`, () => callsOf(s.docker.calls(), verb).length > 0);
   };
 
   await t.test('interrupted while the test runs', async (t) => {
@@ -433,19 +434,16 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
   });
 
   await t.test('the time bound runs from the copy\'s start, not from each output', async (t) => {
-    const first = served(buildTar([{ name: 'one/a' }]), { lingerMs: 1500 });
-    // The same run with a second output that is simply missing: the cost of everything but the wait.
-    const baseline = scene(t, { outputs: ['one', 'two'], cp: { one: first } });
-    const base = Date.now();
-    assert.equal((await copy(baseline, { copyTimeMs: 2500 })).result.outcome, 'pass');
-    const baseMs = Date.now() - base;
-    // The second output hangs. From the copy's start the bound ends it 1000 ms after the first output; a fresh bound would end it 2500 ms after.
-    const s = scene(t, { outputs: ['one', 'two'], cp: { one: first, two: { hang: true } } });
-    const started = Date.now();
-    const { result } = await copy(s, { copyTimeMs: 2500 });
+    // Two outputs, each held open 1500 ms after its tar, under a 2500 ms bound. A fresh
+    // bound per output would let both finish; the bound from the copy's start has at
+    // most 1000 ms left for the second, so it ends it however slow the runner is.
+    const s = scene(t, { outputs: ['one', 'two'], cp: { one: served(buildTar([{ name: 'one/a' }]), { lingerMs: 1500 }), two: served(buildTar([{ name: 'two/b' }]), { lingerMs: 1500 }) } });
+    const { result, calls } = await copy(s, { copyTimeMs: 2500 });
     assert.equal(result.outcome, 'error', JSON.stringify(result));
     assert.match(said(result), /took longer/);
-    assert.ok(Date.now() - started - baseMs < 1750, 'the second output did not get a fresh 2500 ms');
+    const outputOf = (c: Call): string => c.args[1]!.split('/').at(-1)!;
+    assert.deepEqual(callsOf(calls, 'cp').filter((c) => !c.finished).map(outputOf), ['one', 'two'], 'both outputs were asked for');
+    assert.deepEqual(callsOf(calls, 'cp').filter((c) => c.finished).map(outputOf), ['one'], 'the first finished, and the bound ended the second');
   });
 
   await t.test('a cp failing with an ssh login in its text gives a message without the login', async (t) => {

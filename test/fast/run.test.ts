@@ -13,6 +13,10 @@ import { said,
   makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, steadyLabels, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles,
 } from '../helpers.ts';
 import type { TarEntry, Fake } from '../helpers.ts';
+import { until } from '../wait.ts';
+
+// A container that runs until it is stopped: the file it waits for is never written.
+const heldOpen = (t: TestContext) => ({ holdUntil: join(tempDir(t, 'athanor-hold-'), 'never') });
 
 
 const runWith = (t: TestContext, repo: string, docker: Fake, extra: RunOptions = {}) =>
@@ -170,17 +174,14 @@ test('C10 a run removes its slot\'s leftover athanor container before starting i
 test('C11 V1 a command past the time limit ends with exit 124, no containerExitCode, and its container is gone', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { hangMs: 20000 } });
+  // The container never ends by itself, so only the host-side timer can end the run.
+  const docker = fake(t, { run: heldOpen(t) });
   const prefix = uniquePrefix();
   const result = await run({ cwd: repo, docker: docker.docker, prefix, timeLimitSeconds: 1, graceSeconds: 2 });
-  const ended = Date.now();
   assert.equal(result.outcome, 'timeout');
   assert.equal(result.exitCode, 124);
   assert.equal('containerExitCode' in result, false);
-  // Timed from the fake's run call, just after the host-side timer starts, so the snapshot and image build don't count (issue 32).
-  const runCall = callsOf(docker.calls(), 'run')[0];
-  assert.ok(ended - runCall.at! < 10000, 'ended by the host-side timer, well before the 20 second hang');
-  const args = runCall.args;
+  const args = callsOf(docker.calls(), 'run')[0]!.args;
   assert.ok(args.includes('ATHANOR_GRACE_LIMIT=3'), 'the in-container timer is the limit plus the grace');
   assert.equal(readdirSync(join(docker.dir, 'containers')).length, 0, 'the container is gone');
 });
@@ -188,17 +189,15 @@ test('C11 V1 a command past the time limit ends with exit 124, no containerExitC
 test('C12 an interrupt removes the container, frees the slot and returns 130', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { hangMs: 20000 } });
+  // The container never ends by itself, so only the interrupt can end the run.
+  const docker = fake(t, { run: heldOpen(t) });
   const prefix = uniquePrefix();
   const controller = new AbortController();
   const stderr = collector();
   const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: controller.signal, stderr });
-  while (callsOf(docker.calls(), 'run').length === 0) await new Promise((r) => setTimeout(r, 50));
-  await new Promise((r) => setTimeout(r, 300));
-  const abortedAt = Date.now();
+  await until('the container', () => callsOf(docker.calls(), 'run').length > 0);
   controller.abort();
   const result = await pending;
-  assert.ok(Date.now() - abortedAt < 5000, 'the interrupt stops the container promptly');
   assert.equal(result.outcome, 'interrupted');
   assert.equal(result.exitCode, 130);
   assert.equal(readdirSync(join(docker.dir, 'containers')).length, 0, 'the container is gone');
@@ -211,12 +210,10 @@ test('C12 an interrupt removes the container, frees the slot and returns 130', a
     const c = new AbortController();
     const lines: string[] = [];
     const waiting = run({ cwd: cold, docker: d.docker, prefix: uniquePrefix(), signal: c.signal, onProgress: (l) => lines.push(l) });
-    while (!lines.some((l) => /building/.test(l))) await new Promise((r) => setTimeout(r, 50));
-    await new Promise((r) => setTimeout(r, 300));
-    const at = Date.now();
+    // The build has its grandchild once the fake has recorded the build call.
+    await until('the build to start', () => lines.some((l) => /building/.test(l)) && callsOf(d.calls(), 'build').length > 0);
     c.abort();
     const r = await waiting;
-    assert.ok(Date.now() - at < 5000, 'promptly');
     assert.equal(r.outcome, 'interrupted', JSON.stringify(r));
     assert.equal(r.exitCode, 130);
     assert.equal(callsOf(d.calls(), 'run').length, 0);
