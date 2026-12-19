@@ -31,8 +31,10 @@ function sources(): { name: string; text: string }[] {
 const word = (...parts: string[]): string => parts.join('');
 const TIMER = new RegExp(`\\b(${word('set', 'Timeout')}|${word('set', 'Interval')})\\b|${word('node:ti', 'mers')}|['"]${word('tim', 'ers')}(/promises)?['"]|${word('AbortSignal', '.timeout')}|${word('Atomics', '.wait')}`);
 const STOPWATCH = new RegExp(`${word('performance', '.now')}|\\b${word('hr', 'time')}\\b|${word('process', '.uptime')}`);
+// Text matched as itself: every character a pattern gives a meaning is escaped.
+const literal = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 // The clock read either way: Date.now() or new Date().getTime().
-const NOW = `(?:${word('Date', '.now()').replace(/[.()]/g, '\\$&')}|${word('new Date()', '.getTime()').replace(/[.()]/g, '\\$&')})`;
+const NOW = `(?:${literal(word('Date', '.now()'))}|${literal(word('new Date()', '.getTime()'))})`;
 const CLOCK_COMPARED = new RegExp(`${NOW}\\s*[<>]|[<>]=?\\s*${NOW}`);
 const SHARED = new RegExp(`\\b(function|const|let|var)\\s+(${word('un', 'til')}|${word('co', 'mes')}|${word('pa', 'ce')})\\b`);
 const PACE_IN_TEST = new RegExp(`import\\s*\\{[^}]*\\b${word('pa', 'ce')}\\b[^}]*\\}\\s*from\\s*'[^']*wait\\.ts'`);
