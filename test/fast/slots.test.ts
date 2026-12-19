@@ -8,11 +8,10 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join, basename } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { run, status } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, ask, askServer, lockPath, lockPort } from '#dist/slots.js';
-import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, together, waited } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, together, waited, heldOpen } from '../helpers.ts';
 import { until } from '../wait.ts';
 
 // Hold a slot from this process with any answer line; returns a closer.
@@ -66,7 +65,7 @@ test('C13 status lists the limit and its source, each holder, and every athanor 
   const prefix = uniquePrefix();
   const repo = makeRepo(t, { athanor: baseConfig });
   // The run holds its slot until the checks are done, and is then interrupted.
-  const docker = fake(t, { run: { hangMs: 20000 } });
+  const docker = fake(t, { run: heldOpen() });
   const done = new AbortController();
   t.after(() => done.abort());
   const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: done.signal });
@@ -114,6 +113,12 @@ test('C13 status lists the limit and its source, each holder, and every athanor 
 
 const mac = process.platform === 'darwin';
 const mine = () => ({ pid: process.pid, started: Date.now(), repo: 'mc' });
+// Waits for a slot for at most `rounds` rounds of the wait (ATH-36), and stops there.
+function waitRounds(prefix: string, limit: number, rounds: number): Promise<Awaited<ReturnType<typeof acquire>>> {
+  const stop = new AbortController();
+  let seen = 0;
+  return acquire({ prefix, limit, info: mine(), signal: stop.signal, onRound: () => { if (++seen >= rounds) stop.abort(); } });
+}
 // The pid slot n's holder answers with. On macOS another program could hold a
 // test's port, so a held or waiting check first checks whose answer it is.
 async function holderPid(prefix: string, slot: number): Promise<number | undefined> {
@@ -121,7 +126,7 @@ async function holderPid(prefix: string, slot: number): Promise<number | undefin
   return asked.held ? asked.answer?.pid : undefined;
 }
 
-test('MC1 on macOS a held run slot refuses a second holder, and answers on its loopback port', { skip: !mac && 'the loopback port lock is macOS only', timeout: 20000 }, async (t) => {
+test('MC1 on macOS a held run slot refuses a second holder, and answers on its loopback port', { skip: !mac && 'the loopback port lock is macOS only' }, async (t) => {
   const prefix = uniquePrefix();
   const held = await acquire({ prefix, limit: 1, info: mine() });
   t.after(() => held?.release());
@@ -134,7 +139,7 @@ test('MC1 on macOS a held run slot refuses a second holder, and answers on its l
     socket.on('error', reject);
   });
   assert.equal(JSON.parse(line).pid, process.pid);
-  assert.equal(await acquire({ prefix, limit: 1, info: mine(), signal: AbortSignal.timeout(1500) }), null);
+  assert.equal(await waitRounds(prefix, 1, 2), null, 'a second holder gets no slot in two rounds');
   // On 127.0.0.1 only: the Mac's own network address does not reach the lock.
   const outside = Object.values(networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal);
   assert.ok(outside, 'this host has a network address to try');
@@ -148,7 +153,7 @@ test('MC1 on macOS a held run slot refuses a second holder, and answers on its l
   assert.equal(reached, false, `the lock answers on ${outside.address}`);
 });
 
-test('MC2 a slot is free within 2 seconds of its holder being hard-killed', { skip: process.platform === 'win32' && 'macOS and Linux; the probe covers the Windows pipe', timeout: 20000 }, async (t) => {
+test('MC2 a slot is free within 2 seconds of its holder being hard-killed', { skip: process.platform === 'win32' && 'macOS and Linux; the probe covers the Windows pipe' }, async (t) => {
   const prefix = uniquePrefix();
   const script = `
     import { acquire } from ${JSON.stringify(import.meta.resolve('#dist/slots.js'))};
@@ -165,34 +170,34 @@ test('MC2 a slot is free within 2 seconds of its holder being hard-killed', { sk
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.kill('SIGKILL');
   await exited;
-  const next = await acquire({ prefix, limit: 1, info: mine(), signal: AbortSignal.timeout(2000) });
+  // The wait tries once a second, so three tries span the 2 seconds.
+  const next = await waitRounds(prefix, 1, 3);
   t.after(() => next?.release());
   assert.equal(next?.slot, 1);
 });
 
-test('MC3 with every slot held, another caller is told once, waits, and gets the slot that is released', { timeout: 30000 }, async (t) => {
+test('MC3 with every slot held, another caller is told once, waits, and gets the slot that is released', async (t) => {
   const prefix = uniquePrefix();
-  const take = (signal?: AbortSignal, onWait?: () => void) => acquire({ prefix, limit: 2, info: mine(), signal, onWait });
+  const take = (signal?: AbortSignal, onWait?: () => void, onRound?: () => void) => acquire({ prefix, limit: 2, info: mine(), signal, onWait, onRound });
   const first = await take();
   const second = await take();
   t.after(async () => { await first?.release(); await second?.release(); });
   assert.equal(await holderPid(prefix, 1), process.pid);
   assert.equal(await holderPid(prefix, 2), process.pid);
 
+  // Three rounds of the wait, each finding both slots held, then a stop.
   const stop = new AbortController();
-  let settled = false;
   let told = 0;
-  const waiting = take(stop.signal, () => { told++; }).finally(() => { settled = true; });
-  await sleep(2500);
-  assert.equal(settled, false, 'it has no slot while both are held');
-  stop.abort();
-  assert.equal(await waiting, null);
+  let rounds = 0;
+  const waiting = take(stop.signal, () => { told++; }, () => { if (++rounds === 3) stop.abort(); });
+  assert.equal(await waiting, null, 'it has no slot while both are held');
+  assert.equal(rounds, 3);
   assert.equal(told, 1);
 
   let toldAgain = 0;
   let isWaiting: () => void = () => {};
   const onceWaiting = new Promise<void>((resolve) => { isWaiting = resolve; });
-  const third = take(AbortSignal.timeout(10000), () => { toldAgain++; isWaiting(); });
+  const third = take(undefined, () => { toldAgain++; isWaiting(); });
   await onceWaiting;
   await first?.release();
   const got = await third;
@@ -244,7 +249,7 @@ test('MC6 on macOS a port another program holds shows as a held slot, with how t
     }
   });
 
-  await t.test('a plain listener on a slot\'s port holds it, and a run waits', { skip: !mac && 'the loopback port lock is macOS only', timeout: 30000 }, async (t) => {
+  await t.test('a plain listener on a slot\'s port holds it, and a run waits', { skip: !mac && 'the loopback port lock is macOS only' }, async (t) => {
     isolate(t, { ATHANOR_MAX_RUNS: '1' });
     const prefix = uniquePrefix();
     const port = lockPort(prefix, 'slot', 1)!;
@@ -269,10 +274,10 @@ test('MC6 on macOS a port another program holds shows as a held slot, with how t
     const stop = new AbortController();
     const progress: string[] = [];
     let settled = false;
-    const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: stop.signal, onProgress: (l) => progress.push(l) })
+    // The minute between notices shortened to a second, about one round of the wait (ADR 0003).
+    const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: stop.signal, waitNoticeMs: 1000, onProgress: (l) => progress.push(l) })
       .finally(() => { settled = true; });
-    while (!settled && !waited(progress)) await sleep(50);
-    await sleep(2500);
+    await until('two notices that the run still waits', () => settled || progress.filter((l) => l.startsWith('still waiting')).length >= 2);
     assert.equal(settled, false, 'the run is still waiting');
     stop.abort();
     const result = await pending;

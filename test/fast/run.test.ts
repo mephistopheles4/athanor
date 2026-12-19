@@ -10,14 +10,10 @@ import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
 import { ask } from '#dist/slots.js';
 import { said,
-  makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, steadyLabels, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles,
+  makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, steadyLabels, collector, tarFile, tarNames, gitState, git, tempDir, writeFiles, heldOpen,
 } from '../helpers.ts';
 import type { TarEntry, Fake } from '../helpers.ts';
 import { until } from '../wait.ts';
-
-// A container that runs until it is stopped: the file it waits for is never written.
-const heldOpen = (t: TestContext) => ({ holdUntil: join(tempDir(t, 'athanor-hold-'), 'never') });
-
 
 const runWith = (t: TestContext, repo: string, docker: Fake, extra: RunOptions = {}) =>
   run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix(), ...extra });
@@ -175,7 +171,7 @@ test('C11 V1 a command past the time limit ends with exit 124, no containerExitC
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });
   // The container never ends by itself, so only the host-side timer can end the run.
-  const docker = fake(t, { run: heldOpen(t) });
+  const docker = fake(t, { run: heldOpen() });
   const prefix = uniquePrefix();
   const result = await run({ cwd: repo, docker: docker.docker, prefix, timeLimitSeconds: 1, graceSeconds: 2 });
   assert.equal(result.outcome, 'timeout');
@@ -190,7 +186,7 @@ test('C12 an interrupt removes the container, frees the slot and returns 130', a
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });
   // The container never ends by itself, so only the interrupt can end the run.
-  const docker = fake(t, { run: heldOpen(t) });
+  const docker = fake(t, { run: heldOpen() });
   const prefix = uniquePrefix();
   const controller = new AbortController();
   const stderr = collector();

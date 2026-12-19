@@ -13,6 +13,7 @@ import { run, status, serve } from '#dist/index.js';
 import type { RunOptions, ServeOptions, Serving } from '#dist/index.js';
 import { ask } from '#dist/slots.js';
 import { said, makeRepo, isolate, uniquePrefix, collector, cli, tempDir, bin } from '../helpers.ts';
+import { until, comes } from '../wait.ts';
 
 const driver = join(dirname(fileURLToPath(import.meta.url)), 'driver.ts');
 const FIXTURE = {
@@ -23,8 +24,6 @@ const builtTags = new Set<string>();
 after(() => {
   for (const tag of builtTags) spawnSync('docker', ['rmi', '-f', tag], { shell: false });
 });
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 function fixtureRepo(t: TestContext, files: Record<string, string> = {}) {
   return makeRepo(t, { athanor: config, files: { ...FIXTURE, ...files } });
@@ -55,15 +54,6 @@ function startDriver(options: Record<string, unknown>) {
   child.stderr.on('data', (d) => (err += d));
   const done = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal, out, err })));
   return { child, done, err: () => err };
-}
-
-async function until(check: () => unknown, timeoutMs: number, what: string): Promise<void> {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    if (await check()) return;
-    await sleep(200);
-  }
-  throw new Error(`timed out waiting for ${what}`);
 }
 
 test('C1 a run builds the image, runs the command, streams output and exits with its code', async (t) => {
@@ -120,14 +110,17 @@ test('C7 U6 the container gets the memory, CPU, process and privilege limits', a
   isolate(t);
   const prefix = uniquePrefix();
   const repo = fixtureRepo(t);
-  const pending = runReal(t, repo, { prefix, command: ['sleep', '6'] });
+  // The container runs until the test has looked at it, then the run is stopped.
+  const stop = new AbortController();
+  const pending = runReal(t, repo, { prefix, command: ['sleep', '600'], signal: stop.signal });
   const name = `${prefix}-slot-1`;
   let inspected: any;
-  await until(() => {
+  await until('the container to start', () => {
     const r = docker(['inspect', '--format', '{{json .HostConfig}}', name]);
     if (r.status === 0) inspected = JSON.parse(r.stdout);
     return r.status === 0;
-  }, 120000, 'the container to start');
+  });
+  stop.abort();
   await pending;
   assert.equal(inspected.Memory, 2 * 1024 ** 3);
   assert.equal(inspected.MemorySwap, 2 * 1024 ** 3);
@@ -142,15 +135,18 @@ test('WH8 a real container carries the run\'s labels, and status reads them back
   isolate(t);
   const prefix = uniquePrefix();
   const repo = fixtureRepo(t);
-  const pending = runReal(t, repo, { prefix, command: ['sleep', '6'], owner: 'lead-1' });
+  // The container runs until the test has looked at it, then the run is stopped.
+  const stop = new AbortController();
+  const pending = runReal(t, repo, { prefix, command: ['sleep', '600'], owner: 'lead-1', signal: stop.signal });
   const name = `${prefix}-slot-1`;
   let labels: Record<string, string> = {};
-  await until(() => {
+  await until('the container to start', () => {
     const r = docker(['inspect', '--format', '{{json .Config.Labels}}', name]);
     if (r.status === 0) labels = JSON.parse(r.stdout) ?? {};
     return r.status === 0;
-  }, 120000, 'the container to start');
+  });
   const s = await status({ prefix });
+  stop.abort();
   await pending;
   const own = Object.fromEntries(Object.entries(labels).filter(([k]) => k.startsWith('athanor.')));
   assert.deepEqual(Object.keys(own).sort(), ['athanor.owner', 'athanor.repo', 'athanor.run', 'athanor.slot', 'athanor.started']);
@@ -169,7 +165,7 @@ test('C8 with the default limit, three runs never have more than two containers 
   const progress: string[][] = [[], [], []];
   let midStatus;
   const runs = progress.map((lines) => runReal(t, repo, { prefix, command: ['sleep', '3'], onProgress: (l) => lines.push(l) }));
-  await until(() => runningCount(prefix) === 2, 60000, 'two containers to run');
+  await until('two containers to run', () => runningCount(prefix) === 2);
   midStatus = await status({ prefix });
   const results = await Promise.all(runs);
   assert.equal(progress.filter((l) => l.some((x) => /waiting for a free run slot/.test(x))).length, 1);
@@ -198,10 +194,10 @@ test('K4 a test that switches user is still ended by the in-container time limit
   t.after(() => { docker(['rm', '-f', `${prefix}-slot-1`]); });
   // The orphan case of C11 with a test that switched user: keep the timings in step with it.
   const killed = startDriver({ cwd: repo, prefix, home, command: ['su-exec', '1000', 'sleep', '600'], timeLimitSeconds: 3, graceSeconds: 2 });
-  await until(() => runningCount(prefix) === 1, 60000, 'the container to start');
+  await until('the container to start', () => runningCount(prefix) === 1);
   killed.child.kill('SIGKILL');
   await killed.done;
-  await until(() => runningCount(prefix) === 0, 30000, 'the orphan to end itself, far short of the sleep');
+  await until('the orphan to end itself, far short of the sleep', () => runningCount(prefix) === 0);
 });
 
 test('C10 a hard-killed caller frees its slot, and the next run removes the old container first', async (t) => {
@@ -210,7 +206,7 @@ test('C10 a hard-killed caller frees its slot, and the next run removes the old 
   const repo = fixtureRepo(t);
   await runReal(t, repo);
   const killed = startDriver({ cwd: repo, prefix, home, maxRuns: 1, command: ['sleep', '60'] });
-  await until(() => runningCount(prefix) === 1, 60000, 'the first container');
+  await until('the first container', () => runningCount(prefix) === 1);
   killed.child.kill('SIGKILL');
   await killed.done;
   assert.equal((await ask(prefix, 1)).held, false, 'the slot is free after the hard kill');
@@ -236,13 +232,12 @@ test('C11 the time limit ends a run with 124, and a hard-killed caller\'s contai
   assert.equal(docker(['ps', '-a', '--filter', `name=^${prefix}-slot-`, '-q']).stdout.trim(), '', 'the container is gone');
 
   const prefix2 = uniquePrefix();
-  const killed = startDriver({ cwd: repo, prefix: prefix2, home, command: ['sleep', '120'], timeLimitSeconds: 3, graceSeconds: 2 });
-  await until(() => runningCount(prefix2) === 1, 60000, 'the container to start');
-  const startedAt = Date.now();
+  const killed = startDriver({ cwd: repo, prefix: prefix2, home, command: ['sleep', '600'], timeLimitSeconds: 3, graceSeconds: 2 });
+  await until('the container to start', () => runningCount(prefix2) === 1);
   killed.child.kill('SIGKILL');
   await killed.done;
-  await until(() => runningCount(prefix2) === 0, 30000, 'the orphan to end itself');
-  assert.ok(Date.now() - startedAt <= 15000, 'it ended within the time limit plus the grace, with slack');
+  // The sleep is longer than the wait's limit, so only the in-container timer ends it in time.
+  await until('the orphan to end itself, far short of the sleep', () => runningCount(prefix2) === 0);
   docker(['rm', '-f', `${prefix2}-slot-1`]);
 });
 
@@ -251,17 +246,16 @@ test('C12 Ctrl-C to the CLI removes the container, frees the slot and exits 130 
   const home = isolate(t);
   const repo = fixtureRepo(t);
   await runReal(t, repo);
-  const child = spawn(process.execPath, [bin, 'run', '--json', '--', 'sleep', '60'], { cwd: repo, env: { ...process.env, ATHANOR_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+  const child = spawn(process.execPath, [bin, 'run', '--json', '--', 'sleep', '600'], { cwd: repo, env: { ...process.env, ATHANOR_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
   let out = '';
   let err = '';
   child.stdout.on('data', (c) => (out += c));
   child.stderr.on('data', (c) => (err += c));
   const done = new Promise((resolve) => child.on('close', (code) => resolve(code)));
-  await until(() => runningCount('athanor') >= 1, 60000, 'the container to start');
-  const at = Date.now();
+  await until('the container to start', () => runningCount('athanor') >= 1);
   child.kill('SIGINT');
-  const code = await done;
-  assert.ok(Date.now() - at < 10000, 'the interrupt stops the run promptly');
+  // The sleep is longer than the wait's limit, so only the interrupt ends it in time.
+  const code = await comes('the CLI to exit after the interrupt', done);
   assert.equal(code, 130, err);
   assert.equal(JSON.parse(out).outcome, 'interrupted');
   const slot = JSON.parse(out).slot;
@@ -394,18 +388,21 @@ test('N6 a command\'s own process limit, under a raised ceiling, reaches the con
   writeFileSync(join(home, 'config.json'), JSON.stringify({ maxProcesses: 2048 }));
   const prefix = uniquePrefix();
   const repo = makeRepo(t, {
-    athanor: { ...config, commands: { test: ['true'], mutation: { argv: ['sleep', '6'], processes: 2048 } } },
+    athanor: { ...config, commands: { test: ['true'], mutation: { argv: ['sleep', '600'], processes: 2048 } } },
     files: FIXTURE,
   });
-  const pending = runReal(t, repo, { prefix, name: 'mutation' });
+  // The container runs until the test has looked at it, then the run is stopped.
+  const stop = new AbortController();
+  const pending = runReal(t, repo, { prefix, name: 'mutation', signal: stop.signal });
   let inspected: any;
-  await until(() => {
+  await until('the container to start', () => {
     const r = docker(['inspect', '--format', '{{json .HostConfig}}', `${prefix}-slot-1`]);
     if (r.status === 0) inspected = JSON.parse(r.stdout);
     return r.status === 0;
-  }, 120000, 'the container to start');
+  });
+  stop.abort();
   const { result } = await pending;
-  assert.equal(result.outcome, 'pass', JSON.stringify(result));
+  assert.equal(result.outcome, 'interrupted', JSON.stringify(result));
   assert.equal(inspected.PidsLimit, 2048);
 });
 
@@ -508,21 +505,17 @@ test('B10 with a base the time limit and copy-out work as without one', async (t
 
 // ATH-10: the base boot script's ref updates write reflog entries. With no
 // identity, git looks up the container's host name for an email, and with no
-// network that waits 5 s each time.
-test('GI1 a run with a base boots within 3 s of the same run without one', async (t) => {
+// network that waits 5 s each time. So every entry must carry athanor's own
+// identity (ATH-36: the count of work, not a time).
+test('GI1 every reflog entry a run with a base writes carries athanor\'s identity', async (t) => {
   isolate(t);
-  const { repo } = baseRepo(t, { plain: ['true'], based: { argv: ['true'], base: 'origin/main' } });
-  const warm = await runReal(t, repo, { name: 'plain' });
-  assert.equal(warm.result.outcome, 'pass', warm.stderr);
-  const timed = async (name: string) => {
-    const started = performance.now();
-    const r = await runReal(t, repo, { name });
-    assert.equal(r.result.outcome, 'pass', r.stderr);
-    return performance.now() - started;
-  };
-  const plain = await timed('plain');
-  const based = await timed('based');
-  assert.ok(based - plain < 3000, `a base run took ${Math.round(based)} ms, a plain one ${Math.round(plain)} ms`);
+  const reflog = 'for r in HEAD $(git for-each-ref --format="%(refname)"); do git log -g --format=%gE "$r" -- 2>/dev/null; done';
+  const { repo } = baseRepo(t, { based: { argv: ['sh', '-c', reflog], base: 'origin/main' } });
+  const r = await runReal(t, repo, { name: 'based' });
+  assert.equal(r.result.outcome, 'pass', r.stderr);
+  const emails = r.stdout.split('\n').filter(Boolean);
+  assert.ok(emails.length > 0, 'the boot script wrote reflog entries');
+  assert.deepEqual([...new Set(emails)], ['athanor@localhost'], r.stdout);
 });
 
 test('B11 a check that compares with the base fails without a version bump and passes with one, as on the host', async (t) => {
@@ -607,25 +600,26 @@ function serveReal(t: TestContext, repo: string, extra: Partial<ServeOptions> = 
   t.after(async () => { controller.abort(); await result; });
   // Waits until the server is serving. If serve ends first, fails with its message.
   const ready = async (what: string) => {
-    await until(() => serving || ended, 120_000, what);
+    await until(what, () => serving || ended);
     if (!serving) throw new Error(`serve ended before ${what}: ${ended?.outcome}: ${ended?.message}`);
     return serving;
   };
   return { result, prefix, stop: () => controller.abort(), serving: () => serving, ready };
 }
 
-// GET a url, trying again until it answers or the time is up.
-async function get(url: string, withinMs = 10_000): Promise<{ status: number; text: string }> {
-  const end = Date.now() + withinMs;
-  for (;;) {
+// GET a url, trying again until it answers.
+async function get(url: string): Promise<{ status: number; text: string }> {
+  let got: { status: number; text: string } | undefined;
+  await until(`an answer from ${url}`, async () => {
     try {
       const res = await fetch(url);
-      return { status: res.status, text: await res.text() };
-    } catch (error) {
-      if (Date.now() > end) throw error;
-      await sleep(200);
+      got = { status: res.status, text: await res.text() };
+    } catch {
+      // Not answering yet.
     }
-  }
+    return got !== undefined;
+  });
+  return got!;
 }
 
 const serverContainers = (prefix: string) => docker(['ps', '-a', '--filter', `name=^${prefix}-server-`, '--format', '{{.Names}}']).stdout.split('\n').filter(Boolean);
@@ -657,11 +651,7 @@ test('E11 A real server: two at once on 127.0.0.1, a read-only tree, a writable 
   });
   await t.test('a host edit shows in the next answer', async () => {
     writeFileSync(join(repo, 'page.txt'), 'v2');
-    await until(async () => (await get(`${sa.url}page.txt`)).text === 'v2', 10_000, 'the edit');
-  });
-  await t.test('a server is still up and answering 10 seconds on', async () => {
-    await sleep(10_000);
-    assert.equal((await get(`${sb.url}page.txt`, 1000)).status, 200);
+    await until('the edit', async () => (await get(`${sa.url}page.txt`)).text === 'v2');
   });
 
   a.stop();
@@ -717,7 +707,7 @@ test('E12 After the caller dies: a hard-killed serve leaves nothing after the ne
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (err += d));
   t.after(() => child.kill('SIGKILL'));
-  await until(() => out.includes('"url"'), 120_000, 'the first server').catch((e) => { throw new Error(`${e.message}; driver stdout: ${out}; stderr: ${err}`); });
+  await until('the first server', () => out.includes('"url"')).catch((e) => { throw new Error(`${e.message}; driver stdout: ${out}; stderr: ${err}`); });
   child.kill('SIGKILL');
   await new Promise((resolve) => child.on('close', resolve));
   const next = serveReal(t, repo, { prefix });

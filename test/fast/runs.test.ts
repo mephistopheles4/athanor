@@ -7,12 +7,11 @@ import net from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, basename } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { run, status } from '#dist/index.js';
 import type { RunResult, RunFile } from '#dist/index.js';
 import { statusLines } from '#dist/cli.js';
 import { acquire, lockPath } from '#dist/slots.js';
-import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, cli } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, cli, tempDir, heldOpen } from '../helpers.ts';
 import { until } from '../wait.ts';
 
 // Short intervals, so no test waits long (ADR 0003).
@@ -70,7 +69,7 @@ test('WH1 ATHANOR_OWNER: a bad value ends the run with 125 before any Docker cal
     const home = isolate(t);
     const prefix = uniquePrefix();
     const repo = makeRepo(t, { athanor: baseConfig });
-    const docker = fake(t, { run: { hangMs: 20000 } });
+    const docker = fake(t, { run: heldOpen() });
     const stop = new AbortController();
     t.after(() => stop.abort());
     const pending = run({ cwd: repo, docker: docker.docker, prefix, owner: 'build-7 @ lead/1', signal: stop.signal, runFileTimes: times });
@@ -91,7 +90,7 @@ test('WH2 a run keeps exactly one run file while it lives, with every field, and
   const home = isolate(t);
   const prefix = uniquePrefix();
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { hangMs: 20000 } });
+  const docker = fake(t, { run: heldOpen() });
   const stop = new AbortController();
   t.after(() => stop.abort());
   const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: stop.signal, runFileTimes: times });
@@ -113,7 +112,7 @@ test('WH2 a run keeps exactly one run file while it lives, with every field, and
   const endings: [string, Record<string, unknown>, Partial<Parameters<typeof run>[0]>][] = [
     ['pass', {}, {}],
     ['fail', { run: { exitCode: 3 } }, {}],
-    ['timeout', { run: { hangMs: 20000 } }, { timeLimitSeconds: 1, graceSeconds: 1 }],
+    ['timeout', { run: heldOpen() }, { timeLimitSeconds: 1, graceSeconds: 1 }],
     ['error', { run: { runFails: true } }, {}],
   ];
   for (const [outcome, scenario, extra] of endings) {
@@ -156,13 +155,14 @@ test('WH4 while a test prints, status shows the lines, the last output, and the 
   const home = isolate(t);
   const prefix = uniquePrefix();
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { stdout: 'one\ntwo\nthree\n', hangMs: 20000 } });
+  const docker = fake(t, { run: { stdout: 'one\ntwo\nthree\n', ...heldOpen() } });
   const stop = new AbortController();
   t.after(() => stop.abort());
+  const before = Date.now();
   const pending = run({ cwd: repo, docker: docker.docker, prefix, signal: stop.signal, runFileTimes: times, timeLimitSeconds: 900 });
   const s = await until('three lines', () => status({ docker: docker.docker, prefix }), (s) => s.runs[0]?.output.lines === 3);
   const r = s.runs[0]!;
-  assert.ok(r.output.lastAt !== undefined && Date.now() - r.output.lastAt < 5000);
+  assert.ok(r.output.lastAt !== undefined && r.output.lastAt >= before, 'the last output is from this run');
   assert.ok(statusLines(s).some((l) => /^slot 1: .*, running \d+s of 15m, 3 lines, last output \d+s ago, since /.test(l)), statusLines(s).join('\n'));
   stop.abort();
   await pending;
@@ -170,22 +170,25 @@ test('WH4 while a test prints, status shows the lines, the last output, and the 
 
 // Start runs one after another with a limit of 1, each once the one before is
 // holding or queued. Returns their promises, results in the order they ended.
+// The first holds its slot until release() is called.
 async function queued(t: TestContext, count: number) {
   const home = isolate(t, { ATHANOR_MAX_RUNS: '1' });
   const prefix = uniquePrefix();
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { hangMs: 4000 } });
+  const hold = join(tempDir(t, 'athanor-hold-'), 'release');
+  const release = (): void => writeFileSync(hold, '');
+  const docker = fake(t, { run: { holdUntil: hold } });
   const ended: number[] = [];
   const pending: Promise<RunResult>[] = [];
   for (let i = 0; i < count; i++) {
     pending.push(run({ cwd: repo, docker: docker.docker, prefix, runFileTimes: times }).then((r) => { ended.push(i); return r; }));
     await until(`run ${i} in place`, () => runFiles(home), (f) => f.length === i + 1 && f.every((x) => x.phase === 'waiting' || x.phase === 'running' || x.phase === 'starting'));
   }
-  return { home, prefix, docker, pending, ended };
+  return { home, prefix, docker, pending, ended, release };
 }
 
 test('WH5 with a limit of 1 and three runs, status shows one holder and two waiters in arrival order', async (t) => {
-  const { prefix, docker, pending } = await queued(t, 3);
+  const { prefix, docker, pending, release } = await queued(t, 3);
   const s = await status({ docker: docker.docker, prefix });
   const holders = s.runs.filter((r) => r.slot !== undefined);
   const waiters = s.runs.filter((r) => r.position !== undefined);
@@ -194,12 +197,14 @@ test('WH5 with a limit of 1 and three runs, status shows one holder and two wait
   assert.ok(waiters[0]!.waitingSince! <= waiters[1]!.waitingSince!);
   const lines = statusLines(s);
   assert.ok(lines.some((l) => l.startsWith('waiting 1: ')) && lines.some((l) => l.startsWith('waiting 2: ')), lines.join('\n'));
+  release();
   await Promise.all(pending);
 });
 
 test('WH6 slots go in arrival order, and a waiter whose heartbeat stopped is passed over once it is 15 seconds old', async (t) => {
   await t.test('arrival order', async (t) => {
-    const { pending, ended } = await queued(t, 3);
+    const { pending, ended, release } = await queued(t, 3);
+    release();
     const results = await Promise.all(pending);
     assert.deepEqual(results.map((r) => r.outcome), ['pass', 'pass', 'pass']);
     assert.deepEqual(ended, [0, 1, 2]);
@@ -273,7 +278,7 @@ test('WH9 the slot lock answers with today\'s fields and the run id, and nothing
   isolate(t);
   const prefix = uniquePrefix();
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { hangMs: 20000 } });
+  const docker = fake(t, { run: heldOpen() });
   const stop = new AbortController();
   t.after(() => stop.abort());
   const pending = run({ cwd: repo, docker: docker.docker, prefix, owner: 'lead-1', signal: stop.signal, runFileTimes: times });
@@ -346,19 +351,18 @@ test('MA1 a waiting run prints its place again each time the runs ahead of it ch
   const holder = await holdSlot(t, prefix, 1);
   const repo = makeRepo(t, { athanor: baseConfig });
   const docker = fake(t);
-  // Two earlier waiters, live while this test keeps their heartbeats fresh.
+  // Two earlier waiters, live for the whole test: their heartbeats stay young under an hour's live time.
   const a = writeRunFile(home, { run: 'a'.repeat(16), waitingSince: Date.now() - 2000 });
   const b = writeRunFile(home, { run: 'b'.repeat(16), waitingSince: Date.now() - 1000 });
-  let kept = [a, b];
-  const beat = setInterval(() => { for (const f of kept) writeRunFile(home, { ...f, heartbeatAt: Date.now() }); }, 100);
-  t.after(() => clearInterval(beat));
-  const drop = (f: RunFile): void => { kept = kept.filter((k) => k !== f); rmSync(join(home, 'runs', `${f.run}.json`), { force: true }); };
+  const drop = (f: RunFile): void => rmSync(join(home, 'runs', `${f.run}.json`), { force: true });
   const lines: string[] = [];
-  const pending = run({ cwd: repo, docker: docker.docker, prefix, runFileTimes: times, onProgress: (l) => lines.push(l) });
-  const places = (): string[] => lines.filter((l) => /ahead of this one/.test(l));
+  // The minute between notices shortened to a second, about the time of one round of the wait (ADR 0003).
+  const pending = run({ cwd: repo, docker: docker.docker, prefix, waitNoticeMs: 1000, runFileTimes: { ...times, liveMs: 3_600_000 }, onProgress: (l) => lines.push(l) });
+  const places = (): string[] => lines.filter((l) => /ahead of this one/.test(l) && !l.startsWith('still waiting'));
   await until('the first waiting line', places, (p) => p.length === 1);
   assert.match(places()[0]!, /all 1 are in use, 2 runs ahead of this one/);
-  await sleep(2500);
+  // Two later notices on the same path, with no place line before them.
+  await until('two notices that it still waits', () => lines, (l) => l.filter((x) => x.startsWith('still waiting')).length >= 2);
   assert.equal(places().length, 1, `no new line while the place stays the same:\n${lines.join('\n')}`);
   drop(a);
   await until('the place once one waiter left', places, (p) => p.length === 2);
@@ -374,21 +378,37 @@ test('MA1 a waiting run prints its place again each time the runs ahead of it ch
 test('MA2 a run that still waits prints a line each minute with how long it has waited and how many runs are ahead', async (t) => {
   const home = isolate(t, { ATHANOR_MAX_RUNS: '1' });
   const prefix = uniquePrefix();
-  await holdSlot(t, prefix, 1);
+  const holder = await holdSlot(t, prefix, 1);
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t);
-  // One earlier waiter, live while this test keeps its heartbeat fresh.
+  // The container runs until the test lets it end.
+  const release = join(tempDir(t, 'athanor-hold-'), 'release');
+  const docker = fake(t, { run: { holdUntil: release } });
+  // One earlier waiter, live for the whole test: its heartbeat stays young under an hour's live time.
   const a = writeRunFile(home, { run: 'a'.repeat(16), waitingSince: Date.now() - 1000 });
-  const beat = setInterval(() => writeRunFile(home, { ...a, heartbeatAt: Date.now() }), 100);
-  t.after(() => clearInterval(beat));
   const lines: string[] = [];
-  // The minute shortened to a second (ADR 0003).
-  const result = await run({ cwd: repo, docker: docker.docker, prefix, maxWaitMs: 3500, waitNoticeMs: 1000, runFileTimes: times, onProgress: (l) => lines.push(l) });
-  assert.equal(result.outcome, 'busy');
+  // The minute shortened to half a second (ADR 0003).
+  const pending = run({ cwd: repo, docker: docker.docker, prefix, waitNoticeMs: 500, runFileTimes: { ...times, liveMs: 3_600_000 }, onProgress: (l) => lines.push(l) });
   const still = (): string[] => lines.filter((l) => l.startsWith('still waiting'));
-  assert.ok(still().length >= 2, lines.join('\n'));
-  for (const l of still()) assert.match(l, /^still waiting for a free run slot after [1-4]s: all 1 are in use, 1 run ahead of this one\.$/);
+  await until('three notices that it still waits', still, (s) => s.length >= 3);
+  const waited = still().map((l) => {
+    const m = /^still waiting for a free run slot after (\d+)s: all 1 are in use, 1 run ahead of this one\.$/.exec(l);
+    assert.ok(m, l);
+    return Number(m[1]);
+  });
+  assert.ok(waited.every((s, i) => i === 0 || s >= waited[i - 1]!) && waited.at(-1)! >= 1, `how long it has waited, growing: ${waited.join(', ')}`);
+
+  // The wait ends; the run's own heartbeat, every 200 ms, is the later event. Four
+  // of them span more than one notice, and no notice may come among them.
+  rmSync(join(home, 'runs', `${a.run}.json`), { force: true });
+  await holder.release();
+  await until('the container', () => callsOf(docker.calls(), 'run').length > 0);
   const told = still().length;
-  await sleep(1500);
+  const beats = new Set<number>();
+  await until('four heartbeats of the running run', () => {
+    for (const f of runFiles(home)) if (f.phase === 'running') beats.add(f.heartbeatAt);
+    return beats.size;
+  }, (n) => n >= 4);
   assert.equal(still().length, told, 'no line once the wait has ended');
+  writeFileSync(release, '');
+  assert.equal((await pending).outcome, 'pass');
 });

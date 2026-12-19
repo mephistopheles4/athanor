@@ -419,6 +419,8 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     io.stdin.on('end', () => { stdinEnded = true; });
     // Real Docker takes a while to make the container and seed its volumes.
     if (plan.startDelayMs) await sleep(plan.startDelayMs);
+    // Or until the test writes plan.startHoldUntil, whatever happens meanwhile (ATH-36).
+    if (plan.startHoldUntil) while (!existsSync(plan.startHoldUntil)) await sleep(25);
     writeFileSync(path, JSON.stringify({ name, labels, image, running: true, ...(hostPort ? { hostPort: Number(hostPort) } : {}) }));
     if (plan.marker) io.stderr.write('athanor-boot-ok\n');
     if (plan.stdout) io.stdout.write(plan.stdout);
