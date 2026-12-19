@@ -198,8 +198,8 @@ export function span(ms: number): string {
 }
 
 // How many live waiters are ahead of this run.
-export function ahead(home: string, run: string, liveMs: number): number {
-  const order = queue(readRuns(home), liveMs);
+export function ahead(home: string, run: string, liveMs: number, now = Date.now()): number {
+  const order = queue(readRuns(home), liveMs, now);
   const i = order.findIndex((r) => r.run === run);
   return i === -1 ? order.length : i;
 }
