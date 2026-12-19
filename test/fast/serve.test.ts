@@ -7,14 +7,13 @@ import type { TestContext } from 'node:test';
 import { run, serve, status, prune, SERVE_BOOT } from '#dist/index.js';
 import type { ServeOptions, ServeResult, Serving } from '#dist/index.js';
 import { readMachineConfig, resolveServerConfig, resolveServerLimit } from '#dist/run-config.js';
-import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, tempDir } from '../helpers.ts';
 import { collector, gitState, cli, steadyLabels } from '../helpers.ts';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { serveCommand } from '#dist/cli.js';
 import type { Fake, RepoOptions } from '../helpers.ts';
 import { askServer, tryServerLock, lockPath } from '#dist/slots.js';
 import net from 'node:net';
-import { until } from '../wait.ts';
+import { until, comes } from '../wait.ts';
 
 const server = { argv: ['node', 'server.js'], port: 4321 };
 const withServers = (servers: unknown) => ({ ...baseConfig, servers });
@@ -254,14 +253,16 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
     const result = await run.result;
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
   });
-  for (const row of [{ name: 'the start marker still comes, so ranMs is reported', serve: { startDelayMs: 600 }, ranMs: true }, { name: 'with no start marker, ranMs is left out', serve: { startDelayMs: 600, marker: false }, ranMs: false }]) {
+  for (const row of [{ name: 'the start marker still comes, so ranMs is reported', serve: {}, ranMs: true }, { name: 'with no start marker, ranMs is left out', serve: { marker: false }, ranMs: false }]) {
     await t.test(`a signal before Docker has made the container ends serve: ${row.name}`, async (t) => {
-      const docker = fake(t, { serve: row.serve });
+      // Docker makes the container only once the test lets it, after the signal.
+      const made = join(tempDir(t, 'athanor-hold-'), 'made');
+      const docker = fake(t, { serve: { ...row.serve, startHoldUntil: made } });
       const run = serveIn(t, repo, docker);
       await until('docker run to start', () => serverRuns(docker).length === 1);
       run.abort();
-      const result = await Promise.race([run.result, sleep(10_000).then(() => 'hung' as const)]);
-      assert.notEqual(result, 'hung', 'serve ended after the signal');
+      writeFileSync(made, '');
+      const result = await comes('serve to end after the signal', run.result);
       const ended = result as Awaited<typeof run.result>;
       assert.deepEqual([ended.outcome, ended.exitCode, typeof ended.ranMs === 'number'], ['stopped', 130, row.ranMs]);
       assert.deepEqual(containerFiles(docker), [], 'the container went with it');
@@ -349,14 +350,6 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     b.abort();
     await Promise.all([a.result, b.result]);
   });
-  // Lock 1 held by a server, lock 2 by a sweep that never lets go.
-  const holdWithSweep = async (t: TestContext, prefix: string) => {
-    const info = { pid: process.pid, started: Date.now(), repo: 'x', name: 'other' };
-    const server = await tryServerLock(prefix, 1, 2, info);
-    const sweep = await tryServerLock(prefix, 2, 2, info);
-    sweep!.update({ sweep: true });
-    t.after(async () => { await server!.release(); await sweep!.release(); });
-  };
   await t.test('maxServers 2: a stop while waiting on a sweep ends stopped 130, at once', async (t) => {
     const home = isolate(t);
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
@@ -373,18 +366,18 @@ test('E7 The limit: a full machine refuses at once, two servers get two locks, a
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
     assert.ok(sweep.asked() - before <= 1, `it asked again ${sweep.asked() - before} times after the stop`);
   });
-  await t.test('maxServers 2: the wait on a sweep that never lets go ends at its limit, then one retry and 125', async (t) => {
+  // The one retry after the wait is the one the maxServers 1 case counts.
+  await t.test('maxServers 2: the wait on a sweep that never lets go ends at its limit, and serve exits 125', async (t) => {
     const home = isolate(t);
     writeFileSync(join(home, 'config.json'), JSON.stringify({ maxServers: 2 }));
     const repo = serverRepo(t);
     const prefix = uniquePrefix();
-    await holdWithSweep(t, prefix);
-    const began = Date.now();
-    const result = await Promise.race([serveIn(t, repo, fake(t), { prefix, sweepWaitMs: 1500 }).result, sleep(10_000).then(() => 'hung' as const)]);
-    if (result === 'hung') assert.fail('the wait did not end at its limit');
+    await countingLock(t, prefix, 1, 2);
+    const sweep = await countingLock(t, prefix, 2, 2, { sweep: true });
+    const result = await comes('the wait to end at its limit', serveIn(t, repo, fake(t), { prefix, sweepWaitMs: 1500 }).result);
     assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
     assert.match(said(result), /all 2 servers are in use/);
-    assert.ok(Date.now() - began >= 2500, 'the wait, then the retry');
+    assert.ok(sweep.asked() >= 2, `it asked the sweep's holder again while it waited (${sweep.asked()} times)`);
   });
 });
 

@@ -187,7 +187,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **B12.** An image without git ends a run with a base as an error, exit 125, saying the image needs git, 2.29 or later for a sha256 repo; a run without a base on the same image runs as before. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**GI1.** A run with a base boots within 3 seconds of the same run without one. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
+**GI1.** Every reflog entry a run with a base writes in the container carries athanor's own identity, so git never looks up the host name for an email (ATH-10, ATH-36). Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
 ## Serving
 

@@ -13,6 +13,7 @@ import { run } from '#dist/index.js';
 import { testPrograms } from '#dist/proc.js';
 import { fakeDocker as fakeDockerProgram } from './fake-docker.ts';
 import type { RunResult } from '#dist/index.js';
+import { until } from './wait.ts';
 
 // A refusal as the user reads it: the message, then its way out (ATH-25).
 // Fails when the refusal names no next step.
@@ -233,15 +234,22 @@ export const baseConfig = {
   commands: { test: ['node', 'test/run.mjs'] },
 };
 
-// Start `count` hanging runs together; resolve with their results and the
-// progress lines each printed.
-export async function together(t: TestContext, count: number, { hangMs = 1500, prefix = uniquePrefix() }: { hangMs?: number; prefix?: string } = {}): Promise<{ results: RunResult[]; progress: string[][]; docker: ReturnType<typeof fake> }> {
+// Start `count` runs together; resolve with their results and the progress
+// lines each printed. Their containers run until every run holds a slot or one
+// waits for a slot (ATH-36), so the runs overlap however slow the runner is.
+export async function together(t: TestContext, count: number, { prefix = uniquePrefix() }: { prefix?: string } = {}): Promise<{ results: RunResult[]; progress: string[][]; docker: ReturnType<typeof fake> }> {
   const repo = makeRepo(t, { athanor: baseConfig });
-  const docker = fake(t, { run: { hangMs } });
+  const release = join(tempDir(t, 'athanor-hold-'), 'release');
+  const docker = fake(t, { run: { holdUntil: release } });
   const progress: string[][] = Array.from({ length: count }, () => []);
-  const results = await Promise.all(progress.map((lines) =>
+  const pending = Promise.all(progress.map((lines) =>
     run({ cwd: repo, docker: docker.docker, prefix, onProgress: (l) => lines.push(l) })));
-  return { results, progress, docker };
+  await until('every run to hold a slot, or one to wait', () => callsOf(docker.calls(), 'run').length === count || progress.some(waited));
+  writeFileSync(release, '');
+  return { results: await pending, progress, docker };
 }
 
 export const waited = (lines: string[]): boolean => lines.some((l) => /waiting for a free run slot/.test(l));
+
+// A fake run plan whose container runs until it is stopped: the file it waits for is never written.
+export const heldOpen = (): { holdUntil: string } => ({ holdUntil: join(tmpdir(), `athanor-never-${randomBytes(8).toString('hex')}`) });

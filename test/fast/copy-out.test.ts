@@ -12,7 +12,7 @@ import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
 import type { Call } from '../helpers.ts';
-import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands } from '../helpers.ts';
+import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands, heldOpen } from '../helpers.ts';
 import { buildTar } from '../tar.ts';
 import { until } from '../wait.ts';
 import type { TarSpec } from '../tar.ts';
@@ -379,7 +379,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
   });
 
   const rows: { name: string; plan: Record<string, unknown>; extra?: RunOptions; outcome: string }[] = [
-    { name: 'timeout', plan: { hangMs: 5000 }, extra: { timeLimitSeconds: 1 }, outcome: 'timeout' },
+    { name: 'timeout', plan: heldOpen(), extra: { timeLimitSeconds: 1 }, outcome: 'timeout' },
     { name: 'error', plan: { tarFails: true }, outcome: 'error' },
   ];
   for (const row of rows) {
@@ -399,7 +399,7 @@ test('M15 the copy runs after pass, fail or the memory limit, and after nothing 
   };
 
   await t.test('interrupted while the test runs', async (t) => {
-    const s = scene(t, { cp: { out: tar }, plan: { hangMs: 10000 } });
+    const s = scene(t, { cp: { out: tar }, plan: heldOpen() });
     const controller = new AbortController();
     const pending = copy(s, { signal: controller.signal });
     await waitFor(s, 'run');
