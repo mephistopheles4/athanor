@@ -23,7 +23,8 @@
   engine, its access control is its operator's (accepted class "A shared or remote engine, and the network"). The
   release path has its own: npm's trusted-publisher binding to this repo,
   workflow and environment, the `npm` environment's required reviewer and
-  tag policy, the admin-only tag ruleset, and the owner's npm two-factor
+  tag policy, the admin-only tag ruleset, the `main` ruleset's required code
+  owner review (`.github/CODEOWNERS`, ATH-37), and the owner's npm two-factor
   approval (the supply-chain bullet above; ADR 0019, ADR 0035). The GitHub release has two tag rulesets on every tag, which
   keep each tag on its commit and let only an admin create one, immutable
   releases, and the owner's read of each release as a draft before it is

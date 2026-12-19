@@ -154,7 +154,8 @@ the tag, the staged package, the published version and the GitHub release.
 
 **Controls:**
 
-- **GitHub** (read from GitHub when this page was written): rulesets on `main` (a pull request, the required
+- **GitHub** (read from GitHub when this page was written): rulesets on `main` (a pull request with the code
+  owner's review, the owner for every path in `.github/CODEOWNERS` (ATH-37); the required
   check `ci`, no deletion, no non-fast-forward), on tag creation (limited to
   admins) and on tag updates and deletions (blocked); immutable releases; secret
   scanning with push protection; Dependabot security updates; CodeQL default
@@ -162,8 +163,12 @@ the tag, the staged package, the published version and the GitHub release.
   identity token. One default is loosened for release-please (ATH-28): "Allow
   GitHub Actions to create and approve pull requests". With it, any workflow
   token with `pull-requests` write can open pull requests and approve them,
-  so a rule that required an approval would not hold against one; `main`'s
-  ruleset requires none. They do not hold against an admin who changes a ruleset;
+  so a rule that required any approval would not hold against one. `main`'s
+  ruleset requires the code owner's, which such a token cannot give. A change to
+  `.github/CODEOWNERS` is itself a pull request that needs the owner's review.
+  The review does not hold for commits pushed after the owner approves: the
+  ruleset keeps an approval through later pushes, so the owner's read must be
+  of the head that merges. The rulesets do not hold against an admin who changes one;
   secret scanning matches credentials, not code, and CodeQL finds only what its
   queries know. The reviewer holds only as far as npm enforces the environment
   the trusted publisher names (unconfirmed).
