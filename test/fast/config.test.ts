@@ -429,6 +429,44 @@ test('J6 athanor.json gets the key checks, and one that cannot be read, or links
   });
 });
 
+test('CF5 a configuration file that starts with a byte order mark is read as if it had none', async (t) => {
+  const bom = '\uFEFF';
+  const own = { ...baseConfig, commands: { test: ['echo', 'marked'] } };
+  const ran = (calls: Call[]) => callsOf(calls, 'run')[0].args.slice(-2);
+  const repoRows: { name: string; files: Record<string, string> }[] = [
+    { name: 'athanor.json', files: { 'athanor.json': bom + asJson(own) } },
+    { name: 'the package.json key', files: { 'package.json': bom + asJson({ athanor: own }) } },
+  ];
+  for (const row of repoRows) {
+    await t.test(row.name, async (t) => {
+      isolate(t);
+      const { result, calls } = await runIn(t, makeRepo(t, { packageJson: false, files: row.files }));
+      assert.equal(result.outcome, 'pass', JSON.stringify(result));
+      assert.deepEqual(ran(calls), ['echo', 'marked']);
+    });
+  }
+
+  await t.test('an outside configuration, over a package.json key that has one too', async (t) => {
+    isolate(t);
+    const file = join(tempDir(t, 'athanor-config-'), 'config.json');
+    writeFileSync(file, bom + asJson(own));
+    const repo = makeRepo(t, { packageJson: false, files: { 'package.json': bom + asJson({ athanor: baseConfig }) } });
+    const { result, calls } = await runIn(t, repo, { config: { file, from: 'flag' } });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.deepEqual(ran(calls), ['echo', 'marked']);
+    assert.equal(result.config?.replaced, 'package.json');
+  });
+
+  await t.test('the machine file', async (t) => {
+    const home = isolate(t);
+    writeFileSync(join(home, 'config.json'), bom + asJson({ memory: '3g' }));
+    const { result, calls } = await runIn(t, makeRepo(t, { athanor: baseConfig }));
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    const a = callsOf(calls, 'run')[0].args;
+    assert.equal(a[a.indexOf('--memory') + 1], '3g');
+  });
+});
+
 test('J8 with no repo configuration the message names both forms', async (t) => {
   const rows = [
     { name: 'no package.json', opts: { packageJson: false } },
