@@ -32,8 +32,16 @@ version was live on npm.
   permanent record, and the next release takes a new version.
 - **Anyone who can write to the repo can make a `v*` tag,** and so a GitHub
   release and a Zenodo record on any commit. Such a tag also starts the
-  `release.yml` at its own commit, which can ask for the `npm` environment: the
-  owner's look before that approval, and the approval on npm, hold there.
+  `release.yml` at its own commit. If that file asks for the `npm` environment,
+  the owner's look before that approval holds. An edited one can leave it out and
+  still get an identity token and a signature: npm's binding to the environment
+  and the approval on npm hold there.
+- **The owner's approval of the release pull request now releases.** It stays
+  through later pushes, so the owner approves and merges the head they read in
+  one go.
+- **A merged release pull request can release again,** if someone who can edit
+  pull requests and labels sets its label back. It makes a tag, a GitHub release
+  and a Zenodo record, and `check` refuses to stage it.
 
 A key or app that gets past the ruleset would have kept it, and was turned down:
 it is a stored credential that can leak, and the other two repos have none.

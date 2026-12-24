@@ -50,7 +50,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **F5.** The publish job stages only when the version in the tarball's `package/package.json` equals its file name's and the tag's, and takes the dist-tag from that version alone, `latest` for `X.Y.Z` and `next` for `X.Y.Z-rc.N`. Any other tarball, such as one with two manifests, an entry outside `package/` or a manifest that is a link, stops it before npm with no tarball text printed; this is proven on Linux, and skipped on macOS and where there is no `sh`. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 
-**CR5.** A release run goes on only when the owner started it, or when the workflow's own token did by `workflow_dispatch` on a `vX.Y.Z` tag. A release candidate's tag, a push and a branch are refused to that token, and everything is refused to any other account. Test: [`release.test.ts`](../../test/fast/release.test.ts).
+**CR5.** A release run goes on only when the owner started it, or when the workflow's own token did by `workflow_dispatch` on a `vX.Y.Z` tag. A release candidate's tag, a push and a branch are refused to that token, and everything is refused to any other account. It guards against mistakes: any workflow in the repo with `actions` write starts a run under that token's name. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 
 **CR6.** A release run waits for the `ci` run on its commit, looking every 30 seconds and 60 times at most, and goes on only when that run passed. A run that ended any other way stops it at once, with a `NEXT:` line. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 

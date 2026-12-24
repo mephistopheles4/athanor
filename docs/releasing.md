@@ -41,6 +41,11 @@ None is in the repository's files.
 
 Check them before you merge a release pull request, with your own gh login,
 which is the repo's admin; without admin rights, fields can come back empty.
+Run `gh auth status` first: it must show your account, with the token in the
+system keyring. Any other source is a stop: log out (`gh auth logout`) or
+remove the `GH_TOKEN` or `GITHUB_TOKEN` variable, revoke that token on GitHub,
+and log in again without `--insecure-storage`.
+
 The commands on this page need gh, and either PowerShell 7.4 or later or a
 POSIX shell. A block that differs between the two is given twice.
 
@@ -148,17 +153,34 @@ is not a version or an id is a new, empty folder outside any checkout.
    - run the checks of [the settings](#the-settings-a-release-relies-on);
    - check that nobody has made the version's tag already, since the release
      would land on that tag's commit:
-     `git ls-remote origin refs/tags/v<version>` must print nothing;
-   - read the diff, which changes those four files and nothing else;
+     `git ls-remote origin refs/tags/v<version>` must print nothing. If it
+     prints a tag, don't merge: see "If something fails";
+   - read `git diff v<last-stable> origin/main`, after `git fetch origin`, for a
+     secret, a personal detail or private text, where `v<last-stable>` is the
+     last stable release's tag. Zenodo archives every file at the tag for good:
+     rotate a secret, and take any of these out of the tree, before you merge;
+   - note the pull request's head, `<head>`, then read its diff, which changes
+     those four files and nothing else:
+     `gh api repos/mephistopheles4/athanor/pulls/<n> --jq .head.sha`;
    - check its version and each `CHANGELOG.md` line against the titles merged
      since the last release: an override block added to a merged pull
      request's body, by its author or anyone who can write to the repo,
      changes both, and `pr-title` doesn't see it;
-   - check that the pull request's description says the same as its
-     `CHANGELOG.md` section: release-please takes the notes from the
-     description.
+   - check that the pull request's title names that version and its description
+     says the same as its `CHANGELOG.md` section, and that neither holds
+     anything you wouldn't put on a permanent public record: release-please
+     takes the version from the title and the notes from the description.
 
-   If `ci` has not started on it, close and reopen it. Merge it when green.
+   If `ci` has not started on it, close and reopen it. When it is green, approve
+   it and merge the head you read straight away:
+
+   ```sh
+   gh api -X PUT repos/mephistopheles4/athanor/pulls/<n>/merge-async -f merge_method=squash -f sha=<head>
+   ```
+
+   Never leave it approved and unmerged: the approval stays through later
+   pushes, so another writer could add a commit and merge, which releases it.
+   If GitHub refuses because the head moved, read the new head first.
 2. **Check the GitHub release.** The `release-please` run on the merge commit
    makes the tag and the release, moves the pull request's label to
    `autorelease: tagged`, and starts `release`. This must print `<commit>`:
@@ -167,15 +189,34 @@ is not a version or an id is a new, empty folder outside any checkout.
    git ls-remote origin refs/tags/v<version>
    ```
 
+   Read the release:
+
+   ```sh
+   gh api repos/mephistopheles4/athanor/releases/tags/v<version> --jq '{name, draft, author: .author.login, assets: [.assets[].name], body}'
+   ```
+
+   `author` must be `github-actions[bot]`, `assets` `[]`, and `body` the
+   version's `CHANGELOG.md` section.
+
    Within a few minutes, Zenodo's GitHub page, under your Zenodo account's
    settings, lists `v<version>` with a DOI. Its file listing shows one top
    folder, named after the first seven characters of the commit. If the tag or
-   the folder names another commit, stop: see "If something fails".
+   the folder names another commit, or the release reads otherwise, stop: see
+   "If something fails". The record must also name the author and ORCID iD from
+   `CITATION.cff`; if they are wrong, edit the record's metadata on Zenodo.
 3. **Approve the `npm` environment.** `release` waits for `ci` on the commit,
-   then tests and packs. When `check` has passed, look at the run:
-   `github-actions[bot]` started it, on the tag `v<version>` and `<commit>`.
-   Check that the commit is on `main`, since the identity token is minted when
-   you approve. It must print `0`:
+   then tests and packs. When `check` has passed, read the run you are about to
+   approve, whose id is in its page's address:
+
+   ```sh
+   gh run view <run-id> -R mephistopheles4/athanor --json headSha,headBranch,event
+   ```
+
+   `headSha` must be the whole of `<commit>`, and `headBranch` `v<version>`. The
+   run page shows only a short hash, and the name `github-actions[bot]` on it
+   proves nothing: any workflow in the repo can start a run under it. Check that
+   the commit is on `main`, since the identity token is minted when you approve.
+   It must print `0`:
 
    PowerShell:
 
@@ -412,12 +453,19 @@ release would make a Zenodo record.
   opens.
 - **The release is made but `release` did not start.** Re-run the failed
   `start-release` job, or in Actions, `release`, Run workflow, pick the tag.
-- **The tag or the Zenodo record names another commit,** or a release or tag
-  appears that follows no release pull request you merged. Stop releasing,
-  reject the deployment, and don't cite the DOI. Open a private security
+- **The tag or the Zenodo record names another commit, the release reads
+  otherwise than step 2 says,** or a release or tag appears that follows no
+  release pull request you merged. If its notes, or any file at its commit,
+  hold a secret, rotate it first. Stop releasing, reject the deployment, and
+  don't cite the DOI. Open a private security
   advisory on the repo (`SECURITY.md`), copy into it the release's id, author,
   tag and notes, and leave the release up as evidence. Find and remove the
   write access that made it.
+- **A version's tag is there before you merge.** Someone else made it: treat it
+  as the incident above, and don't merge. Once that write access is gone, and if
+  the tag has no GitHub release, turn "Tags never move" off, delete the tag and
+  turn the ruleset on again. A tag with a release can't be used again: release a
+  later version.
 - **No Zenodo record appears.** Open the Zenodo webhook's recent deliveries in
   the repo's settings and use Redeliver on the release event whose action is
   `published`. Never copy a delivery's address or payload into an issue or a
@@ -426,7 +474,9 @@ release would make a Zenodo record.
   re-run the run on its own tag (Re-run all jobs), as long as the tagged commit
   is still on `main`. If the commit itself is at fault, the tag and the release
   stay: fix `main`, and the next release takes a new version. A Re-run from
-  another account fails at `check`'s second step. Two tags close together can
+  another account fails at `check`'s second step, but "Re-run failed jobs" on a
+  failed `publish` skips `check` and so that step: only your approval of the
+  environment stops it. Two tags close together can
   replace the older waiting run (the `release` concurrency group): re-run the
   older one on its tag.
 - **`publish` failed before its stage step.** Nothing was staged. At the
@@ -558,6 +608,14 @@ print the same number. Cautions:
   agent apps included, can make a tag and a GitHub release, and Zenodo archives
   it. Nothing in the repo's settings limits that (ADR 0045). A tag alone puts
   nothing on npm: `release` runs the workflow file at the tagged commit, so its
-  own guards are mistake guards, and the `npm` environment's approval, npm's
+  own guards are mistake guards. The `npm` environment's approval gates only a
+  job that names the environment, and an edited file can leave it out. npm's
   binding to `release.yml` and `npm`, stage-only publishing and your npm
-  two-factor approval are what hold (ADR 0035).
+  two-factor approval are what hold then (ADR 0035). So a Sigstore signature
+  that names `release.yml` on a `v*` tag is no proof of a release.
+- **A merged release pull request can release again.** Anyone who can edit pull
+  requests and labels can set an old one's label back to `autorelease: pending`
+  and change its title and description. The next `release-please` run then makes
+  that version's tag, GitHub release and Zenodo record, at the old merge commit.
+  `check` refuses it, since the tag doesn't match `package.json` there. Treat it
+  as an incident ("If something fails").

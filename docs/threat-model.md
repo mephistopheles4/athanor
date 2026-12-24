@@ -161,7 +161,7 @@ the tag, the staged package, the published version and the GitHub release.
   each release's (ADR 0045); immutable releases; secret
   scanning with push protection; Dependabot security updates; CodeQL default
   setup; and the `npm` environment's required reviewer, which gates the
-  identity token. One default is loosened for release-please (ATH-28): "Allow
+  identity token of a job that names the environment, and of no other. One default is loosened for release-please (ATH-28): "Allow
   GitHub Actions to create and approve pull requests". With it, any workflow
   token with `pull-requests` write can open pull requests and approve them,
   so a rule that required any approval would not hold against one. `main`'s
@@ -169,7 +169,9 @@ the tag, the staged package, the published version and the GitHub release.
   `.github/CODEOWNERS` is itself a pull request that needs the owner's review.
   The review does not hold for commits pushed after the owner approves: the
   ruleset keeps an approval through later pushes, so the owner's read must be
-  of the head that merges. The rulesets do not hold against an admin who changes one;
+  of the head that merges. On the release pull request, such a push reaches a
+  permanent release once any writer merges it, so the owner approves and merges
+  the head they read in one go (`docs/releasing.md` step 1). The rulesets do not hold against an admin who changes one;
   secret scanning matches credentials, not code, and CodeQL finds only what its
   queries know. The reviewer holds only as far as npm enforces the environment
   the trusted publisher names (unconfirmed).
@@ -187,11 +189,16 @@ the tag, the staged package, the published version and the GitHub release.
   keeps the token from pushing to `main`, and the owner's merge of its pull
   request is the control. A hijacked copy of that action could still write other
   branches, labels and issues; make a tag and a GitHub release on any commit,
-  which Zenodo would archive; and rename an open pull request or edit a merged one's body.
+  which Zenodo would archive; start `release.yml` on any tag, since its outputs
+  drive the second job; and rename an open pull request or edit a merged one's body.
   GitHub starts no workflow run for what that token does, so `pr-title` does
-  not run again on such an edit. release-please takes a release's notes and
-  version from its pull request's description, which anyone who can write to the
-  repo can edit up to the run after the merge. Anyone who can edit a merged pull request's
+  not run again on such an edit. release-please takes a release's
+  version from its pull request's title and the notes from its description, which
+  anyone who can write to the repo can edit. It finds the pull request by its label
+  alone, so that window has no end: a merged one, set back to `autorelease: pending`
+  with a new title and description, releases again on the next run, at its old
+  merge commit. That makes a tag, a GitHub release and a Zenodo record;
+  `check` refuses to stage it, since the tag does not match `package.json`. Anyone who can edit a merged pull request's
   body, its author included, can add an override block that release-please
   reads in place of the title, to set the next version and its changelog
   lines. The owner's read of the release pull request, which checks its
@@ -234,8 +241,14 @@ action in `publish` could stage the owner's reviewed release candidate under
 `latest` if `npm stage view` shows no dist-tag. No repository setting limits who
 makes a `v*` tag or publishes a GitHub release, which Zenodo then archives for
 good. Any writer's `v*` tag starts the `release.yml` at its own commit, edited
-or not, and that run can ask for the `npm` environment: the owner's look before
-approving it (`docs/releasing.md` step 3) is what refuses it. A tag made ahead of
+or not. A run that asks for the `npm` environment is refused by the owner's look
+before approving it (`docs/releasing.md` step 3), which reads the run's full
+commit, since any workflow in the repo can start one as `github-actions[bot]`. An
+edited file can leave the environment out: that run gets an identity token with
+no approval, and a Sigstore signature in this workflow's name on a `v*` tag for
+any file, so such a signature is no proof of a release. Only npm's check of the
+environment's name (unconfirmed) keeps it from staging, and the owner's
+two-factor approval from going live. A tag made ahead of
 a release, on another commit, would take that release. A deprecated
 version still installs. The class rests on only the owner, the owner's agent
 apps, the update bot and `release-please.yml`'s workflow token being able to

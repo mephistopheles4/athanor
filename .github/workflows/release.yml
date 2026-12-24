@@ -274,7 +274,7 @@ jobs:
           export TARBALL
           # release-tag-rule begin
           export LC_ALL=C
-          fail() { echo "$1 Nothing was staged: see \"If a run fails\" in docs/releasing.md." >&2; exit 1; }
+          fail() { echo "$1 Nothing was staged: see \"If something fails\" in docs/releasing.md." >&2; exit 1; }
           # Prints latest for X.Y.Z and next for X.Y.Z-rc.N, else fails.
           dist_tag_of() {
             case $1 in
@@ -352,7 +352,7 @@ jobs:
           npm stage publish "./$tgz" --tag "$dist_tag" --provenance --access public --ignore-scripts --json > "$RUNNER_TEMP/stage.json"
           # npm 11.19.1 writes { "<package name>": { ..., "stageId": "..." } }; a
           # top-level stageId is read too, in case a later npm flattens it.
-          stage_id=$(node -e 'const out = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); const id = out.stageId ?? Object.values(out)[0]?.stageId; if (!id) process.exit(1); console.log(id)' "$RUNNER_TEMP/stage.json") || { echo "npm staged the tarball but printed no stage id. Do not re-run this run: follow \"If a run fails\" in docs/releasing.md."; exit 1; }
+          stage_id=$(node -e 'const out = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); const id = out.stageId ?? Object.values(out)[0]?.stageId; if (!id) process.exit(1); console.log(id)' "$RUNNER_TEMP/stage.json") || { echo "npm staged the tarball but printed no stage id. Do not re-run this run: follow \"If something fails\" in docs/releasing.md."; exit 1; }
           {
             echo "staged: $tgz"
             echo "stage id: $stage_id"
