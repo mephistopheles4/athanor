@@ -561,9 +561,11 @@ test('F8 every workflow that names id-token write starts only on a push of tags 
   });
 });
 
-// CR5 to CR7 run the steps themselves with sh, with a fake gh and a fake sleep
-// on PATH. The fake gh answers its calls in order from a list, repeating the
-// last, and writes each call's arguments down; the fake sleep only counts.
+// CR5 to CR7 run the steps themselves with sh, with a fake gh and a fake sleep.
+// Both are shell functions, not programs on PATH: Git's sh on Windows puts its
+// own folder first there, so the real sleep would run. The fake gh answers its
+// calls in order from a list, repeating the last, and writes each call's
+// arguments down; the fake sleep only counts.
 const noSh = !hasSh && 'no sh on this host; the steps are proven on Linux, in athanor\'s run and in CI';
 
 function runStep(t: TestContext, body: string, env: Record<string, string>, answers: { out?: string; status?: number }[] = [{}]) {
@@ -573,16 +575,16 @@ function runStep(t: TestContext, body: string, env: Record<string, string>, answ
     'slept': '',
     ...Object.fromEntries(answers.flatMap((a, i) => [[`out-${i + 1}`, a.out ?? ''], [`status-${i + 1}`, String(a.status ?? 0)]])),
   });
-  mkdirSync(join(dir, 'bin'));
-  writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/sh
-printf '%s\\n' "$*" >> calls
-n=$(grep -c '' calls)
-test "$n" -le ${answers.length} || n=${answers.length}
-cat "out-$n"
-exit "$(cat "status-$n")"
-`, { mode: 0o755 });
-  writeFileSync(join(dir, 'bin', 'sleep'), '#!/bin/sh\necho x >> slept\n', { mode: 0o755 });
-  const r = bounded('sh', ['-c', body], { cwd: dir, env: { PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'c0ffee', GITHUB_STEP_SUMMARY: 'summary', ...env }, encoding: 'utf8', shell: false });
+  const fakes = `gh() {
+  printf '%s\\n' "$*" >> calls
+  n=$(grep -c '' calls)
+  test "$n" -le ${answers.length} || n=${answers.length}
+  cat "out-$n"
+  return "$(cat "status-$n")"
+}
+sleep() { echo x >> slept; }
+`;
+  const r = bounded('sh', ['-c', fakes + body], { cwd: dir, env: { PATH: process.env.PATH ?? '', GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'c0ffee', GITHUB_STEP_SUMMARY: 'summary', ...env }, encoding: 'utf8', shell: false });
   const linesOf = (name: string) => readFileSync(join(dir, name), 'utf8').split('\n').filter((l) => l !== '');
   return { status: r.status, text: r.stdout + r.stderr, calls: linesOf('calls'), slept: linesOf('slept').length };
 }
