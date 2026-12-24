@@ -547,8 +547,8 @@ print the same number. Cautions:
   run is in flight.
 - `<ref>` is `main`, an rc tag or your own branch. Never an unmerged pull
   request: the build runs that ref's scripts and compiler as you.
-- Never build while logged in to npm (the session token is on disk until you
-  log out).
+- Never build, or run `scripts/toc.mjs`, while logged in to npm (the session
+  token is on disk until you log out).
 - A repo opts in to a release candidate by pinning the exact rc in mise (see
   the README). The link overrides the pin on this machine; a repo's other
   clones and CI still use the pin.

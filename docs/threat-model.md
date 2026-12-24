@@ -232,16 +232,18 @@ the tag, the staged package, the published version and the GitHub release.
   what those load, in `ci` and on the machine of whoever runs it (ADR 0046).
   The release workflow neither installs nor runs them, and none is in the
   published package. Hashes, install scripts off and the signature check hold
-  as for the compiler. Dependabot's 7-day wait does not cover them: they
-  change only with a copy from the-pact, which the owner merges. None of this
-  sees a hijacked one.
+  as for the compiler. In `ci`, whose pass the release waits for, they run
+  after the tests and the pack check. Dependabot's 7-day wait does not cover
+  them: they change only with a copy from the-pact, whoever makes it checks
+  that each changed version is at least 7 days old (`AGENTS.md`), and the owner
+  merges it. None of this sees a hijacked one.
 
 **Residual:** the class "The release and CI supply chain". It rests on the
 owner's rules in `docs/releasing.md`: comparing every staged file with a local
 pack before the approval on npm, and reading the release pull request before the
 merge (ADR 0045). A
-merged hijacked compiler runs as the owner and can read what the owner's
-account can, the `gh` login's reach (private security advisories included) and,
+merged hijacked compiler, or a hijacked package the contents script loads, runs
+as the owner and can read what the owner's account can, the `gh` login's reach (private security advisories included) and,
 from `npm login` to `npm logout`, the unencrypted npm session token (a rebuild
 uses the same compiler). Any tag already pushed can still be released. An
 action in `publish` could stage the owner's reviewed release candidate under

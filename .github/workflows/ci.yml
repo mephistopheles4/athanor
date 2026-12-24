@@ -9,18 +9,18 @@
 #   suite       Linux, Node 24 and 26 (spec S4, C27; spec on issue 8, S4; spec
 #               on issue 34, S3 to S7; spec on issue 6, S6): a check that
 #               install scripts are off and every package comes from the public
-#               registry, npm ci from both lockfiles (the root's and
-#               pact/deps's), a check of the installed packages'
-#               registry signatures, a strict tsc check of src/ and
-#               of test/, a syntax check of every .mjs file, the source check,
-#               the table-of-contents check (scripts/toc.mjs --check), both
+#               registry, npm ci from the lockfile, a check of the installed
+#               packages' registry signatures, a strict tsc check of src/ and
+#               of test/, a syntax check of every .mjs file, the source check, both
 #               test tiers (each builds dist/ first; the docker tier uses the
 #               runner's own Docker engine), and npm pack after an explicit
 #               build, followed by a check of what the packed file holds
 #               (scripts/check-pack.mjs, which the release workflow shares), a
 #               comparison of its dist/ with a fresh build, an install of it
 #               into a temporary prefix, and a type check of a file that
-#               imports it by its name and sees no test-only option.
+#               imports it by its name and sees no test-only option. Last,
+#               npm ci in pact/deps, its signature check, and the
+#               table-of-contents check that needs it (scripts/toc.mjs --check).
 #   ci-macos    macOS, Node 24.
 #   ci-windows  Windows, Node 24.
 #   ci          the one check main's ruleset requires. It needs workflows and
@@ -109,6 +109,9 @@ jobs:
           echo "registry: $registry"
           test "$ignore" = "true" || { echo "npm would run install scripts here. Put ignore-scripts=true in the .npmrc at the repo root."; exit 1; }
           test "$registry" = "https://registry.npmjs.org/" || { echo "npm is not set to the public registry. Remove the registry setting from the .npmrc, or from the npm environment variables."; exit 1; }
+          for f in npm-shrinkwrap.json pact/deps/npm-shrinkwrap.json; do
+            test ! -e "$f" || { echo "$f is here. Some npm versions install from it in place of the package-lock.json this step reads. Remove it."; exit 1; }
+          done
           test ! -e pact/deps/.npmrc || { echo "pact/deps holds an .npmrc, which could change the registry for its install. Remove it."; exit 1; }
           node -e '
             const fs = require("node:fs");
@@ -144,17 +147,14 @@ jobs:
           '
       - name: Install the compiler from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install the contents script's packages from their lockfile
-        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
       # Fails the job if the registry's signature over an installed package's
       # own metadata (its name, version and integrity) does not verify. It does
       # not compare the installed files: npm ci enforces the lockfile hashes.
-      # Only what the two npm ci steps installed needs it: the later installs of
-      # athanor's own tarball fetch nothing from the registry.
+      # Only what an npm ci step installs needs it, and pact/deps has its own
+      # below: the installs of athanor's own tarball fetch nothing from the
+      # registry.
       - name: Check the registry signatures of the installed packages
         run: npm audit signatures
-      - name: Check the registry signatures of the contents script's packages
-        run: npm audit signatures --prefix pact/deps
       - name: Strict type check
         run: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
       - name: Strict type check of the tests
@@ -165,8 +165,6 @@ jobs:
           git ls-files '*.mjs' | while read -r f; do node --check "$f"; done
       - name: Source check
         run: node scripts/check-source.mjs
-      - name: Table of contents check
-        run: node scripts/toc.mjs --check
       - name: Fast tier
         run: node test/run.mjs fast
       - name: Docker tier
@@ -226,6 +224,14 @@ jobs:
           node "$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc" --noEmit --strict \
             --module nodenext --moduleResolution nodenext \
             --types node --typeRoots "$GITHUB_WORKSPACE/node_modules/@types" check.mts
+      # Last, so that no code from these packages runs before a test or the pack
+      # check, and a test that came to need them fails here as in the release.
+      - name: Install the contents script's packages from their lockfile
+        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
+      - name: Check the registry signatures of the contents script's packages
+        run: npm audit signatures --prefix pact/deps
+      - name: Table of contents check
+        run: node scripts/toc.mjs --check
 
   # The same checks on a Mac (spec on ATH-7, S8): the install checks, both tsc
   # checks, the .mjs syntax check, the source check, the table-of-contents
@@ -258,6 +264,9 @@ jobs:
           echo "registry: $registry"
           test "$ignore" = "true" || { echo "npm would run install scripts here. Put ignore-scripts=true in the .npmrc at the repo root."; exit 1; }
           test "$registry" = "https://registry.npmjs.org/" || { echo "npm is not set to the public registry. Remove the registry setting from the .npmrc, or from the npm environment variables."; exit 1; }
+          for f in npm-shrinkwrap.json pact/deps/npm-shrinkwrap.json; do
+            test ! -e "$f" || { echo "$f is here. Some npm versions install from it in place of the package-lock.json this step reads. Remove it."; exit 1; }
+          done
           test ! -e pact/deps/.npmrc || { echo "pact/deps holds an .npmrc, which could change the registry for its install. Remove it."; exit 1; }
           node -e '
             const fs = require("node:fs");
@@ -293,17 +302,14 @@ jobs:
           '
       - name: Install the compiler from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install the contents script's packages from their lockfile
-        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
       # Fails the job if the registry's signature over an installed package's
       # own metadata (its name, version and integrity) does not verify. It does
       # not compare the installed files: npm ci enforces the lockfile hashes.
-      # Only what the two npm ci steps installed needs it: the later installs of
-      # athanor's own tarball fetch nothing from the registry.
+      # Only what an npm ci step installs needs it, and pact/deps has its own
+      # below: the installs of athanor's own tarball fetch nothing from the
+      # registry.
       - name: Check the registry signatures of the installed packages
         run: npm audit signatures
-      - name: Check the registry signatures of the contents script's packages
-        run: npm audit signatures --prefix pact/deps
       - name: Strict type check
         run: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
       - name: Strict type check of the tests
@@ -314,8 +320,6 @@ jobs:
           git ls-files '*.mjs' | while read -r f; do node --check "$f"; done
       - name: Source check
         run: node scripts/check-source.mjs
-      - name: Table of contents check
-        run: node scripts/toc.mjs --check
       # The automated criteria of the lock on macOS (1, 2, 3 and 6); the JSON
       # record is in this step's log.
       - name: Probe the lock
@@ -377,6 +381,14 @@ jobs:
           node "$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc" --noEmit --strict \
             --module nodenext --moduleResolution nodenext \
             --types node --typeRoots "$GITHUB_WORKSPACE/node_modules/@types" check.mts
+      # Last, so that no code from these packages runs before a test or the pack
+      # check, and a test that came to need them fails here as in the release.
+      - name: Install the contents script's packages from their lockfile
+        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
+      - name: Check the registry signatures of the contents script's packages
+        run: npm audit signatures --prefix pact/deps
+      - name: Table of contents check
+        run: node scripts/toc.mjs --check
 
   # The fast tier on Windows (T14), which was the owner's check by hand: npm ci
   # from both lockfiles, the strict tsc check of the tests, the table-of-contents
@@ -396,14 +408,16 @@ jobs:
           package-manager-cache: false
       - name: Install the compiler from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install the contents script's packages from their lockfile
-        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
       - name: Strict type check of the tests
         run: node node_modules/typescript/bin/tsc -p test/tsconfig.json --noEmit
-      - name: Table of contents check
-        run: node scripts/toc.mjs --check
       - name: Fast tier
         run: node test/run.mjs fast
+      # Last, so that no code from these packages runs before a test or the pack
+      # check, and a test that came to need them fails here as in the release.
+      - name: Install the contents script's packages from their lockfile
+        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
+      - name: Table of contents check
+        run: node scripts/toc.mjs --check
 
   # The one check main's ruleset requires, under the name ci. if: always() runs
   # it even when a job it needs failed or was skipped, so it can say so; a

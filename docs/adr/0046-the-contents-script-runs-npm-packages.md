@@ -14,8 +14,9 @@ Until now the compiler was the one npm package that ran here (0018).
 - The packages stay out of the root `package.json`, so the published package
   still has no dependencies (0001) and holds none of them.
 - CI installs them in each job that runs the contents check, from the lockfile
-  and with install scripts off. The jobs that check the root lockfile's registry
-  and signatures check this one too.
+  and with install scripts off, after the tests and the pack
+  check. The jobs that check the root lockfile's registry and signatures check
+  this one too.
 - They change only when the copy is refreshed. Dependabot's weekly updates leave
   `pact/deps` out, because a bump here would break the match with the-pact.
 - Nothing in athanor's own test container uses them: `fast`, `types` and
@@ -33,7 +34,8 @@ Until now the compiler was the one npm package that ran here (0018).
   24.0, where npm warns about them and still installs. The five that the script
   loads run on any Node 24.
 - **No 7-day wait here.** The release-age rule is Dependabot's, so whoever
-  refreshes the copy checks how old the packages are.
+  refreshes the copy checks that each changed version is at least 7 days old
+  (`AGENTS.md`). For this copy, all 96 were at least 10 days old on 2026-12-24.
 
 Staying on the old copy was turned down: its refusals name no next step, and it
 would drift further from the-pact with each fix there.

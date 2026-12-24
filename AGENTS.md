@@ -71,10 +71,13 @@ decisions are in [docs/adr/](docs/adr/).
 - **The contents script is a copy** (ADR 0046). To update it, copy
   `docs/toc.mjs`, `pact/deps/package.json` and `pact/deps/package-lock.json`
   from one commit of `mephistopheles4/the-pact`, name that commit on the
-  script's Source line, and read the changes closely. Edit none of the three
+  script's Source line, and read the changes closely. Check on npm that each
+  changed package version is at least 7 days old, and say so in the pull
+  request; if one isn't, wait or take an older commit. Edit none of the three
   here. Package updates come only with such a refresh: Dependabot's weekly
   updates leave `pact/deps` out, and a bot pull request that changes it is
-  closed, not merged.
+  closed, not merged. If it is a security update, refresh from the-pact, or
+  tell the owner when the-pact has no fix yet.
 
 ## Running the tests
 
@@ -140,9 +143,9 @@ no `npm publish`, `npm dist-tag` or `npm stage approve`), a check that install s
 every package in both lockfiles resolves from the public registry, `npm ci` and `npm audit
 signatures` for the root and for `pact/deps`, a strict `tsc` check of `src/` and of
 `test/` (`test/tsconfig.json`, no emit), `node --check` on every `.mjs` file,
-the source check, the table-of-contents check, both tiers, and a pack-and-install check that builds before
+the source check, both tiers, a pack-and-install check that builds before
 it packs, compares the packed `dist/` with a rebuild, checks the packed file's
-contents and type-checks an import of the package by its name, on Linux.
+contents and type-checks an import of the package by its name, and last the table-of-contents check, on Linux.
 Node 26 runs in the Linux `suite` job alone; the rest runs on 24. The ruleset requires `ci`, which waits for the Linux jobs. A macOS job, `ci-macos`, adds the lock probe and drops zizmor, the
 workflows' own rules and the docker tier. Every test sets its own `ATHANOR_HOME` and name
 prefix, so tests never touch a live machine's slots, configuration or image
