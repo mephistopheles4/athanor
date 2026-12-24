@@ -41,19 +41,17 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 ### What reaches the container
 
-**C19.** The test's `docker run` options are one fixed list: `-i --init --pull never --log-driver none`, the slot's container name and labels, `--network none`, the limits, `no-new-privileges`, the capability options and the `-e` values. No host environment value, host folder or socket reaches the container. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+**C19.** The test's `docker run` options are one fixed list: `-i --init --pull never --log-driver none`, the slot's container name and labels, `--network bridge`, the limits, `no-new-privileges`, the capability options and one `-e` value. athanor passes no host environment value, host folder or socket to the container. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
-**P2.** The only `-e` values are `ATHANOR_GRACE_LIMIT` and the ten proxy names, each written `-e NAME=` with an empty value and never the bare `-e NAME`, which would copy the host's value in. Test: [`run.test.ts`](../../test/fast/run.test.ts).
-
-**P1.** Proxy settings in the Docker client's configuration, a password among them, do not reach the test: in the container each of the ten proxy names is set and empty, and the test sees the same variable names as with no proxy settings. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
+**P2.** The only `-e` value is `ATHANOR_GRACE_LIMIT`, and no `-e` is the bare `-e NAME`, which would copy the host's value in. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 **U1.** With no `cpus` in the configuration and no `maxCpus` on the machine, `docker run` gets no `--cpus` option. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 **U6.** On a real engine, such a run's container has no CPU limit. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**C7.** On a real engine, the container gets the memory limit as both its memory and its memory-swap (2g by default), the process limit (1024 by default), `no-new-privileges`, network `none` and no bind mount. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
+**C7.** On a real engine, the container gets the memory limit as both its memory and its memory-swap (2g by default), the process limit (1024 by default), `no-new-privileges`, Docker's default `bridge` network and no bind mount. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**C6.** Inside a run's container a host name does not resolve and a raw IP address cannot be reached. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
+**RN2.** Two runs at once can listen on the same port: each container has its own ports, and neither takes the other's. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
 **K1.** `docker run` gets `--cap-drop ALL` and then `--cap-add` for exactly `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETUID` and `SETGID`, right after `no-new-privileges` and before the first `-e`, with no other capability option and no `--privileged`. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 

@@ -24,9 +24,9 @@ git, so you don't commit or copy files by hand. And it never changes your
 working tree, index, refs or stash list, so a test leaves nothing behind in
 them.
 
-athanor is for repos you trust to build. It is not a sandbox: the test run has
-no network, but the image build runs the repo's own Dockerfile with network
-access. [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
+athanor is for repos you trust to build. It is a queue for test runs, not a
+sandbox: the image build and the test run both have network access.
+[What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 has the whole list.
 
 - Start here: [How a run works](#how-a-run-works), [Quick start](#quick-start), [Make your agents use it](#make-your-agents-use-it), [Use](#use)
@@ -38,11 +38,12 @@ https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
 ## How a run works
 
 <p align="center">
-  <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with no network and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
+  <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with their own ports and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
 
-The film above tells the same story in a minute. Its voiceover script, which
-is also its transcript (cues in
+The film above tells the same story in a minute. It was made before test runs
+had the network, so its "no network" labels are out of date. Its voiceover
+script, which is also its transcript (cues in
 [parallel-runs.vtt](docs/brand/film/parallel-runs.vtt)):
 
 > Four agent sessions on one machine start their tests at once. The machine
@@ -74,11 +75,11 @@ sequenceDiagram
 
     You->>A: athanor run
     A->>D: Find the test image by its tag, or build it from your Dockerfile
-    Note right of D: The image build has the network
+    Note right of D: The image build and the test run have the network
     A->>A: Snapshot the tracked files as they are now, with git, in a folder of its own
     A->>L: Wait for a free slot
     L-->>A: Slot n is yours
-    A->>D: docker run with --network none, --cap-drop ALL plus six back, and the limits
+    A->>D: docker run with --network bridge, --cap-drop ALL plus six back, and the limits
     D->>C: Start a fresh container
     A->>C: Pipe the snapshot in as a tar stream from git archive
     C->>C: Unpack it into $HOME/work and run your command
@@ -97,7 +98,7 @@ Every `athanor run` goes through the same six steps:
 | 1. Image | Finds the test image, or builds it from your Dockerfile. | The image's tag comes from the files in the build context, so the same files give the same image in every clone and worktree. The build has network access. |
 | 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore. |
 | 3. Slot | Waits for one of the machine's N slots, in the order the waiting runs arrived. | N is 2 unless you set it. `athanor status` shows who holds the slots and who waits; see [Who holds a slot](#who-holds-a-slot). If a prune removed the image during the wait, athanor builds it again. |
-| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has no network, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
+| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has network access and its own ports, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
 | 5. Test | Runs your command in that folder. | It gets 2g of memory and 30 minutes unless you configure them. |
 | 6. Result | Exits with the test's exit code and removes the container. | A few codes are athanor's own: see [Exit codes](#exit-codes). |
 
@@ -520,8 +521,8 @@ own equivalent such as a wrapper script that adds it. Docker's default seccomp
 profile, which athanor leaves in place, stops the browser starting its own
 sandbox, so without the flag it fails with "No usable sandbox!" (or, run as
 root, "Running as root without --no-sandbox is not supported"); Puppeteer
-reports either as a failed launch. The test container, with no network and no
-host folders, is the isolation in its place.
+reports either as a failed launch. The browser then runs with only the
+container around it.
 
 A test keeps six Linux capabilities (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`,
 `SETUID` and `SETGID`) and loses the other eight of Docker's defaults. A test
@@ -598,7 +599,7 @@ under the folder that holds the configuration file. That folder is the
 
 ## Serving a dev server
 
-`athanor run` tests a snapshot with no network. `athanor serve` is for a dev
+`athanor run` tests a snapshot. `athanor serve` is for a dev
 server you want to open in a browser while you edit: it runs a server from
 your repo's `servers` in a container that sees your working tree live and
 publishes one port on 127.0.0.1.
@@ -658,8 +659,8 @@ What the container gets:
 - **One published port, on 127.0.0.1 only.** Without `--port`, Docker picks a
   free host port, so two servers never collide. With `--port <n>`, a port
   already in use fails with Docker's message and exit 125.
-- The same limits, six kept capabilities, `no-new-privileges` and proxy
-  blanks as a run's container, and no time limit.
+- The same limits, six kept capabilities and `no-new-privileges` as a run's
+  container, no [proxy settings](#proxy-settings), and no time limit.
 
 <details>
 <summary><strong>Running and stopping a server, and its exit codes</strong></summary>
@@ -868,21 +869,23 @@ who can read it.
 
 ## Proxy settings
 
-Every run sets the ten proxy variables (`HTTP_PROXY`, `http_proxy`,
+A test run and the image build get the proxy settings in your Docker client
+configuration, as any container does, so a test behind a proxy can reach the
+network. A password in them reaches the test code and the Dockerfile, and sits
+in the engine's record of the run's container. The test code and the Dockerfile
+are a repo's own code, which is out of scope in
+[the threat model](docs/threat-model.md#scope).
+
+`athanor serve` sets the ten proxy variables (`HTTP_PROXY`, `http_proxy`,
 `HTTPS_PROXY`, `https_proxy`, `FTP_PROXY`, `ftp_proxy`, `NO_PROXY`, `no_proxy`,
-`ALL_PROXY` and `all_proxy`) to empty in the test container, so a proxy
-password in your Docker client configuration does not reach the test code. That
-also blanks a value the image's own `ENV` gives them; the test container has
-no network, so a proxy in it does nothing. The image build still gets the proxy
-settings as build arguments, so a Dockerfile can read them, and a value the
-build writes into the image can reach the test run (out of scope, a repo's own
-code, in [the threat model](docs/threat-model.md#scope)).
+`ALL_PROXY` and `all_proxy`) to empty in the server's container, so a proxy
+password does not reach the server. That also blanks a value the image's own `ENV` gives them.
 
 ## Secrets
 
 Keep secrets out of the files a run sends: everything tracked in the repo (a
 file added with `git add -N` included) goes into the container, and with
-`--untracked` so does every untracked file git doesn't ignore. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
+`--untracked` so does every untracked file git doesn't ignore. The container has network access, so the test code can send any of it out. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
 tracked under `context` plus each `inputs` file goes into the image build,
 which has network access; the repo's untracked files never do, unless a path
 on the configuration side takes them. With an
@@ -900,8 +903,11 @@ full class.
 
 - **A repo you don't trust.** athanor is not a sandbox: it keeps parallel
   runs from colliding, and does not contain a hostile repo. The image build
-  runs the repo's Dockerfile with the network and gets your Docker client's
-  proxy settings, passwords included. The tests run as root unless the
+  and the test run both have the network and your Docker client's
+  proxy settings, passwords included. A test that forgets to fake a service can
+  reach the real one, as it can on your machine, and a hijacked package can
+  send your snapshot out. A test can also reach services on your machine and
+  your local network. The tests run as root unless the
   Dockerfile names another user, and keep six Linux capabilities. Everything
   tracked under `context`, a file added with `git add -N` included, reaches
   that build. On Windows, and on any system when your PATH holds a relative
@@ -921,7 +927,8 @@ full class.
   files on your machine are the machine's, in the threat model's
   [Scope](docs/threat-model.md#scope).
 - **A shared or remote engine.** Anyone who can use the engine can read your
-  runs and change their results. With `allowRemoteDocker`, the engine's or
+  runs, a password in your Docker client's proxy settings included, and change
+  their results. With `allowRemoteDocker`, the engine's or
   builder's operator receives your work, decides the result and chooses the
   files an `--output` copy brings back, and a builder
   can ask this machine for your registry login. Don't share an engine with
@@ -943,11 +950,11 @@ full class.
   users you don't trust with those details, keep repo folder names you'd
   rather not show off the machine's runs. Accepted class "The Windows slot
   pipe on the network".
-- **Containers on a Mac.** On macOS a `serve` container, and an image build,
-  can reach your Mac's own loopback (on Docker Desktop through
+- **Containers on a Mac.** On macOS a test run, a `serve` container and an
+  image build can reach your Mac's own loopback (on Docker Desktop through
   `host.docker.internal`) and read what slot holders report: pid,
   start time, repo folder name, limit and a random run id, and, for a server, its name and port.
-  They can't hold or block a lock, and a test run has no network. Don't run
+  They can't hold or block a lock. Don't run
   athanor on a repo whose folder name those containers shouldn't see. Accepted
   class "The macOS lock ports and containers".
 - **A lock port another program holds or shares.** On macOS each lock is a port
@@ -958,7 +965,7 @@ full class.
   athanor listens beside it, and that program's clients on 127.0.0.1 reach
   athanor instead. Stop or move such a program. Out of scope: the machine, in
   the threat model's [Scope](docs/threat-model.md#scope).
-- **A server's port.** `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's port on the network"; a program or account on this machine is the machine's, out of scope.
+- **A server's port.** `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's port on the network"; a program or account on this machine is the machine's, out of scope.
 - **Other programs on your machine.** Any program on the machine can block
   runs, read or fake what `status` shows about slot holders, and, with the
   privilege to impersonate clients, act as you on a slot connection. Don't

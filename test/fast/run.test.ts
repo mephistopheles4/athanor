@@ -286,7 +286,7 @@ test('K1 the docker run arguments drop every capability and add back exactly six
   assert.equal(capOptions.length, 7, 'no other capability option');
 });
 
-test('C19 P2 U1 no host environment value, host folder or socket reaches the container', async (t) => {
+test('C19 P2 U1 athanor passes no host environment value, host folder or socket to the container', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });
   const docker = fake(t);
@@ -299,14 +299,11 @@ test('C19 P2 U1 no host environment value, host folder or socket reaches the con
     '--name', `${prefix}-slot-1`, '--label', 'athanor.slot=1',
     // Who the run is, for docker ps (ADR 0043): never a path, branch or argument (WH8).
     '--label', 'athanor.run=<varies>', '--label', 'athanor.repo=<varies>', '--label', 'athanor.command=test', '--label', 'athanor.started=<varies>',
-    '--network', 'none',
+    '--network', 'bridge',
     '--memory', '2g', '--memory-swap', '2g', '--pids-limit', '1024',
     '--security-opt', 'no-new-privileges',
     ...CAPABILITY_OPTIONS,
     '-e', 'ATHANOR_GRACE_LIMIT=1860',
-    // The ten proxy names, each set empty and never in the bare form (ADR 0016).
-    ...['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'FTP_PROXY', 'ftp_proxy',
-      'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy'].flatMap((name) => ['-e', `${name}=`]),
   ]);
 });
 

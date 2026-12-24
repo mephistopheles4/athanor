@@ -20,7 +20,7 @@ changed one gets a new record that names the one it replaces.
 | [0013](0013-plain-tcp-refused-by-default.md) | A plain tcp Docker endpoint is refused by default (extended by 0021) |
 | [0014](0014-typescript-compiled-to-dist.md) | TypeScript source, compiled to dist (superseded by 0018) |
 | [0015](0015-empty-overrides-for-the-docker-clients-proxy-settings.md) | Empty overrides for the Docker client's proxy settings (superseded by 0016) |
-| [0016](0016-the-container-keeps-six-capabilities.md) | The container keeps six capabilities (superseded in part by 0017 and 0028) |
+| [0016](0016-the-container-keeps-six-capabilities.md) | The container keeps six capabilities (superseded in part by 0017, 0028 and 0046) |
 | [0017](0017-no-cpu-limit-unless-one-is-configured.md) | No CPU limit unless one is configured |
 | [0018](0018-typescript-compiled-to-dist-with-install-scripts-off.md) | TypeScript compiled to dist, with install scripts off |
 | [0019](0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md) | Releases are staged by a trusted publisher and approved twice |
@@ -38,7 +38,7 @@ changed one gets a new record that names the one it replaces.
 | [0035](0035-a-tag-starts-staging.md) | A tag starts staging (amends 0019 and, in part, 0031; amended by 0045) |
 | [0036](0036-the-threat-model-is-boundaries-first-and-capped-at-3000-words.md) | The threat model is boundaries first, the machine is out of scope, and it is capped at 3,000 words (amends 0033; amended in part by 0038 and 0041) |
 | [0037](0037-the-macos-lock-is-a-loopback-port.md) | The macOS lock is a loopback port (amends 0004, 0011 and 0020; superseded in part by 0038) |
-| [0038](0038-guards-against-the-owners-own-machine-are-cut.md) | Guards against the owner's own machine are cut (supersedes parts of 0011, 0020, 0021, 0023, 0024, 0032, 0034 and 0037) |
+| [0038](0038-guards-against-the-owners-own-machine-are-cut.md) | Guards against the owner's own machine are cut (supersedes parts of 0011, 0020, 0021, 0023, 0024, 0032, 0034 and 0037; superseded in part by 0046) |
 | [0039](0039-an-outside-configuration-is-a-second-source-of-build-files.md) | An outside configuration is a second source of build files (amends 0006 and 0038; extends 0010) |
 | [0040](0040-two-node-lines-the-floor-and-the-newest-lts.md) | Two Node lines: the floor and the newest LTS |
 | [0041](0041-no-word-caps-on-docs.md) | No word caps on docs (amends 0036) |
@@ -46,3 +46,4 @@ changed one gets a new record that names the one it replaces.
 | [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011) |
 | [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |
 | [0045](0045-merging-the-release-pull-request-is-the-release.md) | Merging the release pull request is the release (amends 0031 and 0035; supersedes 0029) |
+| [0046](0046-a-test-run-has-the-network.md) | A test run has the network (supersedes parts of 0016 and 0038) |

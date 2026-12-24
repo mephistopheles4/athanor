@@ -222,14 +222,17 @@ the repository. Without a base, nothing changes.
 `containerSettings` in
 [`container-settings.ts`](../../src/container-settings.ts) builds every option
 of the test's `docker run`, the boot script and the command, as an allow-list;
-the fast tier compares the whole list. The ten proxy names are a fixed list,
-so a name a later Docker client adds gets through until the list is updated.
+the fast tier compares the whole list. It sets no proxy name, so the Docker
+client's own proxy settings reach the test, as they reach any container.
 [`serve-settings.ts`](../../src/serve-settings.ts) does the same for a server
-and its writable check, with the same capabilities and proxy names.
+and its writable check, with the same capabilities. It sets the ten proxy
+names empty from a fixed list, so a name a later Docker client adds gets
+through until the list is updated.
 `SERVE_BOOT` is fixed text: the `argv` follows as `$@`, and paths go in as
 `--mount` values, so one holding a comma, a double quote or a control
 character is refused.
 [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md) ·
+[ADR 0046](../adr/0046-a-test-run-has-the-network.md) ·
 [ADR 0034](../adr/0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md)
 
 ## A marker says the command started

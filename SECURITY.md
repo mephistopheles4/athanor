@@ -29,7 +29,7 @@ and what other programs on it can do, are the machine's, out of scope. If in
 doubt, report it privately here anyway.
 
 athanor is for repos you trust to build; a repo's own code is out of scope.
-The image build runs the repo's own Dockerfile with network access. athanor sends the build context and snapshot
+The image build and the test run both have network access. athanor sends the build context and snapshot
 to the Docker engine and buildx builder you have configured. It refuses one on
 another machine unless the machine configuration sets `allowRemoteDocker`, and
 refuses plain tcp without TLS verification unless it sets `allowPlainTcp`.

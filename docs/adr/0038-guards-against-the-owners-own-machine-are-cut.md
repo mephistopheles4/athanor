@@ -1,6 +1,6 @@
 # 0038. Guards against the owner's own machine are cut
 
-Date: 2026-11-26 · Status: accepted · Source: ATH-9's plan and the owner's relayed approval of it; settles issue 84's candidates
+Date: 2026-11-26 · Status: accepted, superseded in part by 0046 (K2) · Source: ATH-9's plan and the owner's relayed approval of it; settles issue 84's candidates
 
 ADR 0033 and ADR 0036 put the owner's machine out of scope, with its programs,
 accounts and agents, and the code of a repo it runs. Issue 84 listed the

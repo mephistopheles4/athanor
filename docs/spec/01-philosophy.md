@@ -17,16 +17,20 @@ shell, and no live version the owner hasn't approved.
 
 The owner relies on these limits:
 
-- **It isolates parallel runs; it is not a sandbox.** The repo's own tests and
+- **It is a queue for test runs, not a sandbox.** It keeps parallel runs from
+  colliding. The repo's own tests and
   dev server are trusted, and athanor guards against no attacker on the
   owner's own machine.
   [ADR 0033](../adr/0033-athanor-isolates-parallel-runs-not-a-hostile-repo.md) ·
   [ADR 0038](../adr/0038-guards-against-the-owners-own-machine-are-cut.md)
-- **The test container gets nothing from the host** but the snapshot on stdin
-  and `ATHANOR_GRACE_LIMIT`: no network, mount, socket or host environment
-  value, with the ten proxy names set empty. It drops every capability and
-  adds back six, so a capability a later Docker adds never arrives.
-  [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md)
+- **athanor gives the test container nothing from the host** but the snapshot
+  on stdin and `ATHANOR_GRACE_LIMIT`: no mount, socket or host environment
+  value. The container has Docker's default bridge network, so a test can
+  reach the internet, this machine, its local network and other containers
+  there. It drops every
+  capability and adds back six, so a capability a later Docker adds never
+  arrives. [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md) ·
+  [ADR 0046](../adr/0046-a-test-run-has-the-network.md)
 - **The repo is never written.** The git calls that record the work use a copy
   of the index and a per-run object folder. They take the host's git settings,
   so a host clean filter, such as Git LFS's, can still write in the repo's git
@@ -109,10 +113,14 @@ The owner accepts these costs, and the README's
 [What athanor doesn't protect you from](../../README.md#what-athanor-doesnt-protect-you-from)
 says what a user can do about each:
 
-- **A test can't have what the container lacks.** A test that needs the
-  network, or one of the eight default capabilities athanor drops, fails; a
-  browser needs `--no-sandbox`.
+- **A test can't have what the container lacks.** A test that needs one
+  of the eight default capabilities athanor drops fails; a browser needs
+  `--no-sandbox`.
   [Engine boundary](../threat-model.md#the-docker-engine-and-builder)
+- **A test can reach real services.** One that forgets to fake a service calls
+  the real one, as on the host, and a hijacked package can send the snapshot
+  out during a test. The image build could already send out the files it gets.
+  [Scope](../threat-model.md#scope)
 - **The engine sees what the snapshot carries:** uncommitted work, with
   `--untracked` every file git doesn't ignore, and with a base deleted files
   and other people's names and emails. [Secrets](../../README.md#secrets)
