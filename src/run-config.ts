@@ -258,6 +258,12 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+// The JSON in a file a person may have written. Windows PowerShell 5.1 and older
+// Notepad start a UTF-8 file with a byte order mark, which JSON.parse refuses.
+function parseJsonFile(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ''));
+}
+
 // The optional config.json in the state folder. Missing means no values.
 export function readMachineConfig(home: string): MachineConfig {
   const file = join(home, 'config.json');
@@ -265,7 +271,7 @@ export function readMachineConfig(home: string): MachineConfig {
   const where = `The machine configuration file ${file}`;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(file, 'utf8'));
+    parsed = parseJsonFile(readFileSync(file, 'utf8'));
   } catch {
     throw new AthanorError(`${where} is not valid JSON.`, 'Fix it, or delete it to use the defaults.');
   }
@@ -360,7 +366,7 @@ function readOutsideConfig(root: string, { file, from, given }: ConfigFile): Con
   }
   let config: unknown;
   try {
-    config = JSON.parse(text);
+    config = parseJsonFile(text);
   } catch {
     throw new AthanorError(`${lead} is not valid JSON.`, 'Fix it, then run again.');
   }
@@ -375,7 +381,7 @@ function readOutsideConfig(root: string, { file, from, given }: ConfigFile): Con
 function replacedConfig(root: string): ConfigReport['replaced'] {
   if (existsSync(join(root, 'athanor.json'))) return 'athanor.json';
   try {
-    const pkg: unknown = JSON.parse(readRootFile(root, 'package.json'));
+    const pkg: unknown = parseJsonFile(readRootFile(root, 'package.json'));
     return isObject(pkg) && Object.hasOwn(pkg, PACKAGE_KEY) ? 'package.json' : undefined;
   } catch {
     return undefined;
@@ -390,7 +396,7 @@ function readRepoConfig(root: string): Configuration {
   if (existsSync(join(root, 'package.json'))) {
     const text = readRootFile(root, 'package.json');
     try {
-      pkg = JSON.parse(text);
+      pkg = parseJsonFile(text);
     } catch {
       throw new AthanorError(hasJson
         ? `package.json at the repo root is not valid JSON, so athanor cannot tell whether it also has an "${PACKAGE_KEY}" key next to athanor.json.`
@@ -413,7 +419,7 @@ function readRepoConfig(root: string): Configuration {
     place = lead = 'athanor.json';
     const text = readRootFile(root, 'athanor.json');
     try {
-      config = JSON.parse(text);
+      config = parseJsonFile(text);
     } catch {
       throw new AthanorError('athanor.json at the repo root is not valid JSON.', 'Fix it, then run again.');
     }

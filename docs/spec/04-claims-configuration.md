@@ -235,3 +235,6 @@ folder comes first, and an interrupt waits for it. Test: [`outside-build.test.ts
 build, named by its path in the configuration folder and the error's code,
 never by its absolute path. Test: [`outside-build.test.ts`](../../test/fast/outside-build.test.ts).
 
+**CF5.** A configuration file that starts with a UTF-8 byte order mark is read
+as if it had none: `athanor.json`, `package.json`, the machine file and an
+outside configuration. Test: [`config.test.ts`](../../test/fast/config.test.ts).
