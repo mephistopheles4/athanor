@@ -93,8 +93,9 @@
   `docker run` options, the boot script and the command after it. They hold
   the rules of ADR 0016 and ADR 0046, which cover the test run and not the
   image build: Docker's default bridge network, no new privileges, no mounts,
-  only six capabilities (`--cap-drop ALL`, then six `--cap-add`), and no
-  environment variable but `ATHANOR_GRACE_LIMIT`.
+  only six capabilities (`--cap-drop ALL`, then six `--cap-add`).
+  athanor sets no environment variable but `ATHANOR_GRACE_LIMIT`; the Docker
+  client adds its own proxy settings.
 - **Container run.** Starting the container from its settings, piping the
   snapshot in, ending it on an interrupt or at the time limit, finding the
   boot marker, and reading how it ended into the run's outcome.

@@ -124,19 +124,25 @@ test('RN2 two runs at once listen on the same port, and each gets only what is s
   const repo = fixtureRepo(t);
   // nc ends the run with an error when it can't take the port.
   const command = ['nc', '-l', '-p', '8080'];
-  const pending = [runReal(t, repo, { prefix, command }), runReal(t, repo, { prefix, command })];
+  // A failure below stops both runs, so neither waits for its time limit.
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const pending = [1, 2].map(() => runReal(t, repo, { prefix, command, signal: stop.signal }));
   const names = [1, 2].map((slot) => `${prefix}-slot-${slot}`);
   // Nothing is sent until both listen, so the two runs hold the port together.
   // 1F90 is 8080, and 0A is a listening socket.
   await until('both runs to listen on port 8080', () => names.every((name) =>
     /:1F90 \S+ 0A /.test(docker(['exec', name, 'cat', '/proc/net/tcp', '/proc/net/tcp6']).stdout)));
   for (const name of names) {
-    const sent = docker(['exec', name, 'sh', '-c', 'echo "$1" | nc 127.0.0.1 8080', 'sh', name]);
+    // The words are in a file first, so nc has them when it connects.
+    const sent = docker(['exec', name, 'sh', '-c', 'echo "$1" > /tmp/sent && nc 127.0.0.1 8080 < /tmp/sent', 'sh', name]);
     assert.equal(sent.status, 0, sent.stderr);
   }
   const runs = await Promise.all(pending);
-  for (const r of runs) assert.equal(r.result.outcome, 'pass', JSON.stringify(r.result) + r.stderr);
-  assert.deepEqual(runs.map((r) => r.stdout).sort(), names.map((name) => `${name}\n`));
+  for (const r of runs) {
+    assert.equal(r.result.outcome, 'pass', JSON.stringify(r.result) + r.stderr);
+    assert.equal(r.stdout, `${prefix}-slot-${r.result.slot}\n`);
+  }
 });
 
 test('WH8 a real container carries the run\'s labels, and status reads them back', async (t) => {

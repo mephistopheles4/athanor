@@ -2,8 +2,8 @@
 // what reaches a server's container. It gets the working tree read-only, one
 // anonymous volume per writable folder, a bridge network, and one port
 // published on 127.0.0.1. It keeps run's controls (ADR 0016): every capability
-// dropped and six added back, no-new-privileges, the limits, and the ten proxy
-// names set empty with `-e NAME=`. It gets no other -e, no -v and no
+// dropped and six added back, no-new-privileges and the limits. It also sets the
+// ten proxy names empty with `-e NAME=`, which run does not. It gets no other -e, no -v and no
 // --privileged. The arguments live only here, and nothing is put into the boot
 // script. A second, short-lived container (checkSettings) checks the writable
 // folders in the image; src/container-settings.ts makes run's arguments.

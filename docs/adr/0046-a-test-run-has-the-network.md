@@ -12,8 +12,8 @@ Docker's default network, as `athanor serve` does (ADR 0034). There is no
 switch: no repo key, no machine setting, no notice and no named network.
 
 - **The proxy names are no longer set empty on a run.** ADR 0016 blanked them
-  because a container with no network has no use for a proxy. With the network,
-  a test behind a proxy needs them, so the Docker client's own proxy settings
+  to keep a proxy password from the test code, and with no network the test
+  lost nothing by it. With the network, a test behind a proxy needs them, so the Docker client's own proxy settings
   reach the test, as they reach the image build. `serve` still sets them empty.
 - **What stays.** The queue and its slots, the memory, time and process limits,
   a fresh container per run, no host folder in it, and the rest of ADR 0016: the
@@ -26,7 +26,9 @@ switch: no repo key, no machine setting, no notice and no named network.
 
 **What it costs.** A test that forgets to fake a service can reach the real
 one, as it can on the host. A hijacked package can send the snapshot out during
-a test, which it can already do in the image build. A test can also reach this
+a test. In the image build it can already send out the files the build gets
+(the tracked files under `context`, and `inputs`); the rest of the snapshot,
+with `--untracked` files and a base's history, is newly exposed. A test can also reach this
 machine, its local network and other containers on the default bridge, and a
 proxy password in the Docker client's configuration reaches the test and the
 engine's record of its container. The threat model puts a repo's own code out of

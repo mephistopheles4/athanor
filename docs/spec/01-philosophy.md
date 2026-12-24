@@ -25,8 +25,9 @@ The owner relies on these limits:
   [ADR 0038](../adr/0038-guards-against-the-owners-own-machine-are-cut.md)
 - **athanor gives the test container nothing from the host** but the snapshot
   on stdin and `ATHANOR_GRACE_LIMIT`: no mount, socket or host environment
-  value. The container has Docker's default bridge network, as any container
-  does, so a test can reach what it could reach on the host. It drops every
+  value. The container has Docker's default bridge network, so a test can
+  reach the internet, this machine, its local network and other containers
+  there. It drops every
   capability and adds back six, so a capability a later Docker adds never
   arrives. [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md) ·
   [ADR 0046](../adr/0046-a-test-run-has-the-network.md)
@@ -118,7 +119,7 @@ says what a user can do about each:
   [Engine boundary](../threat-model.md#the-docker-engine-and-builder)
 - **A test can reach real services.** One that forgets to fake a service calls
   the real one, as on the host, and a hijacked package can send the snapshot
-  out during a test, as it already can during the image build.
+  out during a test. The image build could already send out the files it gets.
   [Scope](../threat-model.md#scope)
 - **The engine sees what the snapshot carries:** uncommitted work, with
   `--untracked` every file git doesn't ignore, and with a base deleted files

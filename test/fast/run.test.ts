@@ -286,7 +286,7 @@ test('K1 the docker run arguments drop every capability and add back exactly six
   assert.equal(capOptions.length, 7, 'no other capability option');
 });
 
-test('C19 P2 U1 no host environment value, host folder or socket reaches the container', async (t) => {
+test('C19 P2 U1 athanor passes no host environment value, host folder or socket to the container', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });
   const docker = fake(t);

@@ -28,16 +28,12 @@ export const TOC_CLOSE = '<!-- /toc -->';
 export const MAX_UNCOVERED_LINES = 100;
 
 /**
- * Paths left out, repo-relative with forward slashes: a prefix ends in '/'.
- * The logs and ADRs (the issue's own exclusions), test fixtures, which must
- * stay byte for byte, and what sessions load whole: the rules file with its
- * rendered cloud copy, AGENTS.md (CLAUDE.md imports it), the agents and the
- * commands. And README.md, written for people. Anthropic's guidance asks for a
- * table in reference files a model may read only in part (ADR 0168).
+ * Paths left out when toc.config.json names none, repo-relative with forward
+ * slashes: a prefix ends in '/'. athanor's config sets its own list.
  */
 export const EXCLUDED = Object.freeze(['docs/log/', 'docs/adr/', 'gate/tests/fixtures/', 'claude/CLAUDE.md', 'cloud-sessions/CLAUDE.cloud.md', 'claude/agents/', 'claude/commands/', 'AGENTS.md', 'README.md']);
 
-/** What a config holds when a key is left out: this repo's own values. */
+/** What a config holds when a key is left out. */
 export const DEFAULTS = Object.freeze({ maxUncoveredLines: MAX_UNCOVERED_LINES, exclude: EXCLUDED });
 
 /** The config file's name, kept in the folder that holds the script. */

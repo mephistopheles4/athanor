@@ -872,20 +872,20 @@ who can read it.
 A test run and the image build get the proxy settings in your Docker client
 configuration, as any container does, so a test behind a proxy can reach the
 network. A password in them reaches the test code and the Dockerfile, and sits
-in the engine's record of the run's container (the test code and the Dockerfile
-are out of scope, a repo's own code, in [the threat model](docs/threat-model.md#scope)).
+in the engine's record of the run's container. The test code and the Dockerfile
+are a repo's own code, which is out of scope in
+[the threat model](docs/threat-model.md#scope).
 
 `athanor serve` sets the ten proxy variables (`HTTP_PROXY`, `http_proxy`,
 `HTTPS_PROXY`, `https_proxy`, `FTP_PROXY`, `ftp_proxy`, `NO_PROXY`, `no_proxy`,
-`ALL_PROXY` and `all_proxy`) to empty in the server's container. That also
-blanks a value the image's own `ENV` gives them.
+`ALL_PROXY` and `all_proxy`) to empty in the server's container, so a proxy
+password does not reach the server. That also blanks a value the image's own `ENV` gives them.
 
 ## Secrets
 
 Keep secrets out of the files a run sends: everything tracked in the repo (a
-file added with `git add -N` included) goes into the container, which has
-network access, and with
-`--untracked` so does every untracked file git doesn't ignore. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
+file added with `git add -N` included) goes into the container, and with
+`--untracked` so does every untracked file git doesn't ignore. The container has network access, so the test code can send any of it out. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
 tracked under `context` plus each `inputs` file goes into the image build,
 which has network access; the repo's untracked files never do, unless a path
 on the configuration side takes them. With an
@@ -927,7 +927,8 @@ full class.
   files on your machine are the machine's, in the threat model's
   [Scope](docs/threat-model.md#scope).
 - **A shared or remote engine.** Anyone who can use the engine can read your
-  runs and change their results. With `allowRemoteDocker`, the engine's or
+  runs, a password in your Docker client's proxy settings included, and change
+  their results. With `allowRemoteDocker`, the engine's or
   builder's operator receives your work, decides the result and chooses the
   files an `--output` copy brings back, and a builder
   can ask this machine for your registry login. Don't share an engine with

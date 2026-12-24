@@ -68,8 +68,8 @@ flowchart LR
 
 **Crosses:** out, the build context, the snapshot (with a base, the history
 from the merge base onward: deleted files, authors, emails and messages), the
-build arguments, and a command's arguments, which also sit in the engine's
-record of the container; in, the test's output and the files `--output`
+build arguments, a command's arguments and the Docker client's proxy settings,
+which also sit in the engine's record of the container; in, the test's output and the files `--output`
 copies back. An engine only the owner uses, on this machine, is the machine's.
 The boundary is an engine shared with others or on another machine, a builder
 likewise, and a local address that leads elsewhere.
@@ -304,8 +304,9 @@ not modelled.
   the test run both have the network and the Docker client's proxy settings
   (ADR 0046). A test that forgets to fake a service can reach the real one, as
   it can on the host. A test can also reach this machine, its local network and
-  other containers on Docker's default bridge. A hijacked package can send the
-  snapshot or a proxy password out during a build or a test. A build step can
+  other containers on Docker's default bridge. A hijacked package can send
+  out what the container holds: in a build, the files the build gets; in a test,
+  the whole snapshot; in both, a proxy password. A build step can
   leave that password in the image or the build cache (which `prune` does not
   clear), and a `FROM` line can pull
   the owner's private images with their registry login. The test runs as the
@@ -369,8 +370,8 @@ Positions are judgement, after the controls.
   on Docker's default bridge network can, a test run's included; the server is the repo's own dev
   server.
 - **A shared or remote engine, and the network.** A shared, remote or forwarded
-  engine or builder, or plain tcp, receives your work, history and arguments,
-  can ask for your registry login and decides the result and what comes back;
+  engine or builder, or plain tcp, receives your work, history, arguments
+  and Docker client's proxy settings, can ask for your registry login and decides the result and what comes back;
   the user chooses whom to trust.
 - **The release and CI supply chain.** A hijacked dev package, action, account
   or agent app can shape, sign, read or act as what the owner's account can; nothing goes

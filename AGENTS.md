@@ -43,7 +43,7 @@ decisions are in [docs/adr/](docs/adr/).
   address must be 127.0.0.1, and `serve` refuses an engine off this machine, even
   with `allowRemoteDocker`. A second, short-lived container checks that each
   `writable` folder is a folder the image's user can write: no mount,
-  `--network none`, and the same caps, limits and proxy blanks.
+  `--network none`, the same caps and limits, and the same ten empty proxy names.
 - **The archive step carries the tree as committed.** Every `git archive` runs
   in athanor's own git folder, with `-filter` on every path and pinned line
   endings, global attributes file and file modes. That folder's `git init` and every

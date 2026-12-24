@@ -32,7 +32,7 @@
   class "The release and CI supply chain").
 - **Secrets.** athanor stores no secret of its own. A secret committed to the
   repo goes into the container with the snapshot, and into the build if it is
-  under `context` or listed in `inputs`; the build has the network
+  under `context` or listed in `inputs`; both have the network
   (out of scope: a repo's own code). With an outside configuration (`--config`
   or `ATHANOR_CONFIG`), a context or path on the configuration side also sends
   the build files that no repo tracks: every file under such a context but
