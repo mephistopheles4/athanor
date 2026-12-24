@@ -2,6 +2,8 @@
 
 Date: 2026-10-25 · Status: accepted · Extends: 0019 · Source: spec revision 1 on issue 57 (Z1 to Z6)
 
+Superseded by 0045: the merge of the release pull request makes the GitHub release.
+
 Zenodo archives the repo and mints a DOI when a GitHub release is published.
 The owner makes that release by hand, with their own gh login, as the last
 part of step 17 of `docs/releasing.md`: after the version is live on npm,

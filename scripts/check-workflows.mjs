@@ -77,10 +77,12 @@ function commands(lines) {
 }
 
 // Rule 1: a workflow that can mint an identity token starts only on a push of
-// tags v*, with no other event and nothing else under push.
+// tags v*, with nothing else under push, and by a bare workflow_dispatch after
+// it if it names one: release-please.yml starts the release that way (ADR
+// 0045). No other event.
 function checkIdTokenTriggers(lines, report) {
   if (!lines.some((l) => meaningful(l) && /^\s*id-token:\s*write\b/i.test(l))) return;
-  const why = 'a workflow with id-token: write must start only on a push of tags v*: on: push: tags: [\'v*\'], with no other event, no other key under push and no wider tag pattern.';
+  const why = 'a workflow with id-token: write must start only on a push of tags v*: on: push: tags: [\'v*\'], with at most a workflow_dispatch: with no inputs after it, no other event, no other key under push and no wider tag pattern.';
   const start = lines.findIndex((l) => /^on:/.test(l));
   if (start < 0) return report(0, `this workflow has id-token: write but no top-level on: this check can read. ${why}`);
   const inline = lines[start].replace(/^on:/, '').replace(/#.*$/, '').trim();
@@ -95,8 +97,13 @@ function checkIdTokenTriggers(lines, report) {
   let tags = 0;
   let items = 0;
   let tagsDepth = -1;
+  let dispatched = false;
   for (const l of body.slice(1)) {
-    if (l.depth <= push.depth) {
+    if (!dispatched && l.depth === push.depth && /^\s+workflow_dispatch:$/.test(l.text)) {
+      dispatched = true;
+    } else if (dispatched) {
+      report(l.at, `something follows workflow_dispatch: under on:. ${why}`);
+    } else if (l.depth <= push.depth) {
       report(l.at, `another event is named under on:. ${why}`);
     } else if (tagsDepth < 0 || l.depth === tagsDepth) {
       tagsDepth = tagsDepth < 0 ? l.depth : tagsDepth;

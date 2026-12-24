@@ -1,8 +1,11 @@
 # Stages a release of @mephistopheles4/athanor on npm through the trusted
 # publisher, with provenance, behind the owner's two approvals (spec on issue 6,
-# ADR 0019). The owner's push of a tag named v plus the version starts it (spec
-# on issue 88, ADR 0035): X.Y.Z stages for the dist-tag latest, X.Y.Z-rc.N for
-# next. A failed run is re-run on the same tag. The check job builds, tests and
+# ADR 0019). It runs on a tag named v plus the version (spec on issue 88, ADR
+# 0035): X.Y.Z stages for the dist-tag latest, X.Y.Z-rc.N for next. For X.Y.Z,
+# release-please.yml makes the tag when the release pull request merges, and
+# starts this workflow on it by workflow_dispatch, because GitHub starts no
+# push run for a tag a workflow's own token made (ADR 0045). The owner's push of
+# an rc tag starts it too. A failed run is re-run on the same tag. The check job builds, tests and
 # packs once, with no identity token. The publish job waits for the owner's
 # approval of the npm environment, then stages exactly that tarball. It never
 # checks out the repo and runs no repo code. The trusted publisher allows
@@ -19,6 +22,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions: {}
 
@@ -32,7 +36,7 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: read
@@ -48,12 +52,22 @@ jobs:
             refs/tags/v*) ;;
             *) echo "The release runs only on a tag named v plus the version. This run is on $REF. Push the tag, or re-run the release on one."; exit 1 ;;
           esac
-      - name: Refuse any actor but the owner
+      # The owner, or the workflow token release-please.yml starts this with, on
+      # a stable version's tag only (CR5). Any workflow in the repo with
+      # actions: write has that same name here, so this guards against mistakes.
+      - name: Refuse any start but the owner's or release-please's
         env:
           ACTOR: ${{ github.triggering_actor }}
           OWNER: ${{ github.repository_owner }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
-          test "$ACTOR" = "$OWNER" || { echo "Only the repository owner runs the release. This run was started or re-run by $ACTOR. The owner re-runs it on the tag."; exit 1; }
+          if test "$ACTOR" = "$OWNER"; then exit 0; fi
+          if test "$ACTOR" = 'github-actions[bot]' && test "$EVENT" = workflow_dispatch &&
+            printf '%s\n' "$REF" | grep -Eqx 'refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then exit 0; fi
+          echo "Only the repository owner runs the release, or release-please.yml on a stable version's tag. This run was started or re-run by $ACTOR ($EVENT) on $REF."
+          echo "NEXT: The owner re-runs it on the tag."
+          exit 1
       - name: Check that the tagged commit is main's head or behind it
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,17 +80,32 @@ jobs:
           esac
       # Stands in for everything only CI runs: the docker tier, the install
       # scripts and registry check, and the install, version and typed-import
-      # half of CI's pack check.
-      - name: Check that CI passed on this commit
+      # half of CI's pack check. The merge that makes the tag starts ci too, so
+      # ci is usually still running here: look every 30 seconds, 60 times.
+      - name: Wait until CI has passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -e
-          url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f event=push -f branch=main -f status=success \
-            --jq '.workflow_runs[0].html_url // ""')
-          test -n "$url" || { echo "CI has not passed on this commit. Wait for main's ci run for this commit to finish green, then re-run the release on its tag."; exit 1; }
-          echo "CI passed on $GITHUB_SHA: $url"
+          looks=0
+          while :; do
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f head_sha="$GITHUB_SHA" -f event=push -f branch=main -f per_page=1 \
+              --jq '.workflow_runs[0] | "\(.status // "none") \(.conclusion // "none") \(.html_url // "")"') || run='unread'
+            case "$run" in
+              'completed success '*) echo "CI passed on $GITHUB_SHA: ${run##* }"; exit 0 ;;
+              'completed '*)
+                echo "CI did not pass on this commit: $run"
+                echo "NEXT: If a re-run of that ci run turns it green, re-run the release on its tag. Else the tag stays: fix main, and release the next version."
+                exit 1 ;;
+            esac
+            looks=$((looks + 1))
+            if test "$looks" -ge 60; then
+              echo "CI has not finished on this commit after 30 minutes. The last look said: $run"
+              echo "NEXT: Wait for main's ci run for this commit to finish green, then re-run the release on its tag."
+              exit 1
+            fi
+            sleep 30
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -245,7 +274,7 @@ jobs:
           export TARBALL
           # release-tag-rule begin
           export LC_ALL=C
-          fail() { echo "$1 Nothing was staged: see \"If a run fails\" in docs/releasing.md." >&2; exit 1; }
+          fail() { echo "$1 Nothing was staged: see \"If something fails\" in docs/releasing.md." >&2; exit 1; }
           # Prints latest for X.Y.Z and next for X.Y.Z-rc.N, else fails.
           dist_tag_of() {
             case $1 in
@@ -276,8 +305,8 @@ jobs:
           # is left. This listing refuses what tar shows: an entry outside
           # package/, an odd path, and a count of package/package.json other
           # than one. A crafted archive can make npm's reader see a different
-          # one, so the owner's step 15 (the staged version, and the npm install
-          # compare) is what binds the version npm stages.
+          # one, so the owner's look (the staged version, and the npm install
+          # compare, docs/releasing.md) is what binds the version npm stages.
           names=$(tar -tzf "$TARBALL" 2> /dev/null) || fail "Could not list the tarball."
           count=$(printf '%s\n' "$names" | grep -cx 'package/package\.json' || true)
           test "$count" != 0 || fail "The tarball holds no package/package.json member."
@@ -323,7 +352,7 @@ jobs:
           npm stage publish "./$tgz" --tag "$dist_tag" --provenance --access public --ignore-scripts --json > "$RUNNER_TEMP/stage.json"
           # npm 11.19.1 writes { "<package name>": { ..., "stageId": "..." } }; a
           # top-level stageId is read too, in case a later npm flattens it.
-          stage_id=$(node -e 'const out = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); const id = out.stageId ?? Object.values(out)[0]?.stageId; if (!id) process.exit(1); console.log(id)' "$RUNNER_TEMP/stage.json") || { echo "npm staged the tarball but printed no stage id. Do not re-run this run: follow \"If a run fails\" in docs/releasing.md."; exit 1; }
+          stage_id=$(node -e 'const out = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); const id = out.stageId ?? Object.values(out)[0]?.stageId; if (!id) process.exit(1); console.log(id)' "$RUNNER_TEMP/stage.json") || { echo "npm staged the tarball but printed no stage id. Do not re-run this run: follow \"If something fails\" in docs/releasing.md."; exit 1; }
           {
             echo "staged: $tgz"
             echo "stage id: $stage_id"

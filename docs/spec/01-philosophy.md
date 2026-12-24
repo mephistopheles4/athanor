@@ -96,14 +96,14 @@ The owner relies on these limits:
 - **An agent's fast runs go through athanor.** A hook refuses an agent's host
   fast run while athanor is installed, and fails open.
   [ADR 0024](../adr/0024-a-hook-holds-agent-fast-runs-to-athanor.md)
-- **A version goes live only on the owner's approval.** The owner's tag starts
-  a workflow that only stages; the owner's npm two-factor approval makes it
-  live. Tags are fixed, and the owner makes the GitHub release by hand
-  afterwards.
+- **A version goes live on npm only on the owner's approval.** The owner's
+  merge of the release pull request makes the tag and the GitHub release, and
+  starts a workflow that only stages; the owner's npm two-factor approval makes
+  the version live. Tags are fixed.
   [ADR 0019](../adr/0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md) ·
   [ADR 0035](../adr/0035-a-tag-starts-staging.md) ·
-  [ADR 0029](../adr/0029-a-github-release-is-made-by-hand-after-the-version-is-live.md) ·
-  [ADR 0031](../adr/0031-every-tag-is-fixed-and-a-release-is-read-as-a-draft.md)
+  [ADR 0031](../adr/0031-every-tag-is-fixed-and-a-release-is-read-as-a-draft.md) ·
+  [ADR 0045](../adr/0045-merging-the-release-pull-request-is-the-release.md)
 
 The owner accepts these costs, and the README's
 [What athanor doesn't protect you from](../../README.md#what-athanor-doesnt-protect-you-from)
