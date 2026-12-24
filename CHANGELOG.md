@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.1](https://github.com/mephistopheles4/athanor/compare/v0.5.0...v0.5.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ATH-12:** naming another Dockerfile builds it; every image is rebuilt once ([#152](https://github.com/mephistopheles4/athanor/issues/152)) ([9f2c041](https://github.com/mephistopheles4/athanor/commit/9f2c04161061a14342c63f04a71cc5e8ba17ad2a))
+* **ATH-13:** one git process stores a configuration-side context, and an interrupt ends it ([#151](https://github.com/mephistopheles4/athanor/issues/151)) ([41b4c47](https://github.com/mephistopheles4/athanor/commit/41b4c470b9e54dd1289395a77a56bd88e59d2469))
+* **ATH-39:** a configuration file that starts with a byte order mark is read ([#154](https://github.com/mephistopheles4/athanor/issues/154)) ([6eb031b](https://github.com/mephistopheles4/athanor/commit/6eb031bcb97a541ef423a7d6d97f7d3be370f163))
+
 ## [0.5.0](https://github.com/mephistopheles4/athanor/compare/v0.4.0...v0.5.0) (2026-12-10)
 
 
