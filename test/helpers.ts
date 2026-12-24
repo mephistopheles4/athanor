@@ -75,7 +75,7 @@ export function cli(args: string[], { cwd, env = {}, input }: { cwd?: string; en
 
 // A committer for the helpers' own git calls. A clone or ref update writes a
 // reflog entry, and with no identity git looks up the host's name for an
-// email; in a container with no network that waits 5 s each time.
+// email; in a container where no DNS server answers that waits 5 s each time.
 const COMMITTER = { GIT_COMMITTER_NAME: 'athanor-test', GIT_COMMITTER_EMAIL: 'athanor-test@localhost' };
 
 export function git(cwd: string, args: string[], env: Record<string, string> = {}): string {

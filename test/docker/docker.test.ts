@@ -93,19 +93,6 @@ test('C4 an uncommitted edit reaches the container', async (t) => {
   assert.equal(r.stdout, 'edited\n');
 });
 
-test('C6 inside a run, a host name does not resolve and a raw IP cannot be reached', async (t) => {
-  isolate(t);
-  const repo = fixtureRepo(t);
-  const script = [
-    'if nslookup example.com >/dev/null 2>&1; then echo dns-worked; exit 1; fi',
-    'if wget -q -T 5 -O /dev/null http://1.1.1.1/; then echo ip-worked; exit 2; fi',
-    'echo offline',
-  ].join('\n');
-  const r = await runReal(t, repo, { command: ['sh', '-c', script] });
-  assert.equal(r.result.outcome, 'pass', r.stdout + r.stderr);
-  assert.equal(r.stdout.trim(), 'offline');
-});
-
 test('C7 U6 the container gets the memory, CPU, process and privilege limits', async (t) => {
   isolate(t);
   const prefix = uniquePrefix();
@@ -127,8 +114,29 @@ test('C7 U6 the container gets the memory, CPU, process and privilege limits', a
   assert.equal(inspected.NanoCpus, 0, 'no CPU limit unless one is configured');
   assert.equal(inspected.PidsLimit, 1024);
   assert.ok(inspected.SecurityOpt.includes('no-new-privileges'));
-  assert.equal(inspected.NetworkMode, 'none');
+  assert.equal(inspected.NetworkMode, 'bridge');
   assert.deepEqual(inspected.Binds ?? [], []);
+});
+
+test('RN2 two runs at once listen on the same port, and each gets only what is sent to its own', async (t) => {
+  isolate(t);
+  const prefix = uniquePrefix();
+  const repo = fixtureRepo(t);
+  // nc ends the run with an error when it can't take the port.
+  const command = ['nc', '-l', '-p', '8080'];
+  const pending = [runReal(t, repo, { prefix, command }), runReal(t, repo, { prefix, command })];
+  const names = [1, 2].map((slot) => `${prefix}-slot-${slot}`);
+  // Nothing is sent until both listen, so the two runs hold the port together.
+  // 1F90 is 8080, and 0A is a listening socket.
+  await until('both runs to listen on port 8080', () => names.every((name) =>
+    /:1F90 \S+ 0A /.test(docker(['exec', name, 'cat', '/proc/net/tcp', '/proc/net/tcp6']).stdout)));
+  for (const name of names) {
+    const sent = docker(['exec', name, 'sh', '-c', 'echo "$1" | nc 127.0.0.1 8080', 'sh', name]);
+    assert.equal(sent.status, 0, sent.stderr);
+  }
+  const runs = await Promise.all(pending);
+  for (const r of runs) assert.equal(r.result.outcome, 'pass', JSON.stringify(r.result) + r.stderr);
+  assert.deepEqual(runs.map((r) => r.stdout).sort(), names.map((name) => `${name}\n`));
 });
 
 test('WH8 a real container carries the run\'s labels, and status reads them back', async (t) => {
@@ -310,55 +318,6 @@ test('C15 with --json, stdout holds exactly one JSON object and everything else 
   assert.deepEqual(Object.keys(JSON.parse(p.stdout)).sort(), ['dryRun', 'kept', 'removed', 'schema']);
 });
 
-const PROXY_NAMES = [
-  'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'FTP_PROXY', 'ftp_proxy',
-  'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy',
-];
-
-test('P1 the Docker client\'s proxy settings do not reach the container', async (t) => {
-  isolate(t);
-  const repo = fixtureRepo(t);
-  // Build the image first, with the normal configuration: under a fake proxy
-  // the fixture's apk add would fail.
-  const built = await runReal(t, repo);
-  assert.equal(built.result.outcome, 'pass', JSON.stringify(built.result) + built.stderr);
-  // A scratch configuration folder drops the active context, so keep the
-  // engine the normal configuration reaches.
-  const inspected = docker(['context', 'inspect']);
-  assert.equal(inspected.status, 0, inspected.stderr);
-  const host = JSON.parse(inspected.stdout)[0].Endpoints.docker.Host as string;
-  // Set after isolate(t), not through it: the endpoint is only known once the
-  // image is built with the normal configuration. isolate() restores it.
-  const savedConfig = process.env.DOCKER_CONFIG;
-  t.after(() => {
-    if (savedConfig === undefined) delete process.env.DOCKER_CONFIG;
-    else process.env.DOCKER_CONFIG = savedConfig;
-  });
-  const secret = 'athanor-fake-secret';
-  const proxy = `http://athanor-fake-user:${secret}@proxy.invalid:3128`;
-  const envOf = async (config: object) => {
-    const dir = tempDir(t, 'athanor-docker-config-');
-    writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
-    process.env.DOCKER_CONFIG = dir;
-    const r = await runReal(t, repo, { command: ['env'] });
-    assert.equal(r.result.outcome, 'pass', JSON.stringify(r.result) + r.stderr);
-    assert.equal(r.result.image!.built, false, 'the image is reused, not rebuilt under the fake proxy');
-    return r;
-  };
-  const baseline = await envOf({});
-  const proxied = await envOf({ proxies: { default: {
-    httpProxy: proxy, httpsProxy: proxy, ftpProxy: proxy, noProxy: 'athanor-fake-host.invalid', allProxy: proxy,
-  } } });
-  const lines = proxied.stdout.split('\n').filter(Boolean);
-  for (const name of PROXY_NAMES) {
-    assert.ok(lines.includes(`${name}=`), `${name} is set and empty`);
-  }
-  assert.equal((proxied.stdout + proxied.stderr).includes(secret), false, 'the fake proxy password is nowhere in the output');
-  assert.equal((proxied.stdout + proxied.stderr).includes('athanor-fake-host'), false, 'the fake noProxy value is nowhere in the output');
-  const names = (out: string) => out.split('\n').filter(Boolean).map((l) => l.slice(0, l.indexOf('='))).sort();
-  assert.deepEqual(names(proxied.stdout), names(baseline.stdout), 'the same variable names as with no proxy settings');
-});
-
 test('M16 outputs come out of a real container: files land, a link is skipped, a missing output is named', async (t) => {
   isolate(t);
   const long = `out/${'d'.repeat(40)}/${'e'.repeat(40)}/${'f'.repeat(40)}.txt`;
@@ -516,8 +475,8 @@ test('B10 with a base the time limit and copy-out work as without one', async (t
 });
 
 // ATH-10: the base boot script's ref updates write reflog entries. With no
-// identity, git looks up the container's host name for an email, and with no
-// network that waits 5 s each time. So every entry must carry athanor's own
+// identity, git looks up the container's host name for an email, and where no
+// DNS server answers that waits 5 s each time. So every entry must carry athanor's own
 // identity (ATH-36: the count of work, not a time).
 test('GI1 every reflog entry a run with a base writes carries athanor\'s identity', async (t) => {
   isolate(t);

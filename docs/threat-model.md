@@ -1,5 +1,8 @@
 # Threat model
 
+athanor is a queue for test runs, not a sandbox. It caps how many run at
+once and keeps them from colliding; it does not contain the code they run.
+
 Read the boundaries first. Place each finding on one: where something
 comes in from outside, or where an act goes out. What starts and ends on
 the machine (your own computer, or a sandbox run on it) is the machine's,
@@ -53,6 +56,7 @@ flowchart LR
     Athanor -- "build context, snapshot, arguments" --> Run
     Run -- "output, copied files" --> Athanor
     Athanor -- "slot reports, server port" --> Pipe
+    Run -- "whatever a build or a test sends" --> Net
     Pub -- "dev packages, actions, updates" --> Athanor
     Athanor -- "tag, staged package" --> Pub
     style Engine fill:transparent,stroke:#8c959f,stroke-dasharray: 5 5
@@ -98,14 +102,15 @@ likewise, and a local address that leads elsewhere.
   run's container: the snapshot carries uncommitted work, and `--untracked`
   adds untracked files git doesn't ignore.
 - **athanor** gives a run's container nothing from the host but the snapshot
-  and `ATHANOR_GRACE_LIMIT`: no mount, no socket, `--network none`, the ten
-  proxy names set empty so a proxy password stays out of the engine's record,
-  and no engine log of the output (ADR 0016). With no network, the snapshot
-  and a base's history in the container cannot leave it that way; loosening
-  that opens an outbound crossing no class covers. These do not hold on an
-  engine whose operator decides what is enforced, nor for a proxy name a later
-  Docker client adds before the list is updated, nor for the image build,
-  which has the network and gets the proxy settings as build arguments.
+  and `ATHANOR_GRACE_LIMIT`: no mount, no socket, and no engine log of the
+  output (ADR 0016). It does not hold on an engine whose operator decides what
+  is enforced, nor for the Docker client's own proxy settings: the client adds
+  them to a run's container, where they also sit in the engine's record, and
+  the build gets them as build arguments. `serve` sets the ten proxy names
+  empty, which does not hold for a name a later Docker client adds before the
+  list is updated. The network is no control: a run and an image build both
+  have it (ADR 0046), so what the snapshot and a base's history hold can leave
+  that way, by the repo's own code (see Scope).
 - **athanor** checks what `--output` copies back: names as text, regular files
   and folders only, exclusive creates, size, count and time caps, and cleanup on
   error (ADR 0023). It never checks content: a copied file carries no
@@ -133,14 +138,14 @@ macOS's loopback lock ports, and a server's published port.
   reports another address it removes the container and exits 125 (ADR 0034). It
   does not hold on a Linux engine before 28.0, where hosts on the same segment
   can reach a loopback port, and athanor does not check the version; nor
-  against another container on Docker's default bridge network, which can
-  reach the port at the container's own address.
+  against another container on Docker's default bridge network, a test run's
+  included, which can reach the port at the container's own address.
 - **athanor** listens for a macOS lock on 127.0.0.1 only (ADR 0037). It does
   not hold against a Mac engine's containers on a bridge network, which can
   reach the host's loopback (Docker Desktop and OrbStack by
-  `host.docker.internal`, Colima likely by its host gateway): a `serve`
-  container and an image build can read the holders' reports. They can neither
-  hold nor block a lock, and a test run's container has `--network none`.
+  `host.docker.internal`, Colima likely by its host gateway): a test run, a
+  `serve` container and an image build can read the holders' reports. They can
+  neither hold nor block a lock.
 
 **Residual:** the classes "The Windows slot pipe on the network", "The macOS
 lock ports and containers" and "A server's port on the network". They rest on
@@ -294,11 +299,15 @@ not modelled.
   by it is out of scope, unless it came in from outside or touches the
   sensitive-work list (a change to an access rule or credential that list names
   is still a finding); what athanor sends to an engine is the Engine boundary's.
-- **A repo's own code.** athanor isolates parallel runs so they don't collide;
-  it is not a sandbox for a repo you don't trust (ADR 0033). The build runs the
-  repo's Dockerfile with the network and the Docker client's proxy settings,
-  so a build step can send a proxy password out or leave it in the image or
-  the build cache (which `prune` does not clear), and a `FROM` line can pull
+- **A repo's own code.** athanor is a queue that keeps parallel runs from
+  colliding, not a sandbox for a repo you don't trust (ADR 0033). The build and
+  the test run both have the network and the Docker client's proxy settings
+  (ADR 0046). A test that forgets to fake a service can reach the real one, as
+  it can on the host. A test can also reach this machine, its local network and
+  other containers on Docker's default bridge. A hijacked package can send the
+  snapshot or a proxy password out during a build or a test. A build step can
+  leave that password in the image or the build cache (which `prune` does not
+  clear), and a `FROM` line can pull
   the owner's private images with their registry login. The test runs as the
   image's user with six capabilities. A copied report lands as written, and
   git's error text, printed as written, can carry terminal escape codes. On
@@ -352,12 +361,12 @@ Positions are judgement, after the controls.
   elsewhere on the network can possibly read what slot holders report; a fix
   needs a native package, which "no dependencies" rules out, and the details are
   small.
-- **The macOS lock ports and containers.** On macOS a `serve` container or an
-  image build can read what lock holders report; a socket file would shut them
+- **The macOS lock ports and containers.** On macOS a test run, a `serve`
+  container or an image build can read what lock holders report; a socket file would shut them
   out but carries a cleanup race, and the details are small.
 - **A server's port on the network.** On a Linux engine before 28.0, hosts on
   the same segment can reach a server's loopback port, and any other container
-  on Docker's default bridge network can; the server is the repo's own dev
+  on Docker's default bridge network can, a test run's included; the server is the repo's own dev
   server.
 - **A shared or remote engine, and the network.** A shared, remote or forwarded
   engine or builder, or plain tcp, receives your work, history and arguments,

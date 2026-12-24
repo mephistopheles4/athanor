@@ -8,7 +8,15 @@
 // script. A second, short-lived container (checkSettings) checks the writable
 // folders in the image; src/container-settings.ts makes run's arguments.
 import type { Limits } from './run-config.js';
-import { KEPT_CAPABILITIES, PROXY_NAMES } from './container-settings.js';
+import { KEPT_CAPABILITIES } from './container-settings.js';
+
+// The names the Docker CLI fills from the five proxy settings it reads today,
+// which can hold a password. A server's container gets each one empty. The list
+// is fixed, so a name a later Docker client adds gets through until it is updated.
+const PROXY_NAMES = [
+  'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'FTP_PROXY', 'ftp_proxy',
+  'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy',
+];
 
 // The server's boot script, fixed text joined with \n so no checkout's line
 // endings can reach sh -c. The first line keeps the container's stdin on

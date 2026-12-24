@@ -1,14 +1,12 @@
-// The container settings: the one place that says what reaches the container
-// (ADR 0016). The container gets the snapshot on stdin and ATHANOR_GRACE_LIMIT,
-// and nothing else from the host: --network none, no-new-privileges, no -v,
-// --mount or --privileged, and no other -e. It drops every Linux capability
-// (--cap-drop ALL) and adds back six with --cap-add: an allow-list, so a
-// capability a later Docker adds to its defaults does not reach the container.
-// The one exception to the environment rule is the ten proxy names, each set
-// empty with `-e NAME=`: the Docker CLI fills them from its client
-// configuration, and a proxy setting can hold a password. The empty value
-// stops that; the bare `-e NAME` would copy the host's value in, so it is
-// never used. A change here is security-sensitive.
+// The container settings: the one place that says what athanor gives the
+// container (ADR 0016, ADR 0046). It gets the snapshot on stdin and
+// ATHANOR_GRACE_LIMIT, and Docker's default bridge network. It gets
+// no-new-privileges and the limits, no -v, --mount or --privileged, and no
+// other -e. A bare `-e NAME` would copy the host's value in, so it is never
+// used. It drops every Linux capability (--cap-drop ALL) and adds back six with
+// --cap-add: an allow-list, so a capability a later Docker adds to its defaults
+// does not reach the container. The Docker CLI adds its own configuration's
+// proxy settings, as it does for any container.
 import type { Limits } from './run-config.js';
 import { AthanorError } from './errors.js';
 
@@ -23,13 +21,6 @@ export const WORK_PREFIX = 'athanor-work ';
 // plausibly need, and KILL, which the in-container time limit needs to end a
 // test that switched to another user.
 export const KEPT_CAPABILITIES = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETUID', 'SETGID'];
-
-// The names the Docker CLI fills from the five proxy settings it reads today.
-// The list is fixed (ADR 0016; the threat model's Boundaries name the gap a later Docker client's proxy name opens).
-export const PROXY_NAMES = [
-  'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'FTP_PROXY', 'ftp_proxy',
-  'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy',
-];
 
 // The boot script, in three parts: unpack the snapshot, commit it with git,
 // then start the timer, print the work line and the marker, and run the test.
@@ -73,7 +64,7 @@ const baseCommit = (init: string): string[] => [
   'git index-pack --stdin < "$b/pack" >/dev/null',
   'if [ -s "$b/shallow" ]; then cp "$b/shallow" .git/shallow; fi',
   // Both write reflog entries; with no identity git looks up the host name
-  // for an email, which waits 5 s each with no network (ATH-10).
+  // for an email, which waits 5 s each where no DNS server answers (ATH-10).
   'git -c user.name=athanor -c user.email=athanor@localhost update-ref --stdin < "$b/refs"',
   'git -c user.name=athanor -c user.email=athanor@localhost symbolic-ref HEAD refs/heads/athanor',
   'read -r t < "$b/tree"; git read-tree "$t"',
@@ -139,13 +130,12 @@ export function containerSettings(r: ContainerRequest): Container {
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
     '--name', name, '--label', `athanor.slot=${r.slot}`,
     ...labelArgs(r.labels),
-    '--network', 'none',
+    '--network', 'bridge',
     '--memory', r.limits.memory, '--memory-swap', r.limits.memory,
     ...(r.limits.cpus !== undefined ? ['--cpus', String(r.limits.cpus)] : []), '--pids-limit', String(r.limits.processes),
     '--security-opt', 'no-new-privileges',
     '--cap-drop', 'ALL', ...KEPT_CAPABILITIES.flatMap((c) => ['--cap-add', c]),
     '-e', `ATHANOR_GRACE_LIMIT=${graceLimit}`,
-    ...PROXY_NAMES.flatMap((n) => ['-e', `${n}=`]),
     r.tag, 'sh', '-c', bootFor(r.baseFormat), 'athanor', ...r.command,
   ];
   return { name, args };

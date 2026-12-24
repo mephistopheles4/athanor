@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Source: the-pact bc0af43334ebd489914714ee43a6fb23058914e6
 // Writes each long doc's table of contents from its headings (PACT-78).
 //
 //   node <this file>           write every covered doc whose table is missing or stale
@@ -9,14 +8,9 @@
 // lines (100 by default), its table not counted, and outside the exclude list
 // (EXCLUDED by default, below). Its table sits between the TOC_OPEN and
 // TOC_CLOSE lines, just before its first H2, and links each H2 and H3 by
-// GitHub's anchor. In the pact, gate/tests/toc.test.mjs fails while a table is
-// missing or stale, and the word budgets count a doc without it (stripToc).
+// GitHub's anchor. CI fails while a table is missing or stale.
 //
-// The script is portable (PACT-84, spec 0004): another repo vendors this file
-// unchanged, and its own toc.config.json, beside the file, sets the threshold
-// and the exclusions. A copy carries a Source line at line 2, naming the pact
-// commit it came from, and then refuses to run without a config. The defaults
-// are the pact's own.
+// toc.config.json, beside this file, sets the threshold and the exclusions.
 //
 // Importing this module reads no file and starts no process. Run as a script,
 // it finds the repo root with git, from the folder the script sits in, and
@@ -48,9 +42,6 @@ export const DEFAULTS = Object.freeze({ maxUncoveredLines: MAX_UNCOVERED_LINES, 
 
 /** The config file's name, kept in the folder that holds the script. */
 export const CONFIG_FILE = 'toc.config.json';
-
-/** The line a vendored copy carries at line 2: the pact commit it came from. */
-export const SOURCE_LINE = /^\/\/ Source: the-pact [0-9a-f]{7,40}$/;
 
 /** A config that can't be used: the message is the one line the script prints. */
 export class ConfigError extends Error {}
@@ -237,14 +228,13 @@ function repoRoot(folder) {
   }
 }
 
-/** The config beside the script: its file's, or the defaults when there is none and this is no vendored copy. Throws a ConfigError. */
-function loadConfig(folder, script) {
+/** The config beside the script: its file's, or the defaults when there is none. Throws a ConfigError. */
+function loadConfig(folder) {
   let text;
   try {
     text = readFileSync(join(folder, CONFIG_FILE), 'utf8');
   } catch (e) {
     if (e.code !== 'ENOENT') throw new ConfigError(`${CONFIG_FILE}: not readable: ${e.code ?? e.message}`);
-    if (SOURCE_LINE.test(linesOf(readFileSync(script, 'utf8'))[1] ?? '')) throw new ConfigError(`${CONFIG_FILE}: missing in a vendored copy`);
     return DEFAULTS;
   }
   return parseConfig(text);
@@ -260,7 +250,7 @@ function main(argv) {
   }
   let config;
   try {
-    config = loadConfig(folder, script);
+    config = loadConfig(folder);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     console.log(e.message);

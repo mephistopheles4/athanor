@@ -12,7 +12,7 @@
   class "The Windows slot pipe on the network", for the pipe's reach from the
   network). On
   macOS each lock is a loopback port (ADR 0037), open to any local program in
-  the same way, and readable by a Mac engine's `serve` containers and image
+  the same way, and readable by a Mac engine's test runs, `serve` containers and image
   builds (accepted class "The macOS lock ports and containers"). athanor
   sets no mode on the state folder: on Linux and macOS it takes the owner's
   umask, which can let other accounts read it, and the owner makes it private
@@ -53,8 +53,10 @@
   caller's folder, as plain files (accepted class "What athanor records, shows and leaves behind"); athanor never cleans them
   up. A named command's arguments show in the host's process list and the
   engine's record of the container (accepted class "What athanor records, shows and leaves behind"). The Docker client's proxy
-  settings can hold a password: the run blocks it (ADR 0016), and the build
-  receives it (out of scope: a repo's own code). Plain tcp transport is refused
+  settings can hold a password: the test run (ADR 0046) and the build receive
+  it (out of scope: a repo's own code), it sits in the engine's record of the
+  run's container (accepted class "A shared or remote engine, and the network"),
+  and `serve` blocks it (ADR 0034). Plain tcp transport is refused
   by default (ADR 0013; accepted class "A shared or remote engine, and the network" for the opt-out). Test output can hold
   secrets: athanor streams it to the caller, keeps no copy, and runs the
   container with `--log-driver none`. When the caller is an agent session, the
