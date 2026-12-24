@@ -6,11 +6,11 @@
 import { statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { AthanorError, EXIT } from './errors.js';
+import { AthanorError, EXIT, Interrupted } from './errors.js';
 import { readMachineConfig, resolveServerConfig, resolveServerLimit, loadConfiguration, sourceLine } from './run-config.js';
 import type { ConfigFile, ConfigReport } from './run-config.js';
 import { repoRoot, makeScratch, clearStale, buildContext } from './git.js';
-import { stateFolder, markUse, Interrupted, settleImage } from './image.js';
+import { stateFolder, markUse, settleImage } from './image.js';
 import type { ImageBuild } from './image.js';
 import {
   prepareDocker, readWorkdir, runWritableCheck, publishedAddress, clearServerContainer,
@@ -53,6 +53,8 @@ export interface ServeOptions {
   portPollMs?: number;
   /** @internal For tests (ADR 0003): the longest wait for other serves' sweeps, in milliseconds. */
   sweepWaitMs?: number;
+  /** @internal For tests (ADR 0003): called before each configuration-side file is read. */
+  onSideFile?: (file: string) => void;
 }
 
 export interface Serving {
@@ -154,7 +156,7 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
   let removeContainer = false;
   try {
     // The image: found or built as run builds it (ADR 0006).
-    const ctx = await buildContext(root, scratch, config.build);
+    const ctx = await buildContext(root, scratch, config.build, { signal, onSideFile: options.onSideFile });
     const image: ImageBuild = { docker, env: pinned, root, scratch, ctx, dockerfile: config.build.dockerfileInContext, buildOptions, stderr, signal };
     partial.image = { tag: ctx.tag, built: false };
     if (await settleImage(image, () => onProgress(`building the test image ${ctx.tag} from ${config.dockerfileAsSet}.`))) {

@@ -3,14 +3,14 @@
 // stops on an AbortSignal, and returns a result.
 import { existsSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
-import { AthanorError, EXIT } from './errors.js';
+import { AthanorError, EXIT, Interrupted } from './errors.js';
 import { readMachineConfig, resolveRunLimit, resolveRunConfig, resolveServerLimit, loadConfiguration, sourceLine, DEFAULTS } from './run-config.js';
 import type { ConfigFile, ConfigReport } from './run-config.js';
 import { repoRoot, branchOf, makeScratch, clearStale, snapshot, buildContext, resolveBase, packBase } from './git.js';
 import { RunRecord, RUN_FILE_TIMES, checkOwner, readRuns, queue, ahead, span, isLive, clearOldRunFiles, processAlive } from './runs.js';
 import type { RunFile, RunFileTimes } from './runs.js';
 import type { ResolvedBase } from './git.js';
-import { stateFolder, markUse, Interrupted, settleImage } from './image.js';
+import { stateFolder, markUse, settleImage } from './image.js';
 import type { ImageBuild } from './image.js';
 import { prepareDocker, clearSlotContainer, listSlotContainers, listServerContainers, listAthanorImages, removeImage, removeContainer } from './docker.js';
 import type { DockerCommand } from './docker.js';
@@ -79,6 +79,8 @@ export interface RunOptions {
   copyTimeMs?: number;
   /** @internal For tests (ADR 0003): an existing folder to write the base's pack into. */
   basePackFolder?: string;
+  /** @internal For tests (ADR 0003): called before each configuration-side file is read. */
+  onSideFile?: (file: string) => void;
 }
 
 export interface RunResult {
@@ -303,7 +305,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
   try {
     // The image: found, or built before waiting for a slot (T1).
     record.phase('image');
-    const ctx = await buildContext(root, scratch, config.build);
+    const ctx = await buildContext(root, scratch, config.build, { signal, onSideFile: options.onSideFile });
     const image: ImageBuild = { docker, env: pinned, root, scratch, ctx, dockerfile: config.build.dockerfileInContext, buildOptions, stderr, signal };
     partial.image = { tag: ctx.tag, built: false };
     if (await settleImage(image, () => onProgress(`building the test image ${ctx.tag} from ${config.dockerfileAsSet}.`))) {

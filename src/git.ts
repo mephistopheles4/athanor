@@ -1,12 +1,13 @@
 // Snapshots and build contexts, made without writing the repo (ADR 0006, 0007).
 // Every git call in a run uses a copy of the index and a per-run object folder
 // whose alternates file names the repo's own object store.
-import { copyFileSync, mkdirSync, writeFileSync, existsSync, rmSync, readdirSync, statSync, lstatSync, readFileSync, renameSync, utimesSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync, existsSync, rmSync, readdirSync, statSync, lstatSync, renameSync, utimesSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
 import { call, start } from './proc.js';
 import type { Started } from './proc.js';
-import { AthanorError } from './errors.js';
+import { AthanorError, Interrupted } from './errors.js';
 import { isGitEntry } from './paths.js';
 import { showName } from './copy-out.js';
 import type { RunConfig } from './run-config.js';
@@ -108,7 +109,8 @@ async function git(args: string[], { cwd, env, what, next = 'Fix what git report
 
 const firstLine = (text: unknown): string => String(text).trim().split('\n')[0]?.trim() ?? '';
 
-// A git call fed `input` on stdin, which the run's abort signal ends.
+// A git call fed `input` on stdin. The caller's abort signal ends it, and it
+// then throws Interrupted.
 async function gitFed(args: string[], { cwd, env, input, what, signal }: { cwd: string; env: Env; input: string | Buffer; what: string; signal?: AbortSignal }): Promise<string> {
   const started = start(['git', ...args], { cwd, env, stdin: 'pipe' });
   const kill = () => { started.child.kill(); };
@@ -119,6 +121,7 @@ async function gitFed(args: string[], { cwd, env, input, what, signal }: { cwd: 
   started.child.stdin?.end(input);
   const r = await started.done;
   signal?.removeEventListener('abort', kill);
+  if (signal?.aborted) throw new Interrupted();
   if (r.code !== 0) {
     throw new AthanorError(`git could not ${what}: ${firstLine(r.stderr) || `exit ${r.code}`}.`, 'Check that the disk has room and that git fsck finds the repo sound, then run again.');
   }
@@ -423,17 +426,64 @@ function unreadable(path: string, error: unknown): AthanorError {
   return new AthanorError(`"${showName(path)}" in the configuration folder could not be read (${code}).`, 'Make it one you can read, then run again.');
 }
 
-// A configuration-side file, read once and written to the run's object folder
-// with no filters, as an index entry of mode 100644.
-async function sideEntry(root: string, scratch: Scratch, configFolder: string, file: string, path: string): Promise<string> {
-  let bytes: Buffer;
+// What a build context's configuration-side reads take from their caller.
+export interface SideReads {
+  signal?: AbortSignal;
+  // For tests (ADR 0003): called before each file is read, with its path under
+  // the configuration folder.
+  onSideFile?: (file: string) => void;
+}
+
+// Configuration-side files, each read once here and written to the run's object
+// folder with no filters, as index entries of mode 100644. One git process takes
+// them all, since starting one for each file made a large context slow (ATH-13).
+// Each file is written out before the next is read, so memory holds one at a time.
+async function sideEntries(root: string, scratch: Scratch, configFolder: string, files: { file: string; path: string }[], { signal, onSideFile }: SideReads): Promise<string> {
+  // --done: a stream cut short is an error, never a shorter list.
+  const started = start(['git', 'fast-import', '--quiet', '--done'], { cwd: root, env: scratch.archiveEnv, stdin: 'pipe' });
+  const stdin = started.child.stdin as NonNullable<Started['child']['stdin']>;
+  const kill = () => { started.child.kill(); };
+  if (signal?.aborted) kill();
+  signal?.addEventListener('abort', kill, { once: true });
+  // git may stop reading early, on an error; its exit code says what happened.
+  stdin.on('error', () => {});
+  let failed = '';
+  // Whether git took the chunk. A git that ended early says why itself.
+  const write = (chunk: Buffer | string): Promise<boolean> => new Promise((resolve) => {
+    stdin.write(chunk, (error) => {
+      const code = (error as NodeJS.ErrnoException | null | undefined)?.code;
+      if (code !== undefined && !['EPIPE', 'EOF', 'ERR_STREAM_DESTROYED'].includes(code)) failed ||= ` (writing to git failed: ${code})`;
+      resolve(!error);
+    });
+  });
   try {
-    bytes = readFileSync(join(configFolder, file));
-  } catch (error) {
-    throw unreadable(file, error);
+    for (const [i, { file }] of files.entries()) {
+      if (signal?.aborted) break;
+      onSideFile?.(file);
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(join(configFolder, file), { signal });
+      } catch (error) {
+        if (signal?.aborted) break;
+        kill();
+        await started.done;
+        throw unreadable(file, error);
+      }
+      const mark = `:${i + 1}`;
+      // One write at a time: joined or queued together, they would copy the bytes.
+      if (!await write(`blob\nmark ${mark}\ndata ${bytes.length}\n`) || !await write(bytes) || !await write(`\nget-mark ${mark}\n`)) break;
+    }
+    stdin.end('done\n');
+    const r = await started.done;
+    if (signal?.aborted) throw new Interrupted();
+    const blobs = r.stdout.split('\n').filter(Boolean);
+    if (r.code !== 0 || blobs.length !== files.length || !blobs.every((id) => HEX.test(id))) {
+      throw new AthanorError(`git could not store the configuration folder's files: ${firstLine(r.stderr) || `exit ${r.code}`}${failed}.`, 'Check that the disk and the memory have room, then run again.');
+    }
+    return files.map(({ path }, i) => `100644 ${blobs[i]}\t${path}\0`).join('');
+  } finally {
+    signal?.removeEventListener('abort', kill);
   }
-  const blob = (await gitFed(['hash-object', '-w', '--no-filters', '--stdin'], { cwd: root, env: scratch.archiveEnv, input: bytes, what: `store "${showName(file)}" from the configuration folder` })).trim();
-  return `100644 ${blob}\t${path}\0`;
 }
 
 // Whether a path in the tree is taken: by a file there, by files under it, or by
@@ -456,6 +506,7 @@ export async function buildContext(
   root: string,
   scratch: Scratch,
   { dockerfile, context, inputs, dockerfileInContext, configFolder = '' }: Omit<RunConfig['build'], 'dockerfile'> & { dockerfile?: RunConfig['build']['dockerfile'] },
+  reads: SideReads = {},
 ): Promise<BuildContext> {
   const env = scratch.env(true);
   let tree = '';
@@ -473,28 +524,26 @@ export async function buildContext(
     const inputEnv = scratch.env(false);
     const indexEnv = scratch.env(true);
     await git(['read-tree', ...(tree === '' ? ['--empty'] : [tree])], { cwd: root, env: inputEnv, what: 'read the context tree' });
-    const addSide = async (entries: string): Promise<void> => {
-      await gitFed(['update-index', '-z', '--index-info'], { cwd: root, env: inputEnv, input: entries, what: 'add the configuration folder\'s files to the build context' });
+    const addSide = async (files: { file: string; path: string }[]): Promise<void> => {
+      const entries = await sideEntries(root, scratch, configFolder, files, reads);
+      await gitFed(['update-index', '-z', '--index-info'], { cwd: root, env: inputEnv, input: entries, what: 'add the configuration folder\'s files to the build context', signal: reads.signal });
     };
     if (typeof context !== 'string') {
-      const entries: string[] = [];
-      for (const path of sideFiles(configFolder, context.config)) {
-        entries.push(await sideEntry(root, scratch, configFolder, context.config === '.' ? path : `${context.config}/${path}`, path));
-      }
-      await addSide(entries.join(''));
+      const under = context.config === '.' ? '' : `${context.config}/`;
+      await addSide(sideFiles(configFolder, context.config).map((path) => ({ file: `${under}${path}`, path })));
     }
     if (sideDockerfile !== undefined) {
       if (await taken(root, inputEnv, dockerfileInContext)) {
         throw new AthanorError(`athanor puts the configuration folder's Dockerfile at "${dockerfileInContext}" in the build context, where a file or folder already is.`, 'Rename it.');
       }
-      await addSide(await sideEntry(root, scratch, configFolder, sideDockerfile, dockerfileInContext));
+      await addSide([{ file: sideDockerfile, path: dockerfileInContext }]);
     }
     for (const input of inputs) {
       if (typeof input !== 'string') {
         if (await taken(root, inputEnv, input.config)) {
           throw new AthanorError(`The inputs file "${showName(input.config)}" from the configuration folder would land on "${showName(input.config)}" in the build context, where a file or folder already is.`, 'Rename one of them.');
         }
-        await addSide(await sideEntry(root, scratch, configFolder, input.config, input.config));
+        await addSide([{ file: input.config, path: input.config }]);
         continue;
       }
       // Only files git tracks reach the build: never an ignored or untracked one.

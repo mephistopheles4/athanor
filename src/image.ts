@@ -3,7 +3,7 @@
 import { mkdirSync, existsSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { AthanorError } from './errors.js';
+import { AthanorError, Interrupted } from './errors.js';
 import { tarStream } from './git.js';
 import type { Scratch, BuildContext } from './git.js';
 import { imageExists } from './docker.js';
@@ -27,9 +27,6 @@ export function markUse(home: string, hash: string): void {
   if (existsSync(file)) utimesSync(file, now, now);
   else writeFileSync(file, '');
 }
-
-// An interrupt that arrived while a step other than the container was running.
-export class Interrupted extends Error {}
 
 // What building the run's image needs.
 export interface ImageBuild {

@@ -143,7 +143,8 @@ is a repo-relative string or `{ "config": "<path>" }`; a repo configuration
 refuses the object form. A configuration-side Dockerfile with a repo context
 goes in at `.athanor-dockerfile`; the reverse is refused. Each
 configuration-side file is read once as bytes, with no git filter, at mode
-`100644`. A configuration-side context takes every regular file but `.git`
+`100644`. One `git fast-import` stores all of a context's files; a Dockerfile
+or an input named on its own gets one each. An interrupt ends it. A configuration-side context takes every regular file but `.git`
 entries and refuses any other kind. A path taken twice is refused.
 [ADR 0039](../adr/0039-an-outside-configuration-is-a-second-source-of-build-files.md)
 

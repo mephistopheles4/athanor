@@ -6,10 +6,11 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, symlinkSync, appendFileSync, chmodSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { writeFileSync, symlinkSync, appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { run } from '#dist/index.js';
-import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, tarFile, tarNames } from '../helpers.ts';
+import { run, serve } from '#dist/index.js';
+import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, tempDir, writeFiles, callsOf, tarFile, tarNames, git } from '../helpers.ts';
 import type { Call, TarEntry } from '../helpers.ts';
 import { bounded } from '../wait.ts';
 
@@ -32,9 +33,9 @@ function sideConfig(t: TestContext, config: Record<string, unknown>, files: Reco
   return { folder, file };
 }
 
-async function runWith(t: TestContext, repo: string, file: string) {
+async function runWith(t: TestContext, repo: string, file: string, onSideFile?: (file: string) => void) {
   const docker = fake(t);
-  const result = await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix(), config: { file, from: 'flag' } });
+  const result = await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix(), config: { file, from: 'flag' }, onSideFile });
   return { result, calls: docker.calls() };
 }
 
@@ -238,4 +239,109 @@ test('OC15 a configuration-side context never puts a .git entry in the tree', as
     symlinkSync(join(bad.folder, '.git'), join(bad.folder, 'alias'), 'junction');
     await refused(t, repo, bad.file, /goes through a \.git entry/);
   });
+});
+
+// The image tag of a folder's files as athanor stored them before ATH-13: each
+// through hash-object with no filters, then into an index at mode 100644.
+function tagOfFiles(t: TestContext, folder: string, objectFormat: string): string {
+  const paths = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name).slice(folder.length + 1)).map((p) => (process.platform === 'win32' ? p.replaceAll('\\', '/') : p));
+  const store = tempDir(t, 'athanor-store-');
+  git(store, ['init', '-q', `--object-format=${objectFormat}`]);
+  const blobs = git(store, ['hash-object', '-w', '--no-filters', '--', ...paths.map((p) => join(folder, p))]).trim().split('\n');
+  assert.equal(blobs.length, paths.length);
+  const added = bounded('git', ['update-index', '-z', '--index-info'], { cwd: store, input: paths.map((p, i) => `100644 ${blobs[i]}\t${p}\0`).join(''), shell: false });
+  assert.equal(added.status, 0, String(added.stderr));
+  const tree = git(store, ['write-tree']).trim();
+  return `athanor:${createHash('sha256').update(`athanor-image-v3\n${tree}\nDockerfile`).digest('hex').slice(0, 32)}`;
+}
+
+test('CF1 a configuration-side context gives the tree git makes of the same files one by one', async (t) => {
+  // Both sides of the 100 objects below which fast-import unpacks its pack.
+  for (const [objectFormat, extra] of [['sha1', 3], ['sha1', 120], ['sha256', 120]] as const) {
+    await t.test(`${objectFormat}, ${extra} more files`, async (t) => {
+      isolate(t);
+      const repo = makeRepo(t, { objectFormat });
+      const { folder, file } = sideConfig(t, { dockerfile: inConfig('Dockerfile') }, {
+        Dockerfile: 'FROM alpine\n', '.gitattributes': '*.txt text eol=crlf\n*.id ident\n', 'a.id': '$Id$\n',
+        empty: '', 'crlf.txt': 'a\r\nb\r\n', 'no-newline': 'x', 'same-1': 'same\n', 'same-2': 'same\n',
+        'like a stream': 'blob\nmark :1\ndata 3\ndone\n', 'deep/er/\u00e9t\u00e9 #1.txt': 'accents\n', "it's": 'quote\n', 'run.sh': 'echo hi\n',
+        ...(process.platform === 'win32' ? {} : { 'a"b': 'double\n', 'back\\slash': 'back\n', '"quoted"': 'quoted\n', 'new\nline': 'line\n' }),
+        ...Object.fromEntries(Array.from({ length: extra }, (_, i) => [`many/${i}.txt`, `file ${i}\n`])),
+      });
+      writeFileSync(join(folder, 'binary'), Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * 7) % 256)));
+      chmodSync(join(folder, 'run.sh'), 0o755);
+      const { result, calls } = await runWith(t, repo, file);
+      assert.equal(result.outcome, 'pass', JSON.stringify(result));
+      assert.equal(result.image!.tag, tagOfFiles(t, folder, objectFormat));
+      const sent = buildTar(calls).find((e) => e.name === 'binary')!;
+      assert.ok(Buffer.from(sent.content!, 'base64').equals(readFileSync(join(folder, 'binary'))), 'the bytes reach the build');
+    });
+  }
+});
+
+// What `work` gives, and the trace of each git process it started.
+async function traced<T>(t: TestContext, work: () => Promise<T>): Promise<{ value: T; traces: string[] }> {
+  const folder = tempDir(t, 'athanor-traces-');
+  const saved = process.env.GIT_TRACE2_EVENT;
+  process.env.GIT_TRACE2_EVENT = folder;
+  try {
+    const value = await work();
+    return { value, traces: readdirSync(folder).map((name) => readFileSync(join(folder, name), 'utf8')) };
+  } finally {
+    if (saved === undefined) delete process.env.GIT_TRACE2_EVENT; else process.env.GIT_TRACE2_EVENT = saved;
+  }
+}
+
+test('CF2 a larger configuration-side context starts no more git processes', async (t) => {
+  const started = async (count: number): Promise<number> => {
+    const { file } = sideConfig(t, { dockerfile: inConfig('Dockerfile') }, {
+      Dockerfile: 'FROM alpine\n', ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${i}`, `${i}\n`])),
+    });
+    const repo = bareRepo(t);
+    const { value: { result }, traces } = await traced(t, () => runWith(t, repo, file));
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    return traces.length;
+  };
+  isolate(t);
+  // Both above the 100 objects below which git starts one more process to unpack.
+  const few = await started(120);
+  assert.ok(few > 0, 'git wrote its traces');
+  assert.equal(await started(360), few);
+});
+
+test('CF3 an interrupt while configuration-side files are read ends git, reads no further file, builds nothing and leaves no scratch folder', async (t) => {
+  const files = { Dockerfile: 'FROM alpine\n', ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}`, `${i}\n`])) };
+  for (const verb of ['run', 'serve'] as const) {
+    await t.test(verb, async (t) => {
+      const home = isolate(t);
+      const { file } = sideConfig(t, { dockerfile: inConfig('Dockerfile'), servers: { dev: { argv: ['true'], port: 3000 } } }, files);
+      const docker = fake(t);
+      const stop = new AbortController();
+      const read: string[] = [];
+      const options = {
+        cwd: bareRepo(t), docker: docker.docker, prefix: uniquePrefix(), config: { file, from: 'flag' as const }, signal: stop.signal,
+        onSideFile: (f: string) => { read.push(f); if (read.length === 3) stop.abort(); },
+      };
+      const { value: result, traces } = await traced(t, async () => (verb === 'run' ? run(options) : serve({ ...options, name: 'dev' })));
+      assert.equal(result.outcome, verb === 'run' ? 'interrupted' : 'stopped', JSON.stringify(result));
+      assert.equal(result.exitCode, 130);
+      assert.equal(read.length, 3, 'no file is read after the interrupt');
+      // A git left to end by itself records its exit; one that is ended does not.
+      const stores = traces.filter((trace) => trace.includes('"fast-import"'));
+      assert.ok(!stores.some((trace) => trace.includes('"event":"exit"')), 'git was ended');
+      assert.equal(callsOf(docker.calls(), 'build').length + callsOf(docker.calls(), 'run').length, 0, 'no build or run');
+      assert.deepEqual(readdirSync(join(home, 'runs')), [], 'no scratch folder is left');
+    });
+  }
+});
+
+test('CF4 a configuration-side file that vanishes before it is read exits 125, named by its path in the configuration folder', async (t) => {
+  isolate(t);
+  const { folder, file } = sideConfig(t, { dockerfile: inConfig('image/Dockerfile') });
+  const { result, calls } = await runWith(t, bareRepo(t), file, (f) => { if (f === 'image/lib/tool.sh') rmSync(join(folder, f)); });
+  assert.equal(result.exitCode, 125, JSON.stringify(result));
+  assert.match(said(result), /"image\/lib\/tool\.sh" in the configuration folder could not be read \(ENOENT\)/);
+  assert.equal(said(result).includes(folder), false, 'no absolute path');
+  assert.equal(callsOf(calls, 'build').length + callsOf(calls, 'run').length, 0, 'no build or run');
 });
