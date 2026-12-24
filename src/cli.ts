@@ -26,8 +26,8 @@ interface CommandHelp {
 const JSON_FLAG: Flag = { flag: '--json', does: 'Print the result as JSON on stdout.' };
 const CONFIG_FLAG: Flag = { flag: '--config', value: 'file', does: 'Use this configuration in place of the repo\'s (or set ATHANOR_CONFIG).' };
 
-/** @internal The commands and their flags: what parseArgs accepts and what --help prints. Exported for tests (ADR 0003). */
-export const COMMANDS = {
+// The commands and their flags: what parseArgs accepts and what --help prints.
+const COMMANDS = {
   run: {
     does: 'Run a test command in a fresh container, waiting for a free slot.',
     usage: ['athanor run [options] [<name>] [-- <args>...]', 'athanor run [options] -- <command>...'],
@@ -51,7 +51,7 @@ export const COMMANDS = {
     flags: [
       JSON_FLAG,
       { flag: '--dry-run', does: 'List the images and remove none.' },
-      { flag: '--days', value: 'number', does: 'Remove images unused for this many days (default: 30).' },
+      { flag: '--days', value: 'number', does: 'Remove images unused for this many days (default: the machine\'s pruneDays, or 30).' },
     ],
   },
   serve: {

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COMMANDS, parseArgs, resultLine } from '#dist/cli.js';
+import { parseArgs, resultLine } from '#dist/cli.js';
 import { dirname } from 'node:path';
 import { cli, tempDir } from '../helpers.ts';
 
@@ -16,19 +16,25 @@ test('C20 --version prints the package version', async () => {
 });
 
 test('RN3 --help lists every command, and a command\'s --help lists each of its flags; both exit 0', async () => {
-  const commands = Object.entries(COMMANDS);
+  // Written out, not read from the CLI's own table: an entry lost there must fail here.
+  const commands = Object.entries({
+    run: ['--json', '--untracked', '--output', '--base', '--config', '--max-wait'],
+    status: ['--json'],
+    prune: ['--json', '--dry-run', '--days'],
+    serve: ['--json', '--port', '--config'],
+  });
   const all = await cli(['--help']);
   assert.equal(all.code, 0, all.stderr);
   assert.equal(all.stderr, '');
   const listed = all.stdout.split('\n').flatMap((l) => /^ {2}([a-z]+) {2,}\S/.exec(l)?.[1] ?? []);
   assert.deepEqual(listed, commands.map(([name]) => name));
-  for (const [name, { flags }] of commands) {
+  for (const [name, flags] of commands) {
     const one = await cli([name, '--help']);
     assert.equal(one.code, 0, one.stderr);
     assert.equal(one.stderr, '');
     assert.ok(one.stdout.includes(`athanor ${name}`), one.stdout);
     const shown = one.stdout.split('\n').flatMap((l) => /^ {2}(--[a-z-]+)(?: <[a-z]+>)? {2,}\S/.exec(l)?.[1] ?? []);
-    assert.deepEqual(shown, [...flags.map((f) => f.flag), '--help']);
+    assert.deepEqual(shown, [...flags, '--help']);
   }
 });
 
