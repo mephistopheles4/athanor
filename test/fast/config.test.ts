@@ -53,7 +53,7 @@ test('C18 bad configuration and bad command lines exit 125 naming the problem; -
 
   const lineRows = [
     { args: [], says: /athanor: No subcommand given.\nNEXT: Give one of the subcommands: run, status, prune/ },
-    { args: ['frobnicate'], says: /unknown subcommand "frobnicate".*run, status, prune/s },
+    { args: ['frobnicate'], says: /unknown subcommand "frobnicate".*run, status, prune.*athanor --help/s },
     { args: ['run', '--bogus'], says: /unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --output/ },
     { args: ['status', '--untracked'], says: /unknown flag "--untracked" for athanor status.\nNEXT: Use one of its flags: --json./ },
     { args: ['prune', '--days', '0'], says: /--days must be a positive whole number of days.\nNEXT: Give a number right after --days, such as --days 30/ },

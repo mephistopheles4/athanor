@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resultLine } from '#dist/cli.js';
+import { COMMANDS, parseArgs, resultLine } from '#dist/cli.js';
 import { dirname } from 'node:path';
 import { cli, tempDir } from '../helpers.ts';
 
@@ -13,6 +13,28 @@ test('C20 --version prints the package version', async () => {
   const r = await cli(['--version']);
   assert.equal(r.code, 0);
   assert.equal(r.stdout.trim(), pkg.version);
+});
+
+test('RN3 --help lists every command, and a command\'s --help lists each of its flags; both exit 0', async () => {
+  const commands = Object.entries(COMMANDS);
+  const all = await cli(['--help']);
+  assert.equal(all.code, 0, all.stderr);
+  assert.equal(all.stderr, '');
+  const listed = all.stdout.split('\n').flatMap((l) => /^ {2}([a-z]+) {2,}\S/.exec(l)?.[1] ?? []);
+  assert.deepEqual(listed, commands.map(([name]) => name));
+  for (const [name, { flags }] of commands) {
+    const one = await cli([name, '--help']);
+    assert.equal(one.code, 0, one.stderr);
+    assert.equal(one.stderr, '');
+    assert.ok(one.stdout.includes(`athanor ${name}`), one.stdout);
+    const shown = one.stdout.split('\n').flatMap((l) => /^ {2}(--[a-z-]+)(?: <[a-z]+>)? {2,}\S/.exec(l)?.[1] ?? []);
+    assert.deepEqual(shown, [...flags.map((f) => f.flag), '--help']);
+  }
+});
+
+test('RN3 --help after -- belongs to the test command', () => {
+  assert.deepEqual(parseArgs(['run', '--', 'npm', '--help']).options.command, ['npm', '--help']);
+  assert.deepEqual(parseArgs(['run', 'test', '--', '--help']).options.args, ['--help']);
 });
 
 // NX1: every exit-125 path prints the message line, then a NEXT: line with
