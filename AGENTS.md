@@ -64,9 +64,17 @@ decisions are in [docs/adr/](docs/adr/).
 - **Source files use LF line endings** (`.gitattributes`). The container's
   boot script is passed to `sh -c` and breaks on a carriage return.
 - **Tables of contents.** After a heading change in any doc, run
-  `node scripts/toc.mjs`; it writes only the docs that need a table. Read changes
-  to the vendored `scripts/toc.mjs` closely; to update it, copy `docs/toc.mjs`
-  from `mephistopheles4/the-pact` and name its commit on the Source line.
+  `node scripts/toc.mjs`; it writes only the docs that need a table. It needs
+  its packages: run `npm ci --prefix pact/deps --ignore-scripts` once per
+  checkout and after each update of `pact/deps`. The flag matters: npm doesn't
+  read the root `.npmrc` for that folder.
+- **The contents script is a copy** (ADR 0046). To update it, copy
+  `docs/toc.mjs`, `pact/deps/package.json` and `pact/deps/package-lock.json`
+  from one commit of `mephistopheles4/the-pact`, name that commit on the
+  script's Source line, and read the changes closely. Edit none of the three
+  here. Package updates come only with such a refresh: Dependabot's weekly
+  updates leave `pact/deps` out, and a bot pull request that changes it is
+  closed, not merged.
 
 ## Running the tests
 
@@ -129,8 +137,8 @@ with `id-token: write` starting only on a push of tags `v*` or a
 `workflow_dispatch` with no inputs, no checkout in the
 job that names `environment: npm`, `--tag` on every `npm stage publish`, and
 no `npm publish`, `npm dist-tag` or `npm stage approve`), a check that install scripts are off and
-every package resolves from the public registry, `npm ci`, `npm audit
-signatures`, a strict `tsc` check of `src/` and of
+every package in both lockfiles resolves from the public registry, `npm ci` and `npm audit
+signatures` for the root and for `pact/deps`, a strict `tsc` check of `src/` and of
 `test/` (`test/tsconfig.json`, no emit), `node --check` on every `.mjs` file,
 the source check, the table-of-contents check, both tiers, and a pack-and-install check that builds before
 it packs, compares the packed `dist/` with a rebuild, checks the packed file's

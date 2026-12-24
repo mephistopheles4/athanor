@@ -22,7 +22,7 @@ changed one gets a new record that names the one it replaces.
 | [0015](0015-empty-overrides-for-the-docker-clients-proxy-settings.md) | Empty overrides for the Docker client's proxy settings (superseded by 0016) |
 | [0016](0016-the-container-keeps-six-capabilities.md) | The container keeps six capabilities (superseded in part by 0017 and 0028) |
 | [0017](0017-no-cpu-limit-unless-one-is-configured.md) | No CPU limit unless one is configured |
-| [0018](0018-typescript-compiled-to-dist-with-install-scripts-off.md) | TypeScript compiled to dist, with install scripts off |
+| [0018](0018-typescript-compiled-to-dist-with-install-scripts-off.md) | TypeScript compiled to dist, with install scripts off (amended in part by 0046) |
 | [0019](0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md) | Releases are staged by a trusted publisher and approved twice |
 | [0020](0020-the-archive-step-carries-the-tree-as-committed.md) | The archive step carries the tree as committed (amended by 0037, superseded in part by 0038) |
 | [0021](0021-docker-off-this-machine-refused-by-default.md) | A Docker engine or builder off this machine is refused by default (superseded in part by 0038) |
@@ -46,3 +46,4 @@ changed one gets a new record that names the one it replaces.
 | [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011) |
 | [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |
 | [0045](0045-merging-the-release-pull-request-is-the-release.md) | Merging the release pull request is the release (amends 0031 and 0035; supersedes 0029) |
+| [0046](0046-the-contents-script-runs-npm-packages.md) | The contents script runs npm packages (amends 0018) |

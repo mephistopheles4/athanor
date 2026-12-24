@@ -391,8 +391,10 @@ write. A volume on a folder the image lacks would start owned by root.
 name. The tests import the core as `#dist/...`, which `test/tsconfig.json`
 maps to `src/`. `.npmrc` holds only `ignore-scripts=true`; CI checks that npm
 reads it and that every package resolves from the public registry, then runs
-`npm audit signatures`.
-[ADR 0018](../adr/0018-typescript-compiled-to-dist-with-install-scripts-off.md)
+`npm audit signatures`. The contents script's packages in `pact/deps` get the
+same checks, and their install passes `--ignore-scripts` itself.
+[ADR 0018](../adr/0018-typescript-compiled-to-dist-with-install-scripts-off.md) ·
+[ADR 0046](../adr/0046-the-contents-script-runs-npm-packages.md)
 
 ## An agent's fast runs go through athanor
 

@@ -226,8 +226,15 @@ the tag, the staged package, the published version and the GitHub release.
   version is live, so a bad one is unpublished while npm's policy allows, else
   deprecated.
 - **Repo files, package.json:** no runtime dependencies (ADR 0001), so the
-  compiler is the one dev package that runs. It holds nothing against that
-  compiler.
+  compiler is the one dev package that runs in a build or a test. It holds
+  nothing against that compiler.
+- **Repo files, pact/deps:** the contents script runs five npm packages, and
+  what those load, in `ci` and on the machine of whoever runs it (ADR 0046).
+  The release workflow neither installs nor runs them, and none is in the
+  published package. Hashes, install scripts off and the signature check hold
+  as for the compiler. Dependabot's 7-day wait does not cover them: they
+  change only with a copy from the-pact, which the owner merges. None of this
+  sees a hijacked one.
 
 **Residual:** the class "The release and CI supply chain". It rests on the
 owner's rules in `docs/releasing.md`: comparing every staged file with a local

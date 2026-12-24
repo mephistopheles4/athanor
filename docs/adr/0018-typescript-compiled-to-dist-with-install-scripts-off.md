@@ -2,6 +2,9 @@
 
 Date: 2026-10-22 · Status: accepted · Supersedes: 0014 · Source: spec revision 3 on issue 34 (S3 to S5)
 
+Amended in part by 0046: the compiler is no longer the one dev package that runs;
+the contents script runs npm packages too, outside every build and test.
+
 The source is TypeScript, using all of its syntax, one module at a time. `tsc`
 in strict mode compiles `src/` to a flat `dist/` (`rootDir` is `src`) with
 declaration files. `src/` holds only `.ts` files, and `allowJs` is off.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Source: the-pact bc0af43334ebd489914714ee43a6fb23058914e6
+// Source: the-pact da2e709ff160fd921c33a228db4e4df6bb347513
 // Writes each long doc's table of contents from its headings (PACT-78).
 //
 //   node <this file>           write every covered doc whose table is missing or stale
@@ -8,11 +8,10 @@
 // A doc is covered when it is a tracked Markdown file of over maxUncoveredLines
 // lines (100 by default), its table not counted, and outside the exclude list
 // (EXCLUDED by default, below). Its table sits between the TOC_OPEN and
-// TOC_CLOSE lines, just before its first H2, and links each H2 and H3 by
-// GitHub's anchor. In the pact, gate/tests/toc.test.mjs fails while a table is
-// missing or stale, and the word budgets count a doc without it (stripToc).
+// TOC_CLOSE lines, just before its first top-level H2, and links each top-level
+// H2 and H3 by GitHub's anchor. Run the script after a heading change.
 //
-// The script is portable (PACT-84, spec 0004): another repo vendors this file
+// The script is portable (PACT-84): another repo vendors this file
 // unchanged, and its own toc.config.json, beside the file, sets the threshold
 // and the exclusions. A copy carries a Source line at line 2, naming the pact
 // commit it came from, and then refuses to run without a config. The defaults
@@ -22,9 +21,19 @@
 // it finds the repo root with git, from the folder the script sits in, and
 // lists the tracked files from there.
 //
-// Node 24, ESM, node: built-ins only.
+// Headings come from the mdast tree (mdast-util-from-markdown), so a heading
+// line inside a fence is text and a YAML front matter block is not a heading,
+// as on GitHub. Anchors come from github-slugger, which follows GitHub's anchor
+// rules and counts every heading, a nested one too. The packages load from
+// pact/deps in the folder above the script's folder: pact/deps here, and in a
+// vendoring repo, whose script folder sits directly under its root, its own
+// copy of pact/deps/package.json and its lockfile. A run with no packages
+// exits 2.
+//
+// Node 24, ESM.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,12 +45,12 @@ export const MAX_UNCOVERED_LINES = 100;
 /**
  * Paths left out, repo-relative with forward slashes: a prefix ends in '/'.
  * The logs and ADRs (the issue's own exclusions), test fixtures, which must
- * stay byte for byte, and what sessions load whole: the rules file with its
- * rendered cloud copy, AGENTS.md (CLAUDE.md imports it), the agents and the
+ * stay byte for byte, and what sessions load whole: the rules file,
+ * AGENTS.md (CLAUDE.md imports it), the agents and the
  * commands. And README.md, written for people. Anthropic's guidance asks for a
  * table in reference files a model may read only in part (ADR 0168).
  */
-export const EXCLUDED = Object.freeze(['docs/log/', 'docs/adr/', 'gate/tests/fixtures/', 'claude/CLAUDE.md', 'cloud-sessions/CLAUDE.cloud.md', 'claude/agents/', 'claude/commands/', 'AGENTS.md', 'README.md']);
+export const EXCLUDED = Object.freeze(['docs/log/', 'docs/adr/', 'gates/tests/fixtures/', 'pact/rules.md', 'pact/agents/', 'pact/commands/', 'AGENTS.md', 'README.md']);
 
 /** What a config holds when a key is left out: this repo's own values. */
 export const DEFAULTS = Object.freeze({ maxUncoveredLines: MAX_UNCOVERED_LINES, exclude: EXCLUDED });
@@ -52,11 +61,49 @@ export const CONFIG_FILE = 'toc.config.json';
 /** The line a vendored copy carries at line 2: the pact commit it came from. */
 export const SOURCE_LINE = /^\/\/ Source: the-pact [0-9a-f]{7,40}$/;
 
-/** A config that can't be used: the message is the one line the script prints. */
-export class ConfigError extends Error {}
+/** What to do after each refusal and each kind of finding, printed on the line after it. */
+export const NEXT_FOR = Object.freeze({
+  'toc/deps': 'NEXT: run npm ci --prefix pact/deps --ignore-scripts at the repo root, with the script\'s folder directly under the root (a vendoring repo first copies pact/deps/package.json and its lockfile from the pact), then run again.',
+  'toc/git': 'NEXT: run git rev-parse --show-toplevel in the script\'s folder, fix what it reports, then run again.',
+  'toc/config-missing': `NEXT: put a ${CONFIG_FILE} beside the script, {} for the pact's defaults or this repo's own maxUncoveredLines and exclude, then run again.`,
+  'toc/config': `NEXT: correct ${CONFIG_FILE}, beside the script: one JSON object that may hold maxUncoveredLines (an integer of at least 1) and exclude (an array of path strings), and nothing else. Then run again.`,
+  'toc/config-read': `NEXT: make ${CONFIG_FILE}, beside the script, a file this account can read, then run again.`,
+  'toc/off': 'NEXT: run the script again without --check, which writes or removes these tables, then commit what it changed.',
+  'toc/unclosed': `NEXT: in each doc named with no ${TOC_CLOSE}, put that line on its own after the table, or delete the ${TOC_OPEN} line, then run again.`,
+});
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+/** A run that can't go on: the message is the REFUSED line to print, and `rule` names its NEXT_FOR line. */
+export class Refusal extends Error {
+  /** @param {keyof typeof NEXT_FOR} rule @param {string} why */
+  constructor(rule, why) {
+    super(`REFUSED ${rule}: ${why}`);
+    this.rule = rule;
+  }
+}
+
+/** @type {{ tree: (text: string) => any, toString: (node: any, options?: object) => string, Slugger: any, slug: (text: string) => string } | undefined} */
+let libs;
+
+/** The packages, loaded on first use from pact/deps in the folder above this file's folder. Throws a Refusal. */
+function deps() {
+  if (libs) return libs;
+  try {
+    const req = createRequire(fileURLToPath(new URL('../pact/deps/package.json', import.meta.url)));
+    const { fromMarkdown } = req('mdast-util-from-markdown');
+    const { frontmatter } = req('micromark-extension-frontmatter');
+    const { frontmatterFromMarkdown } = req('mdast-util-frontmatter');
+    const yamlOnly = { extensions: [frontmatter('yaml')], mdastExtensions: [frontmatterFromMarkdown('yaml')] };
+    libs = {
+      tree: text => fromMarkdown(text, yamlOnly),
+      toString: req('mdast-util-to-string').toString,
+      Slugger: req('github-slugger').default,
+      slug: req('github-slugger').slug,
+    };
+  } catch {
+    throw new Refusal('toc/deps', 'its npm packages would not load from pact/deps in the folder above the script\'s folder');
+  }
+  return libs;
+}
 
 /** The text's own line ending: CRLF when its first line ends in one. */
 const eolOf = text => (/^[^\n]*\r\n/.test(text) ? '\r\n' : '\n');
@@ -64,105 +111,85 @@ const eolOf = text => (/^[^\n]*\r\n/.test(text) ? '\r\n' : '\n');
 /** The text's lines, without their line endings. */
 const linesOf = text => text.split(/\r?\n/);
 
-/** For each line, whether it sits in a fenced code block, its opening and closing fences included. */
-function fenced(lines) {
-  let fence = null;
-  return lines.map(line => {
-    const f = line.match(FENCE);
-    if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && line.trim() === f[1]) fence = null;
-      return true;
-    }
-    if (f) fence = f[1];
-    return Boolean(f);
-  });
+/** Every node of the tree, depth first, in document order. */
+function* walk(node) {
+  yield node;
+  for (const child of node.children ?? []) yield* walk(child);
 }
 
-/** Where the table sits, its markers whole lines outside code fences: the open and close line indexes, or null when there is none. */
-function tocSpan(lines) {
-  const inFence = fenced(lines);
-  const open = lines.findIndex((l, i) => l === TOC_OPEN && !inFence[i]);
-  if (open < 0) return null;
-  const close = lines.findIndex((l, i) => i > open && l === TOC_CLOSE && !inFence[i]);
-  if (close < 0) throw new Error(`${TOC_OPEN} with no ${TOC_CLOSE}`);
-  return { open, close };
+/** Where the table sits, each marker its own top-level HTML block: the open and close line indexes, or null when there is none. */
+function tocSpan(tree) {
+  const marks = tree.children.filter(n => n.type === 'html' && (n.value === TOC_OPEN || n.value === TOC_CLOSE));
+  const open = marks.find(n => n.value === TOC_OPEN);
+  if (!open) return null;
+  const close = marks.find(n => n.value === TOC_CLOSE && n.position.start.offset > open.position.start.offset);
+  if (!close) throw new Error(`${TOC_OPEN} with no ${TOC_CLOSE}`);
+  return { open: open.position.start.line - 1, close: close.position.start.line - 1 };
 }
 
 /** The text with its table, and the one blank line after it, taken out. */
 export function stripToc(text) {
+  const span = tocSpan(deps().tree(text));
+  if (!span) return text;
   const eol = eolOf(text);
   const lines = linesOf(text);
-  const span = tocSpan(lines);
-  if (!span) return text;
   const after = lines[span.close + 1] === '' && span.close + 1 < lines.length - 1 ? 2 : 1;
   lines.splice(span.open, span.close - span.open + after);
   return lines.join(eol);
 }
 
-/** Emphasis marks dropped from inline Markdown outside code spans. Inline HTML is left as written: no heading here uses it. */
-const plainProse = s => s.replace(/\*+/g, '').replace(/(^|[^\p{L}\p{N}])_+(?=\S)|(?<=\S)_+(?=[^\p{L}\p{N}]|$)/gu, '$1');
-
-/** Inline Markdown reduced to the text GitHub renders: links to their text, then a code span keeps its text as written and the rest goes through plainProse. */
-const plain = s =>
-  s
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .split(/(`+)([^`]*?)\1/)
-    .map((part, i) => (i % 3 === 0 ? plainProse(part) : i % 3 === 2 ? part : ''))
-    .join('');
-
 /** GitHub's anchor for heading text, before the repeat suffix. */
-export const slug = text =>
-  plain(text)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
-    .replace(/ /g, '-');
+export const slug = text => deps().slug(text);
 
-/** Each heading outside code fences and outside the table: level, text and anchor, repeats suffixed as GitHub does. */
+/** A heading's text as written, links reduced to their text: the table's link label. It is cut from the source, not built from the tree, because the label keeps code spans and emphasis as written, which the tree's text drops. */
+const label = (text, node) => {
+  if (!node.children.length) return '';
+  // The parser's offsets leave out a leading byte order mark; the text keeps it.
+  const bom = text.startsWith('\uFEFF') ? 1 : 0;
+  const raw = text.slice(node.children[0].position.start.offset + bom, node.children.at(-1).position.end.offset + bom);
+  return raw.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+};
+
+/** Each heading outside the table: level, text as written, anchor (repeats suffixed as GitHub does), its first line's index, and `top`, true when it is a top-level block rather than inside a list or quote. */
 export function headings(text) {
-  const lines = linesOf(text);
-  const span = tocSpan(lines);
-  const inFence = fenced(lines);
-  const seen = new Map();
+  const { toString, Slugger } = deps();
+  const tree = deps().tree(text);
+  const span = tocSpan(tree);
+  const slugger = new Slugger();
   const out = [];
-  lines.forEach((line, i) => {
-    if (inFence[i] || (span && i >= span.open && i <= span.close)) return;
-    const h = line.match(HEADING);
-    if (!h) return;
-    // As github-slugger counts: a taken anchor gets the next free -n, and the anchor given is taken too.
-    const base = slug(h[2]);
-    let anchor = base;
-    while (seen.has(anchor)) {
-      seen.set(base, seen.get(base) + 1);
-      anchor = `${base}-${seen.get(base)}`;
-    }
-    seen.set(anchor, 0);
-    out.push({ level: h[1].length, text: h[2], anchor });
-  });
+  for (const node of walk(tree)) {
+    if (node.type !== 'heading') continue;
+    const line = node.position.start.line - 1;
+    if (span && line >= span.open && line <= span.close) continue;
+    // GitHub slugs the rendered text: code spans and link text kept, image alt and inline HTML tags left out.
+    const anchor = slugger.slug(toString(node, { includeImageAlt: false, includeHtml: false }));
+    out.push({ level: node.depth, text: label(text, node), anchor, line, top: tree.children.includes(node) });
+  }
   return out;
 }
 
-/** The table's lines for this text, markers included, or null when it has no H2. */
+/** The table's lines for this text, markers included, or null when it has no top-level H2. A heading inside a list or quote gets no line. */
 export function tocBlock(text) {
-  const hs = headings(text).filter(h => h.level === 2 || h.level === 3);
+  const hs = headings(text).filter(h => h.top && (h.level === 2 || h.level === 3));
   if (!hs.some(h => h.level === 2)) return null;
-  const items = hs.map(h => `${h.level === 3 ? '  ' : ''}- [${h.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')}](#${h.anchor})`);
+  const items = hs.map(h => `${h.level === 3 ? '  ' : ''}- [${h.text}](#${h.anchor})`);
   return [TOC_OPEN, '', ...items, '', TOC_CLOSE];
 }
 
-/** The text with its table written: replaced in place, or put before the first H2 with a blank line after. */
+/** The text with its table written: replaced in place, or put before the first top-level H2 with a blank line after. */
 export function withToc(text) {
   const block = tocBlock(text);
   if (!block) return stripToc(text);
   const eol = eolOf(text);
   const lines = linesOf(text);
-  const span = tocSpan(lines);
+  const span = tocSpan(deps().tree(text));
   if (span) {
     lines.splice(span.open, span.close - span.open + 1, ...block);
     return lines.join(eol);
   }
-  const inFence = fenced(lines);
-  const at = lines.findIndex((line, i) => !inFence[i] && /^ {0,3}##[ \t]/.test(line));
-  lines.splice(at, 0, ...block, '');
+  const first = headings(text).find(h => h.level === 2 && h.top);
+  if (!first) return text;
+  lines.splice(first.line, 0, ...block, '');
   return lines.join(eol);
 }
 
@@ -183,36 +210,37 @@ export function covered(path, text, config = DEFAULTS) {
   return lineCount(text) > config.maxUncoveredLines;
 }
 
-/** The config from its file's text, its left-out keys at their defaults. Throws a ConfigError whose message is the line to print. */
+/** The config from its file's text, its left-out keys at their defaults. Throws a Refusal. */
 export function parseConfig(text) {
   let raw;
   try {
     raw = JSON.parse(text.replace(/^﻿/, ''));
   } catch (e) {
-    throw new ConfigError(`${CONFIG_FILE}: not valid JSON: ${e.message}`);
+    throw new Refusal('toc/config', `${CONFIG_FILE}: not valid JSON: ${e.message}`);
   }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError(`${CONFIG_FILE}: not an object`);
-  for (const key of Object.keys(raw)) if (!Object.hasOwn(DEFAULTS, key)) throw new ConfigError(`${CONFIG_FILE}: ${key}: unknown key`);
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Refusal('toc/config', `${CONFIG_FILE}: not an object`);
+  for (const key of Object.keys(raw)) if (!Object.hasOwn(DEFAULTS, key)) throw new Refusal('toc/config', `${CONFIG_FILE}: ${key}: unknown key`);
   const { maxUncoveredLines = DEFAULTS.maxUncoveredLines, exclude = DEFAULTS.exclude } = raw;
-  if (!Number.isInteger(maxUncoveredLines) || maxUncoveredLines < 1) throw new ConfigError(`${CONFIG_FILE}: maxUncoveredLines: must be an integer of at least 1`);
-  if (!Array.isArray(exclude) || exclude.some(e => typeof e !== 'string')) throw new ConfigError(`${CONFIG_FILE}: exclude: must be an array of strings`);
+  if (!Number.isInteger(maxUncoveredLines) || maxUncoveredLines < 1) throw new Refusal('toc/config', `${CONFIG_FILE}: maxUncoveredLines: must be an integer of at least 1`);
+  if (!Array.isArray(exclude) || exclude.some(e => typeof e !== 'string')) throw new Refusal('toc/config', `${CONFIG_FILE}: exclude: must be an array of strings`);
   return { maxUncoveredLines, exclude };
 }
 
-/** What is off in one file, or null: a covered file whose table is missing or stale, an uncovered one that holds a table, or an unclosed marker. */
+/** What is off in one file, its line and the NEXT_FOR key that answers it, or null: a covered file whose table is missing or stale, an uncovered one that holds a table, or an unclosed marker. */
 function problem(path, text, config) {
   let has;
   try {
-    has = tocSpan(linesOf(text)) !== null;
+    has = tocSpan(deps().tree(text)) !== null;
   } catch (e) {
-    return `${path}: ${e.message}`;
+    return { line: `${path}: ${e.message}`, rule: 'toc/unclosed' };
   }
-  if (!covered(path, text, config)) return has ? `${path}: holds a table of contents but is not covered` : null;
+  const off = why => ({ line: `${path}: ${why}`, rule: 'toc/off' });
+  if (!covered(path, text, config)) return has ? off('holds a table of contents but is not covered') : null;
   if (withToc(text) === text) return null;
-  return has ? `${path}: table of contents is stale` : `${path}: no table of contents`;
+  return off(has ? 'table of contents is stale' : 'no table of contents');
 }
 
-/** What is off across the files given, one line each. Each file is { path, text }. */
+/** What is off across the files given, a { line, rule } each. Each file is { path, text }. */
 export function problems(files, config = DEFAULTS) {
   return files.map(({ path, text }) => problem(path, text, config)).filter(Boolean);
 }
@@ -237,40 +265,44 @@ function repoRoot(folder) {
   }
 }
 
-/** The config beside the script: its file's, or the defaults when there is none and this is no vendored copy. Throws a ConfigError. */
+/** The config beside the script: its file's, or the defaults when there is none and this is no vendored copy. Throws a Refusal. */
 function loadConfig(folder, script) {
   let text;
   try {
     text = readFileSync(join(folder, CONFIG_FILE), 'utf8');
   } catch (e) {
-    if (e.code !== 'ENOENT') throw new ConfigError(`${CONFIG_FILE}: not readable: ${e.code ?? e.message}`);
-    if (SOURCE_LINE.test(linesOf(readFileSync(script, 'utf8'))[1] ?? '')) throw new ConfigError(`${CONFIG_FILE}: missing in a vendored copy`);
+    if (e.code !== 'ENOENT') throw new Refusal('toc/config-read', `${CONFIG_FILE}: not readable: ${e.code ?? e.message}`);
+    if (SOURCE_LINE.test(linesOf(readFileSync(script, 'utf8'))[1] ?? '')) throw new Refusal('toc/config-missing', `${CONFIG_FILE}: missing in a vendored copy`);
     return DEFAULTS;
   }
   return parseConfig(text);
 }
 
 function main(argv) {
+  try {
+    return run(argv);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    console.log(e.message);
+    console.log(NEXT_FOR[e.rule]);
+    return 2;
+  }
+}
+
+/** The run itself: the exit code. Throws a Refusal before it writes anything. */
+function run(argv) {
+  deps();
   const script = fileURLToPath(import.meta.url);
   const folder = dirname(script);
   const repo = repoRoot(folder);
-  if (!repo) {
-    console.log('toc.mjs: not in a git work tree');
-    return 2;
-  }
-  let config;
-  try {
-    config = loadConfig(folder, script);
-  } catch (e) {
-    if (!(e instanceof ConfigError)) throw e;
-    console.log(e.message);
-    return 2;
-  }
+  if (!repo) throw new Refusal('toc/git', "git finds no work tree at the script's folder");
+  const config = loadConfig(folder, script);
   const check = argv.includes('--check');
   const files = trackedDocs(repo);
   if (check) {
     const off = problems(files, config);
-    for (const l of off) console.log(l);
+    for (const { line } of off) console.log(line);
+    for (const rule of new Set(off.map(o => o.rule))) console.log(NEXT_FOR[rule]);
     return off.length ? 1 : 0;
   }
   let code = 0;
@@ -288,6 +320,7 @@ function main(argv) {
       console.log(`wrote ${path}`);
     }
   }
+  if (code) console.log(NEXT_FOR['toc/unclosed']);
   return code;
 }
 

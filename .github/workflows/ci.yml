@@ -9,8 +9,9 @@
 #   suite       Linux, Node 24 and 26 (spec S4, C27; spec on issue 8, S4; spec
 #               on issue 34, S3 to S7; spec on issue 6, S6): a check that
 #               install scripts are off and every package comes from the public
-#               registry, npm ci from the lockfile, a check of the installed
-#               packages' registry signatures, a strict tsc check of src/ and
+#               registry, npm ci from both lockfiles (the root's and
+#               pact/deps's), a check of the installed packages'
+#               registry signatures, a strict tsc check of src/ and
 #               of test/, a syntax check of every .mjs file, the source check,
 #               the table-of-contents check (scripts/toc.mjs --check), both
 #               test tiers (each builds dist/ first; the docker tier uses the
@@ -96,7 +97,9 @@ jobs:
           package-manager-cache: false
       # Proves CI reads the repo's .npmrc, and that the install and the
       # signature check below use the public registry and its keys. It reads
-      # .npmrc and the lockfile as text and prints no line of either.
+      # .npmrc and both lockfiles as text and prints no line of any. npm reads
+      # the root .npmrc for the root install alone, so pact/deps (ADR 0046) may
+      # hold no .npmrc of its own, and its install passes --ignore-scripts.
       - name: Check that install scripts are off and the registry is public
         run: |
           set -e
@@ -106,6 +109,7 @@ jobs:
           echo "registry: $registry"
           test "$ignore" = "true" || { echo "npm would run install scripts here. Put ignore-scripts=true in the .npmrc at the repo root."; exit 1; }
           test "$registry" = "https://registry.npmjs.org/" || { echo "npm is not set to the public registry. Remove the registry setting from the .npmrc, or from the npm environment variables."; exit 1; }
+          test ! -e pact/deps/.npmrc || { echo "pact/deps holds an .npmrc, which could change the registry for its install. Remove it."; exit 1; }
           node -e '
             const fs = require("node:fs");
             const bad = [];
@@ -123,28 +127,34 @@ jobs:
               console.error(".npmrc line " + bad.join(", ") + " is not a comment or ignore-scripts=true. Remove it; the file is public and holds no other setting.");
               process.exit(1);
             }
-            const off = [];
-            const walk = (o, path) => {
-              for (const [k, v] of Object.entries(o)) {
-                if (k === "resolved" && typeof v === "string" && !v.startsWith("https://registry.npmjs.org/")) off.push(path);
-                else if (v && typeof v === "object") walk(v, path + "/" + k);
+            for (const [lock, fix] of [["package-lock.json", "Regenerate the lockfile from the public registry."], ["pact/deps/package-lock.json", "Copy it again from the-pact."]]) {
+              const off = [];
+              const walk = (o, path) => {
+                for (const [k, v] of Object.entries(o)) {
+                  if (k === "resolved" && typeof v === "string" && !v.startsWith("https://registry.npmjs.org/")) off.push(path);
+                  else if (v && typeof v === "object") walk(v, path + "/" + k);
+                }
+              };
+              walk(JSON.parse(fs.readFileSync(lock, "utf8")), "");
+              if (off.length) {
+                console.error(lock + " has a package that does not resolve from https://registry.npmjs.org/: " + off.join(", ") + ". " + fix);
+                process.exit(1);
               }
-            };
-            walk(JSON.parse(fs.readFileSync("package-lock.json", "utf8")), "");
-            if (off.length) {
-              console.error("package-lock.json has a package that does not resolve from https://registry.npmjs.org/: " + off.join(", ") + ". Regenerate the lockfile from the public registry.");
-              process.exit(1);
             }
           '
       - name: Install the compiler from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the contents script's packages from their lockfile
+        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
       # Fails the job if the registry's signature over an installed package's
       # own metadata (its name, version and integrity) does not verify. It does
       # not compare the installed files: npm ci enforces the lockfile hashes.
-      # Only what npm ci put in node_modules needs it: the later installs of
+      # Only what the two npm ci steps installed needs it: the later installs of
       # athanor's own tarball fetch nothing from the registry.
       - name: Check the registry signatures of the installed packages
         run: npm audit signatures
+      - name: Check the registry signatures of the contents script's packages
+        run: npm audit signatures --prefix pact/deps
       - name: Strict type check
         run: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
       - name: Strict type check of the tests
@@ -236,7 +246,9 @@ jobs:
           package-manager-cache: false
       # Proves CI reads the repo's .npmrc, and that the install and the
       # signature check below use the public registry and its keys. It reads
-      # .npmrc and the lockfile as text and prints no line of either.
+      # .npmrc and both lockfiles as text and prints no line of any. npm reads
+      # the root .npmrc for the root install alone, so pact/deps (ADR 0046) may
+      # hold no .npmrc of its own, and its install passes --ignore-scripts.
       - name: Check that install scripts are off and the registry is public
         run: |
           set -e
@@ -246,6 +258,7 @@ jobs:
           echo "registry: $registry"
           test "$ignore" = "true" || { echo "npm would run install scripts here. Put ignore-scripts=true in the .npmrc at the repo root."; exit 1; }
           test "$registry" = "https://registry.npmjs.org/" || { echo "npm is not set to the public registry. Remove the registry setting from the .npmrc, or from the npm environment variables."; exit 1; }
+          test ! -e pact/deps/.npmrc || { echo "pact/deps holds an .npmrc, which could change the registry for its install. Remove it."; exit 1; }
           node -e '
             const fs = require("node:fs");
             const bad = [];
@@ -263,28 +276,34 @@ jobs:
               console.error(".npmrc line " + bad.join(", ") + " is not a comment or ignore-scripts=true. Remove it; the file is public and holds no other setting.");
               process.exit(1);
             }
-            const off = [];
-            const walk = (o, path) => {
-              for (const [k, v] of Object.entries(o)) {
-                if (k === "resolved" && typeof v === "string" && !v.startsWith("https://registry.npmjs.org/")) off.push(path);
-                else if (v && typeof v === "object") walk(v, path + "/" + k);
+            for (const [lock, fix] of [["package-lock.json", "Regenerate the lockfile from the public registry."], ["pact/deps/package-lock.json", "Copy it again from the-pact."]]) {
+              const off = [];
+              const walk = (o, path) => {
+                for (const [k, v] of Object.entries(o)) {
+                  if (k === "resolved" && typeof v === "string" && !v.startsWith("https://registry.npmjs.org/")) off.push(path);
+                  else if (v && typeof v === "object") walk(v, path + "/" + k);
+                }
+              };
+              walk(JSON.parse(fs.readFileSync(lock, "utf8")), "");
+              if (off.length) {
+                console.error(lock + " has a package that does not resolve from https://registry.npmjs.org/: " + off.join(", ") + ". " + fix);
+                process.exit(1);
               }
-            };
-            walk(JSON.parse(fs.readFileSync("package-lock.json", "utf8")), "");
-            if (off.length) {
-              console.error("package-lock.json has a package that does not resolve from https://registry.npmjs.org/: " + off.join(", ") + ". Regenerate the lockfile from the public registry.");
-              process.exit(1);
             }
           '
       - name: Install the compiler from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the contents script's packages from their lockfile
+        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
       # Fails the job if the registry's signature over an installed package's
       # own metadata (its name, version and integrity) does not verify. It does
       # not compare the installed files: npm ci enforces the lockfile hashes.
-      # Only what npm ci put in node_modules needs it: the later installs of
+      # Only what the two npm ci steps installed needs it: the later installs of
       # athanor's own tarball fetch nothing from the registry.
       - name: Check the registry signatures of the installed packages
         run: npm audit signatures
+      - name: Check the registry signatures of the contents script's packages
+        run: npm audit signatures --prefix pact/deps
       - name: Strict type check
         run: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
       - name: Strict type check of the tests
@@ -360,7 +379,7 @@ jobs:
             --types node --typeRoots "$GITHUB_WORKSPACE/node_modules/@types" check.mts
 
   # The fast tier on Windows (T14), which was the owner's check by hand: npm ci
-  # from the lockfile, the strict tsc check of the tests, the table-of-contents
+  # from both lockfiles, the strict tsc check of the tests, the table-of-contents
   # check and the fast tier. The docker tier on Docker Desktop (K5) stays by
   # hand: a Windows runner has no Linux container engine.
   ci-windows:
@@ -377,6 +396,8 @@ jobs:
           package-manager-cache: false
       - name: Install the compiler from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the contents script's packages from their lockfile
+        run: npm ci --prefix pact/deps --ignore-scripts --no-audit --no-fund
       - name: Strict type check of the tests
         run: node node_modules/typescript/bin/tsc -p test/tsconfig.json --noEmit
       - name: Table of contents check
