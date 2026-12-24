@@ -172,8 +172,8 @@ many untracked files it left out.
 
 The build context is the tree of the tracked files under `context`, with each
 `inputs` and configuration-side file added, wrapped in a commit with no parent
-and a fixed author, date and message. The tag hashes `athanor-image-v2` and
-the tree id, so it stays the same across clones, worktrees and git versions.
+and a fixed author, date and message. The tag hashes `athanor-image-v3`,
+the tree id and the Dockerfile's path in the context, so it stays the same across clones, worktrees and git versions.
 An untracked input, an input folder and a Dockerfile not tracked under the
 context are refused.
 [ADR 0006](../adr/0006-the-image-is-built-from-the-hashed-set.md)
