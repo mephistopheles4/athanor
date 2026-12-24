@@ -219,3 +219,19 @@ engine too. Tests: [`outside-build.test.ts`](../../test/fast/outside-build.test.
 and never reads one; a configured path through `.git`, a configuration folder
 inside `.git`, or a link that leads into `.git` exits 125. Test: [`outside-build.test.ts`](../../test/fast/outside-build.test.ts).
 
+**CF1.** A configuration-side context gives the tree git makes of the same
+files stored one by one with no filter at mode `100644`, whatever their names
+and bytes, in sha1 and sha256 repos. Test: [`outside-build.test.ts`](../../test/fast/outside-build.test.ts).
+
+**CF2.** The number of git processes does not grow with the files in a
+configuration-side context. Test: [`outside-build.test.ts`](../../test/fast/outside-build.test.ts).
+
+**CF3.** An interrupt while configuration-side files are read ends the git
+process that stores them, and no further file is read: a run ends `interrupted`
+and a serve `stopped`, with no build and no scratch folder left. Listing the
+folder comes first, and an interrupt waits for it. Test: [`outside-build.test.ts`](../../test/fast/outside-build.test.ts).
+
+**CF4.** A configuration-side file that can't be read exits 125 before any
+build, named by its path in the configuration folder and the error's code,
+never by its absolute path. Test: [`outside-build.test.ts`](../../test/fast/outside-build.test.ts).
+
