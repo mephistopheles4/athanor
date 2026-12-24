@@ -156,8 +156,9 @@ the tag, the staged package, the published version and the GitHub release.
 
 - **GitHub** (read from GitHub when this page was written): rulesets on `main` (a pull request with the code
   owner's review, the owner for every path in `.github/CODEOWNERS` (ATH-37); the required
-  check `ci`, no deletion, no non-fast-forward), on tag creation (limited to
-  admins) and on tag updates and deletions (blocked); immutable releases; secret
+  check `ci`, no deletion, no non-fast-forward) and on tag updates and deletions
+  (blocked), with none on creating a tag, because release-please's token makes
+  each release's (ADR 0045); immutable releases; secret
   scanning with push protection; Dependabot security updates; CodeQL default
   setup; and the `npm` environment's required reviewer, which gates the
   identity token. One default is loosened for release-please (ATH-28): "Allow
@@ -180,26 +181,29 @@ the tag, the staged package, the published version and the GitHub release.
   and every workflow but one has a read-only token. The one with a write token: `release-please.yml`
   runs one pinned action on each push to `main`, with the workflow's own token
   and `contents`, `pull-requests` and `issues` write, and no secret (ATH-28).
-  It keeps the release pull request open and makes no tag and no release. The
-  `main` ruleset keeps it from pushing to `main`, the tag ruleset keeps it from
-  making a tag, and the owner's merge of its pull request is the control. A
-  hijacked copy of that action could still write other branches, labels and
-  issues; make a GitHub release on a tag that already exists, which Zenodo
-  would archive; edit or delete the owner's draft release, whose publish call
-  sets its tag, name and notes from the owner's read, so only a deletion or an
-  asset lands; and rename an open pull request or edit a merged one's body.
+  It keeps the release pull request open, and once the owner merges that, makes
+  the tag and the GitHub release (ADR 0045). A second job, with `actions` write
+  alone and no action, then starts `release.yml` on the tag. The `main` ruleset
+  keeps the token from pushing to `main`, and the owner's merge of its pull
+  request is the control. A hijacked copy of that action could still write other
+  branches, labels and issues; make a tag and a GitHub release on any commit,
+  which Zenodo would archive; and rename an open pull request or edit a merged one's body.
   GitHub starts no workflow run for what that token does, so `pr-title` does
-  not run again on such an edit. Anyone who can edit a merged pull request's
+  not run again on such an edit. release-please takes a release's notes and
+  version from its pull request's description, which anyone who can write to the
+  repo can edit up to the run after the merge. Anyone who can edit a merged pull request's
   body, its author included, can add an override block that release-please
   reads in place of the title, to set the next version and its changelog
   lines. The owner's read of the release pull request, which checks its
   version and each changelog line against the titles merged since the last
-  release (`docs/releasing.md` step 12), holds all of these. `pr-title.yml` checks that each pull request title is a
+  release (`docs/releasing.md` step 1), holds the override block and an edit made before
+  the merge, and nothing holds the rest. `pr-title.yml` checks that each pull request title is a
   Conventional Commit, with a read-only token. It guards against mistakes, not
   against a pull request that edits the check. None of these sees a hijacked compiler, which every build
   uses, and a pin names a commit, not that it is safe. The workflow check and
-  the release guards (the owner as actor, the tagged commit being `main`'s head
-  or an ancestor of it, CI green, the tag matching the version) catch honest mistakes only, and a tag
+  the release guards (the owner or release-please's start as actor, the tagged
+  commit being `main`'s head or an ancestor of it, CI green, the tag matching the
+  version) catch honest mistakes only, and a tag
   run uses the workflow file at its commit (ADR 0035). The workflow check
   refuses any Actions cache; one would open cache poisoning from a push to
   `main`.
@@ -207,7 +211,7 @@ the tag, the staged package, the published version and the GitHub release.
   environment, stages only,
   and makes a version live only on the owner's two-factor approval (ADR 0019).
   The package's publishing access requires two-factor and disallows tokens
-  (`docs/releasing.md` step 2); it does not hold if that setting is loosened,
+  (`docs/releasing.md`, the settings); it does not hold if that setting is loosened,
   and nothing in the repo shows it. The staging does not hold when an action in `publish` asks for the identity token and
   stages another file or version or gets a Sigstore signature in this
   workflow's name for some other file, or when `check` changes a packed file;
@@ -220,14 +224,19 @@ the tag, the staged package, the published version and the GitHub release.
 
 **Residual:** the class "The release and CI supply chain". It rests on the
 owner's rules in `docs/releasing.md`: comparing every staged file with a local
-pack before login, and reading each GitHub release as a draft (ADR 0031). A
+pack before the approval on npm, and reading the release pull request before the
+merge (ADR 0045). A
 merged hijacked compiler runs as the owner and can read what the owner's
 account can, the `gh` login's reach (private security advisories included) and,
 from `npm login` to `npm logout`, the unencrypted npm session token (a rebuild
 uses the same compiler). Any tag already pushed can still be released. An
 action in `publish` could stage the owner's reviewed release candidate under
 `latest` if `npm stage view` shows no dist-tag. No repository setting limits who
-publishes a GitHub release, which Zenodo then archives for good. A deprecated
+makes a `v*` tag or publishes a GitHub release, which Zenodo then archives for
+good. Any writer's `v*` tag starts the `release.yml` at its own commit, edited
+or not, and that run can ask for the `npm` environment: the owner's look before
+approving it (`docs/releasing.md` step 3) is what refuses it. A tag made ahead of
+a release, on another commit, would take that release. A deprecated
 version still installs. The class rests on only the owner, the owner's agent
 apps, the update bot and `release-please.yml`'s workflow token being able to
 write to the repo (collaborators and

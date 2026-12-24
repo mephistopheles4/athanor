@@ -23,12 +23,13 @@
   engine, its access control is its operator's (accepted class "A shared or remote engine, and the network"). The
   release path has its own: npm's trusted-publisher binding to this repo,
   workflow and environment, the `npm` environment's required reviewer and
-  tag policy, the admin-only tag ruleset, the `main` ruleset's required code
+  tag policy, the `main` ruleset's required code
   owner review (`.github/CODEOWNERS`, ATH-37), and the owner's npm two-factor
-  approval (the supply-chain bullet above; ADR 0019, ADR 0035). The GitHub release has two tag rulesets on every tag, which
-  keep each tag on its commit and let only an admin create one, immutable
-  releases, and the owner's read of each release as a draft before it is
-  published (ADR 0031; accepted class "The release and CI supply chain").
+  approval (the supply-chain bullet above; ADR 0019, ADR 0035). The GitHub release
+  has a tag ruleset that keeps every tag on its commit, immutable releases, and
+  the owner's review and merge of the release pull request that makes it (ADR
+  0031, ADR 0045). No ruleset limits who creates a tag or a release (accepted
+  class "The release and CI supply chain").
 - **Secrets.** athanor stores no secret of its own. A secret committed to the
   repo goes into the container with the snapshot, and into the build if it is
   under `context` or listed in `inputs`; the build has the network
@@ -60,10 +61,10 @@
   output goes on to that session's model provider, as it does when tests run
   on the host. The release path holds two credentials for a short time: the
   publish job's identity token (accepted class "The release and CI supply chain"), and the owner's npm login
-  around an approval, around a step 17 unpublish or deprecate, around a check
-  or reject after a failed run, and around a rollback (`docs/releasing.md`, "Stop conditions and rollback"; accepted class "The release and CI supply chain"); see the supply-chain bullet above and ADR 0019. The GitHub
-  release uses a third, long-lived one: the owner's gh login, kept in the
-  system keyring, which can publish releases, create tags, change the tag
+  around an approval, around an unpublish or deprecate, around a check
+  or reject after a failed run, and around a rollback (`docs/releasing.md`, "Stop conditions and rollback"; accepted class "The release and CI supply chain"); see the supply-chain bullet above and ADR 0019. The owner's
+  settings checks before a release use a third, long-lived one: the owner's gh
+  login, kept in the system keyring, which can publish releases, create tags, change the tag
   rulesets and immutable releases, push branches, edit workflows and read
   the repo's private security advisories (accepted class "The release and CI supply chain"). Each of
   the owner's agent apps has a long-lived private key, kept in the owner's
@@ -71,8 +72,9 @@
   branches and opening PRs; sessions run those PRs on the owner's machine
   (`docs/agents/issue-tracker.md`; same class). `release-please.yml` gets a
   short-lived workflow token on each push to `main`, with `contents`,
-  `pull-requests` and `issues` write, which it hands to one pinned action; it
-  stores no secret (ATH-28; same class). The owner's
+  `pull-requests` and `issues` write, which it hands to one pinned action, and
+  after a release a second one with `actions` write alone, which starts
+  `release.yml`; it stores no secret (ATH-28, ATH-41; same class). The owner's
   npm session token sits in the user npm configuration from login to logout,
   unencrypted at file level. It relies on the machine's disk encryption, which
   the owner confirmed is on (2026-10-24), and on npm's two-factor check on
@@ -120,7 +122,7 @@
   shallow or partial clone, and a snapshot holding the reserved path, are
   refused; on git 2.32 to 2.44 the partial-clone refusal is the only guard
   against a fetch (ADR 0032; B1, B5, B7).
-  The release path's untrusted inputs are the pushed tag's name, the artifact
+  The release path's untrusted inputs are the tag's name, the artifact
   `publish` takes from `check` (its `package/package.json` is read by one
   fixed block and nothing else of it is unpacked there), the staged tarball
   the owner downloads, the registry's manifest,

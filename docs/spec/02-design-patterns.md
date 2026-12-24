@@ -436,11 +436,13 @@ rebuild uses the same compiler, so it can't see a hijacked one.
 ## The release checks first, then only stages
 
 The `check` job refuses, before any repo code runs, a ref that is not a `v*`
-tag, an actor other than the owner, a commit that is neither `main`'s head nor
-behind it, and one with no green `ci` run. `scripts/check-release-ref.mjs`
+tag, a start that is neither the owner's nor release-please's on a stable
+version's tag, and a commit that is neither `main`'s head nor behind it. It
+waits for the commit's `ci` run, and refuses one that is not green. `scripts/check-release-ref.mjs`
 matches the tag to the version. The job tests, packs once and checks the pack.
 `publish` never checks out the repo and stages exactly that tarball, under the
 dist-tag its own version names. Dependabot waits 7 days, holds the majors of
 `@types/node` and `typescript`, and never moves a `node-version`; the owner
 moves that pin by hand. [ADR 0035](../adr/0035-a-tag-starts-staging.md) ·
-[The release steps](../releasing.md#later-releases-through-the-workflow)
+[ADR 0045](../adr/0045-merging-the-release-pull-request-is-the-release.md) ·
+[The release steps](../releasing.md#each-release)

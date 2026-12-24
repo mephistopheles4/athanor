@@ -125,7 +125,8 @@ syntax only, which Node runs directly. They import the core as `#dist/...`
 CI runs zizmor on the workflows, the workflows' own rules
 (`scripts/check-workflows.mjs`: every checkout's `persist-credentials: false`,
 no Actions cache, no registry `.npmrc`, no npm token, no secret, a workflow
-with `id-token: write` starting only on a push of tags `v*`, no checkout in the
+with `id-token: write` starting only on a push of tags `v*` or a
+`workflow_dispatch` with no inputs, no checkout in the
 job that names `environment: npm`, `--tag` on every `npm stage publish`, and
 no `npm publish`, `npm dist-tag` or `npm stage approve`), a check that install scripts are off and
 every package resolves from the public registry, `npm ci`, `npm audit
@@ -142,8 +143,11 @@ marks.
 Each test is named by the claim it backs, such as `F5`. The claims are in the `04-claims-<area>.md` files under [docs/spec/](docs/spec/README.md); a new claim takes its area's own group, as the spec index says, and `test/fast/spec-parts.test.ts` fails a claim that links no test titled by its id and says no other way it is checked. `ci-windows` runs the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own.
 ## Releases
 
-Releases after the first are staged by `.github/workflows/release.yml`, which
-the owner's push of a `v*` tag starts, and made live by the owner ([ADR 0019](docs/adr/0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md),
+Merging release-please's pull request is the release
+([ADR 0045](docs/adr/0045-merging-the-release-pull-request-is-the-release.md)):
+it makes the `v*` tag and the GitHub release, and starts
+`.github/workflows/release.yml` on the tag, which stages the version on npm. The
+owner makes it live there ([ADR 0019](docs/adr/0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md),
 [ADR 0035](docs/adr/0035-a-tag-starts-staging.md), [the release steps](docs/releasing.md)).
 The version bump is release-please's pull request
 (`.github/workflows/release-please.yml`, `release-please-config.json`), which

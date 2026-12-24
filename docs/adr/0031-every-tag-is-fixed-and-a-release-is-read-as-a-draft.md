@@ -5,6 +5,9 @@ Date: 2026-10-25 · Status: accepted · Extends: 0029 · Source: spec revision 3
 Amended in part by 0035: a version unpublished or deprecated keeps its tag, which
 is pushed before the version is checked; it still gets no release.
 
+Amended by 0045: release-please makes the tag and the release at the merge, with no
+draft, and no ruleset limits who creates a tag.
+
 Zenodo archives the repo at a release's tag when a GitHub release is
 published, on any tag, and the record can't be deleted. So every tag is fixed
 once pushed, only an admin creates one, and each release is read before it

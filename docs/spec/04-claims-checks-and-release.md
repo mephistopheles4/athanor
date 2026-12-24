@@ -40,7 +40,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **F7.** The job that names `environment: npm` has no checkout, and no workflow runs `npm publish`, `npm dist-tag` or `npm stage approve`; an echo or a comment that mentions one is not a command. This repo's own workflows keep every rule of the workflow check. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 
-**F8.** A workflow that names `id-token: write` starts only on a push of tags `v*`, with no other event, no other key under `push` and no other tag pattern. Test: [`release.test.ts`](../../test/fast/release.test.ts).
+**F8.** A workflow that names `id-token: write` starts only on a push of tags `v*`, with no other key under `push` and no other tag pattern, and by at most a `workflow_dispatch` with no inputs named after it. Any other event fails. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 
 ## The release checks
 
@@ -49,6 +49,14 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 **F2.** The release ref check refuses a ref that is not a tag, a tag that is not `v` plus `package.json`'s version, and a missing or unreadable `package.json`. It reads only its two arguments, never the environment. Test: [`release.test.ts`](../../test/fast/release.test.ts).
 
 **F5.** The publish job stages only when the version in the tarball's `package/package.json` equals its file name's and the tag's, and takes the dist-tag from that version alone, `latest` for `X.Y.Z` and `next` for `X.Y.Z-rc.N`. Any other tarball, such as one with two manifests, an entry outside `package/` or a manifest that is a link, stops it before npm with no tarball text printed; this is proven on Linux, and skipped on macOS and where there is no `sh`. Test: [`release.test.ts`](../../test/fast/release.test.ts).
+
+**CR5.** A release run goes on only when the owner started it, or when the workflow's own token did by `workflow_dispatch` on a `vX.Y.Z` tag. A release candidate's tag, a push and a branch are refused to that token, and everything is refused to any other account. Test: [`release.test.ts`](../../test/fast/release.test.ts).
+
+**CR6.** A release run waits for the `ci` run on its commit, looking every 30 seconds and 60 times at most, and goes on only when that run passed. A run that ended any other way stops it at once, with a `NEXT:` line. Test: [`release.test.ts`](../../test/fast/release.test.ts).
+
+**CR7.** When release-please has made a release, a job that holds `actions: write` and no other permission starts `release.yml` once on the release's tag, by the tag's full name; a refused start fails the job with a `NEXT:` line. Test: [`release.test.ts`](../../test/fast/release.test.ts).
+
+**CR8.** Merging the release pull request makes the tag and the GitHub release, moves the label and starts `release.yml`, with no other step. Checked by hand: by the owner at each release (`docs/releasing.md`, step 2), since only a real merge shows it.
 
 ## The pull request title check
 

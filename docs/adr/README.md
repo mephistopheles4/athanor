@@ -29,13 +29,13 @@ changed one gets a new record that names the one it replaces.
 | [0023](0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md) | A named command carries its own limits, arguments and outputs (extends 0003, 0007 and 0009; superseded in part by 0038) |
 | [0024](0024-a-hook-holds-agent-fast-runs-to-athanor.md) | A hook holds an agent's fast runs to athanor (superseded in part by 0038) |
 | [0028](0028-a-command-can-raise-its-process-limit-up-to-a-machine-ceiling.md) | A command can raise its process limit, up to a machine ceiling (extends 0009 and 0023) |
-| [0029](0029-a-github-release-is-made-by-hand-after-the-version-is-live.md) | A GitHub release is made by hand, after the version is live (extends 0019, extended by 0031) |
+| [0029](0029-a-github-release-is-made-by-hand-after-the-version-is-live.md) | A GitHub release is made by hand, after the version is live (extends 0019, extended by 0031; superseded by 0045) |
 | [0030](0030-oomkilled-means-some-process-was-killed-not-the-test.md) | OOMKilled means some process was killed, not the test (extends 0003, 0016 and 0023) |
-| [0031](0031-every-tag-is-fixed-and-a-release-is-read-as-a-draft.md) | Every tag is fixed, and a release is read as a draft (extends 0029) |
+| [0031](0031-every-tag-is-fixed-and-a-release-is-read-as-a-draft.md) | Every tag is fixed, and a release is read as a draft (extends 0029; amended by 0035 and 0045) |
 | [0032](0032-a-named-base-rides-in-the-snapshot.md) | A named base rides in the snapshot (extends 0007, 0016, 0020 and 0023; superseded in part by 0038) |
 | [0033](0033-athanor-isolates-parallel-runs-not-a-hostile-repo.md) | athanor isolates parallel test runs; it does not contain a hostile repo (extends 0016 and 0020) |
 | [0034](0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md) | A server sees the working tree read-only and publishes one port on 127.0.0.1 (extends 0004, 0016 and 0021; superseded in part by 0038) |
-| [0035](0035-a-tag-starts-staging.md) | A tag starts staging (amends 0019 and, in part, 0031) |
+| [0035](0035-a-tag-starts-staging.md) | A tag starts staging (amends 0019 and, in part, 0031; amended by 0045) |
 | [0036](0036-the-threat-model-is-boundaries-first-and-capped-at-3000-words.md) | The threat model is boundaries first, the machine is out of scope, and it is capped at 3,000 words (amends 0033; amended in part by 0038 and 0041) |
 | [0037](0037-the-macos-lock-is-a-loopback-port.md) | The macOS lock is a loopback port (amends 0004, 0011 and 0020; superseded in part by 0038) |
 | [0038](0038-guards-against-the-owners-own-machine-are-cut.md) | Guards against the owner's own machine are cut (supersedes parts of 0011, 0020, 0021, 0023, 0024, 0032, 0034 and 0037) |
@@ -45,3 +45,4 @@ changed one gets a new record that names the one it replaces.
 | [0042](0042-a-snapshots-git-calls-take-the-hosts-git-settings.md) | A snapshot's git calls take the host's git settings (amends 0007) |
 | [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011) |
 | [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |
+| [0045](0045-merging-the-release-pull-request-is-the-release.md) | Merging the release pull request is the release (amends 0031 and 0035; supersedes 0029) |

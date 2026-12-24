@@ -308,11 +308,11 @@ function tagRuleBlock(): string {
   return lines.slice(begins[0] + 1, ends[0]).map((l) => l.slice(pad)).join('\n') + '\n';
 }
 
-// The `run:` lines of the named step of release.yml, as the shell gets them.
-function stepRun(name: string): string {
-  const lines = readFileSync(join(root, '.github', 'workflows', 'release.yml'), 'utf8').split(/\r?\n/);
+// The `run:` lines of the named step of a workflow, as the shell gets them.
+function stepRun(name: string, file = 'release.yml'): string {
+  const lines = readFileSync(join(root, '.github', 'workflows', file), 'utf8').split(/\r?\n/);
   const at = lines.findIndex((l) => l.trim() === `- name: ${name}`);
-  assert.notEqual(at, -1, `release.yml has a step named ${name}`);
+  assert.notEqual(at, -1, `${file} has a step named ${name}`);
   const runAt = lines.findIndex((l, i) => i > at && /^\s+run: \|$/.test(l));
   const pad = lines[runAt].match(/^ */)![0].length + 2;
   const body: string[] = [];
@@ -515,15 +515,25 @@ test('F7 the job that names environment npm has no checkout, and no workflow run
   });
 });
 
-test('F8 every workflow that names id-token write starts only on a push of tags v*', async (t) => {
+test('F8 every workflow that names id-token write starts only on a push of tags v*, or by a workflow_dispatch with no inputs beside it', async (t) => {
   await t.test('a push of tags v* in block form or flow form passes', () => {
     assert.equal(releaseChecker(t, tokenWorkflow(onTags)).status, 0);
     assert.equal(releaseChecker(t, tokenWorkflow(['on:', '  push:', "    tags: ['v*']"])).status, 0);
     assert.equal(releaseChecker(t, tokenWorkflow(['on:', '  push:', '    tags:', '      - "v*" # the release tags'])).status, 0);
   });
-  await t.test('each other trigger fails, at its line', () => {
-    releaseFails(t, tokenWorkflow([...onTags, '  workflow_dispatch:']), 6, /v\*/);
+  await t.test('a bare workflow_dispatch after the push of tags passes', () => {
+    assert.equal(releaseChecker(t, tokenWorkflow([...onTags, '  workflow_dispatch:'])).status, 0);
+    assert.equal(releaseChecker(t, tokenWorkflow([...onTags, '  workflow_dispatch: # release-please starts it'])).status, 0);
+  });
+  await t.test('a workflow_dispatch with inputs, twice, first or alone fails', () => {
+    releaseFails(t, tokenWorkflow([...onTags, '  workflow_dispatch:', '    inputs:', '      tag:', '        required: true']), 7, /v\*/);
+    releaseFails(t, tokenWorkflow([...onTags, '  workflow_dispatch:', '  workflow_dispatch:']), 7, /v\*/);
+    releaseFails(t, tokenWorkflow([...onTags, '  workflow_dispatch: { inputs: { tag: {} } }']), 6, /v\*/);
     releaseFails(t, tokenWorkflow(['on:', '  workflow_dispatch:', '  push:', '    tags:', "      - 'v*'"]), 3, /v\*/);
+    releaseFails(t, tokenWorkflow(['on:', '  workflow_dispatch:']), 3, /v\*/);
+  });
+  await t.test('each other trigger fails, at its line', () => {
+    releaseFails(t, tokenWorkflow([...onTags, '  workflow_dispatch:', '  pull_request:']), 7, /v\*/);
     releaseFails(t, tokenWorkflow([...onTags, '  pull_request:']), 6, /v\*/);
     releaseFails(t, tokenWorkflow(['on: push']), 2, /v\*/);
     releaseFails(t, tokenWorkflow(['on: [push, workflow_dispatch]']), 2, /v\*/);
@@ -548,5 +558,113 @@ test('F8 every workflow that names id-token write starts only on a push of tags 
     const r = releaseChecker(t, ['name: planted', 'jobs:', '  one:', '    permissions:', '      id-token: write', '    steps:', '      - run: node --version', ''].join('\n'));
     assert.equal(r.status, 1, r.stdout);
     assert.match(r.stderr, /on:/);
+  });
+});
+
+// CR5 to CR7 run the steps themselves with sh, with a fake gh and a fake sleep
+// on PATH. The fake gh answers its calls in order from a list, repeating the
+// last, and writes each call's arguments down; the fake sleep only counts.
+const noSh = !hasSh && 'no sh on this host; the steps are proven on Linux, in athanor\'s run and in CI';
+
+function runStep(t: TestContext, body: string, env: Record<string, string>, answers: { out?: string; status?: number }[] = [{}]) {
+  const dir = tempDir(t);
+  writeFiles(dir, {
+    'calls': '',
+    'slept': '',
+    ...Object.fromEntries(answers.flatMap((a, i) => [[`out-${i + 1}`, a.out ?? ''], [`status-${i + 1}`, String(a.status ?? 0)]])),
+  });
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/sh
+printf '%s\\n' "$*" >> calls
+n=$(grep -c '' calls)
+test "$n" -le ${answers.length} || n=${answers.length}
+cat "out-$n"
+exit "$(cat "status-$n")"
+`, { mode: 0o755 });
+  writeFileSync(join(dir, 'bin', 'sleep'), '#!/bin/sh\necho x >> slept\n', { mode: 0o755 });
+  const r = bounded('sh', ['-c', body], { cwd: dir, env: { PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'c0ffee', GITHUB_STEP_SUMMARY: 'summary', ...env }, encoding: 'utf8', shell: false });
+  const linesOf = (name: string) => readFileSync(join(dir, name), 'utf8').split('\n').filter((l) => l !== '');
+  return { status: r.status, text: r.stdout + r.stderr, calls: linesOf('calls'), slept: linesOf('slept').length };
+}
+
+test('CR5 a release run is the owner\'s, or the workflow token\'s by workflow_dispatch on a stable version\'s tag, and nobody else\'s', { skip: noSh }, async (t) => {
+  const guard = stepRun('Refuse any start but the owner\'s or release-please\'s');
+  const start = (ACTOR: string, EVENT: string, REF: string) => runStep(t, guard, { ACTOR, OWNER: 'the-owner', EVENT, REF }).status;
+  const bot = 'github-actions[bot]';
+  await t.test('the owner starts any release tag, by a push or by hand', () => {
+    assert.equal(start('the-owner', 'push', 'refs/tags/v1.2.3'), 0);
+    assert.equal(start('the-owner', 'push', 'refs/tags/v1.2.3-rc.1'), 0);
+    assert.equal(start('the-owner', 'workflow_dispatch', 'refs/tags/v1.2.3'), 0);
+  });
+  await t.test('the workflow token starts a stable version\'s tag by workflow_dispatch', () => {
+    assert.equal(start(bot, 'workflow_dispatch', 'refs/tags/v0.6.0'), 0);
+    assert.equal(start(bot, 'workflow_dispatch', 'refs/tags/v10.20.30'), 0);
+  });
+  await t.test('the workflow token starts nothing else', () => {
+    assert.equal(start(bot, 'push', 'refs/tags/v0.6.0'), 1);
+    for (const ref of ['refs/tags/v0.6.0-rc.1', 'refs/tags/v0.6', 'refs/tags/v0.06.0', 'refs/tags/v0.6.0x', 'refs/heads/v0.6.0', 'refs/heads/main']) assert.equal(start(bot, 'workflow_dispatch', ref), 1, ref);
+  });
+  await t.test('any other account is refused, however it starts the run', () => {
+    for (const actor of ['someone', 'the-owners-app[bot]', 'github-actions', '']) {
+      assert.equal(start(actor, 'push', 'refs/tags/v0.6.0'), 1, actor);
+      assert.equal(start(actor, 'workflow_dispatch', 'refs/tags/v0.6.0'), 1, actor);
+    }
+  });
+});
+
+test('CR6 a release run waits for ci on its commit, and goes on only when ci passed', { skip: noSh }, async (t) => {
+  const wait = stepRun('Wait until CI has passed on this commit');
+  const run = (answers: { out?: string; status?: number }[]) => runStep(t, wait, { GH_TOKEN: 'x' }, answers);
+  const passed = { out: 'completed success https://ci/1\n' };
+  await t.test('a finished green ci passes at the first look, and the look names the commit', () => {
+    const r = run([passed]);
+    assert.equal(r.status, 0, r.text);
+    assert.equal(r.slept, 0);
+    assert.match(r.calls[0], /repos\/o\/r\/actions\/workflows\/ci\.yml\/runs .*head_sha=c0ffee .*event=push .*branch=main/);
+  });
+  await t.test('no run yet, a run still going and a failed look are waited out', () => {
+    const r = run([{ out: 'none none \n' }, { out: 'queued none https://ci/1\n' }, { status: 1 }, { out: 'in_progress none https://ci/1\n' }, passed]);
+    assert.equal(r.status, 0, r.text);
+    assert.equal(r.calls.length, 5);
+    assert.equal(r.slept, 4);
+  });
+  await t.test('a ci that ended any other way stops the run at once, and says what to do', () => {
+    for (const ended of ['failure', 'cancelled', 'timed_out', 'skipped']) {
+      const r = run([{ out: `completed ${ended} https://ci/1\n` }]);
+      assert.equal(r.status, 1, ended);
+      assert.equal(r.calls.length, 1, ended);
+      assert.match(r.text, /https:\/\/ci\/1/);
+      assert.match(r.text, /NEXT: /);
+    }
+  });
+  await t.test('a ci that never ends stops the run after 60 looks', () => {
+    const r = run([{ out: 'in_progress none https://ci/1\n' }]);
+    assert.equal(r.status, 1);
+    assert.equal(r.calls.length, 60);
+    assert.match(r.text, /NEXT: /);
+  });
+});
+
+test('CR7 release-please\'s release starts release.yml on its own tag, from a job that can do nothing else', { skip: noSh }, async (t) => {
+  const start = stepRun('Start release.yml on the new tag', 'release-please.yml');
+  await t.test('it starts release.yml once, on the tag by its full name', () => {
+    const r = runStep(t, start, { GH_TOKEN: 'x', TAG: 'v0.6.0' });
+    assert.equal(r.status, 0, r.text);
+    assert.deepEqual(r.calls, ['api --method POST repos/o/r/actions/workflows/release.yml/dispatches -f ref=refs/tags/v0.6.0']);
+  });
+  await t.test('a refused start fails the job and says what to do', () => {
+    const r = runStep(t, start, { GH_TOKEN: 'x', TAG: 'v0.6.0' }, [{ status: 1 }]);
+    assert.equal(r.status, 1);
+    assert.match(r.text, /release\.yml did not start/);
+    assert.match(r.text, /NEXT: .*v0\.6\.0/);
+  });
+  await t.test('the job holds actions: write and no other permission, and runs no action', () => {
+    const lines = readFileSync(join(root, '.github', 'workflows', 'release-please.yml'), 'utf8').split(/\r?\n/);
+    const job = lines.slice(lines.indexOf('  start-release:'));
+    const at = job.indexOf('    permissions:');
+    assert.notEqual(at, -1, 'the job names its permissions');
+    const held = job.slice(at + 1, job.findIndex((l, i) => i > at && !l.startsWith('      ')));
+    assert.deepEqual(held.map((l) => l.trim()), ['actions: write']);
+    assert.ok(!job.some((l) => /^\s*(- )?uses:/.test(l)));
   });
 });

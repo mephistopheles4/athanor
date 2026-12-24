@@ -2,6 +2,9 @@
 
 Date: 2026-11-08 · Status: accepted, on the owner's merge · Amends: 0019, 0031 · Source: spec revision 4 on issue 88 (S1 to S11, F1 to F12)
 
+Amended by 0045: release-please makes a stable version's tag and starts the
+workflow on it by `workflow_dispatch`.
+
 The owner decides when a version ships, by pushing a tag, and nothing goes live
 without the owner's look and npm two-factor approval. So the release workflow
 starts on a pushed tag and only stages, as it did when started by hand, and
