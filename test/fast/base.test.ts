@@ -97,6 +97,16 @@ test('B1 a base name that is not a plain ref name exits 125 naming the flag, or 
       }
     });
   }
+  await t.test('the command line prints the name escaped on stderr without --json', async (t) => {
+    const home = isolate(t);
+    const repo = makeRepo(t, { athanor: withCommands({ test: ['true'] }) });
+    for (const [label, c] of CONTROLS) {
+      const r = await cli(['run', `n${c}`], { cwd: repo, env: { ATHANOR_HOME: home } });
+      assert.equal(r.code, 125, r.stderr);
+      assert.ok(r.stderr.includes(`n\\u{${c.codePointAt(0)!.toString(16)}}`), `${label}: ${r.stderr}`);
+      assert.doesNotMatch(r.stderr.replaceAll('\n', ''), RAW_CONTROL, label);
+    }
+  });
 });
 
 // A repo with history: the initial commit c0; main moves on to b1 and b2, with
@@ -545,8 +555,8 @@ test('B9 a run with a base leaves the repo as it was and no scratch folder behin
   const running = run({ cwd: repo, docker: hanging.docker, prefix: uniquePrefix(), name: 'check', basePackFolder: folder });
   let done = false;
   void running.then(() => { done = true; });
-  await until('the pack to be removed once streamed', () => !existsSync(join(folder, 'pack')) && callsOf(hanging.calls(), 'run').length > 0);
-  assert.equal(done, false, 'the pack went before the run ended');
+  await until('the four carried files to be removed once streamed', () => callsOf(hanging.calls(), 'run').length > 0 && readdirSync(folder).join() === 'keep.txt');
+  assert.equal(done, false, 'they went before the run ended');
   writeFileSync(release, '');
   assert.equal((await running).outcome, 'pass');
   assert.ok(existsSync(join(folder, 'keep.txt')), 'only the four files are removed, not the folder they were written in');

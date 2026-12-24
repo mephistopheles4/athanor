@@ -775,10 +775,10 @@ run with them.
 </details>
 
 The state folder holds copies of your uncommitted files while a run lasts, and
-for up to a day after a run that was killed hard. With a base, it also holds a
+[for longer after a run that was killed hard](#after-a-run-that-was-killed-hard). With a base, it also holds a
 pack of the history from the merge base onward, until the run has streamed it
 into the container (or, if it can't be removed then, until the run ends), and
-for up to a day after a run that was killed hard. athanor sets no private mode
+for as long after a run that was killed hard. athanor sets no private mode
 on the folder: on Linux and macOS your umask does, which often lets other
 accounts read it. Run `mkdir -p ~/.athanor && chmod 700 ~/.athanor`, with your
 `ATHANOR_HOME` folder in place of `~/.athanor` if you set one.
@@ -848,6 +848,23 @@ docker builder prune
 With a named buildx builder, clear its cache with
 `docker buildx prune --builder <name>`. With a remote engine or builder, these
 copies sit on that machine.
+
+### After a run that was killed hard
+
+A run ended by a crash, a power cut or `kill -9` can't clean up. It leaves:
+
+| What | What it holds | How long it stays | Remove it now |
+| --- | --- | --- | --- |
+| Its folder in `~/.athanor/runs/` | Copies of your files, uncommitted edits included, and with a base the history from the merge base onward | Until the first `run`, `serve` or `prune` that starts more than a day later | Delete the folder. Its name starts with the run's process id |
+| Its run file, `~/.athanor/runs/<id>.json` | The command with its arguments, the worktree path, the branch and `ATHANOR_OWNER` | Until the first `run` that starts more than 10 minutes later, or the first `serve` or `prune` more than a day later | Delete the file. Its `pid` is the run's process id |
+| Its container, `athanor-slot-<n>` | The snapshot | The test ends at its time limit plus a minute; the container stays until the next run on that slot | `docker rm -f -v athanor-slot-<n>` |
+| The built image, `athanor:<hash>` | What your Dockerfile put in it | Until an `athanor prune` that starts once it has gone unused for 30 days, or your `pruneDays` | Remove the container first, then `docker rmi athanor:<hash>` |
+
+`athanor status` lists the containers and who holds each slot: leave a slot
+that a live run holds alone. With `ATHANOR_HOME` set, look in that folder
+instead of `~/.athanor`. On Windows the state folder takes the access rules of
+the folder it sits in; on Linux and macOS, [your umask decides](#machine-configuration)
+who can read it.
 
 ## Proxy settings
 

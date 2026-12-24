@@ -123,6 +123,8 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **C3.** A clone and a worktree of one repo, with the same Dockerfile and inputs, get the same tag, `athanor:` and 32 hex digits; a change to one input's bytes gives another. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
+**RN1.** Naming another Dockerfile in the same context builds that one under another tag, for a repo configuration and an outside one, and naming the first again reuses its image. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+
 **C28.** Only the hashed set reaches the build, the tracked files under `context` and each `inputs` file at its repo-relative path, never an ignored or untracked file, even with `--untracked`, and a repo's `tar.umask` changes neither the tag nor the modes. An input git doesn't track, an input that is a folder, an input whose place a context file takes, and a Dockerfile outside the context each exit 125 before any build, while an input keeps its executable bit, an input name is literal, and a file marked `export-ignore` still reaches the build. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 **MC8.** On Windows and macOS, a `context` spelled in another case than the folder on disk names the same folder, and the run passes. It runs on Windows and macOS only. Test: [`run.test.ts`](../../test/fast/run.test.ts).

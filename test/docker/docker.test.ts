@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, status, serve } from '#dist/index.js';
@@ -430,8 +430,9 @@ test('N9 a test that hits its process limit ends as its own failure, not memory 
 function baseRepo(t: TestContext, commands: Record<string, unknown>, files: Record<string, string> = {}) {
   const repo = makeRepo(t, { athanor: { ...config, commands: { ...config.commands, ...commands } }, files: { ...FIXTURE, ...files } });
   const g = (args: string[]) => bounded('git', args, { cwd: repo, encoding: 'utf8', shell: false }).stdout.trim();
-  const commit = (file: string, text = `${file}\n`) => {
-    writeFileSync(join(repo, file), text);
+  // A null text commits the file as it stands.
+  const commit = (file: string, text: string | null = `${file}\n`) => {
+    if (text !== null) writeFileSync(join(repo, file), text);
     g(['add', '--', file]);
     g(['commit', '-q', '-m', file]);
     return g(['rev-parse', 'HEAD']);
@@ -449,6 +450,7 @@ const inside = [
   'echo "mb=$(git merge-base origin/main HEAD)"',
   'echo "parent=$(git rev-parse HEAD^)"',
   'echo "head=$(git rev-parse HEAD)"',
+  'echo "tree=$(git rev-parse HEAD^{tree})"',
   'echo "branch=$(git branch --show-current)"',
   'echo "remotes=$(git remote | wc -l)"',
   'echo "cfg=$(git config --local --get athanor.test || echo none)"',
@@ -484,11 +486,18 @@ test('B10 inside a real container a base gives the host\'s merge base, on the ho
   assert.equal(clean.result.outcome, 'pass', clean.stderr);
   assert.equal(field(clean.stdout, 'head'), g(['rev-parse', 'HEAD']), 'a clean tree leaves HEAD at the host\'s HEAD');
 
-  commit('crlf.txt', 'a\r\nb\r\n');
+  // An old file time, so git trusts the index and the snapshot is HEAD, with the
+  // file's CRLF bytes in its tree. A file as new as the index would be read again
+  // and stored with LF, and the case would show nothing (ATH-4).
+  writeFileSync(join(repo, 'crlf.txt'), 'a\r\nb\r\n');
+  utimesSync(join(repo, 'crlf.txt'), new Date(2020, 0), new Date(2020, 0));
+  commit('crlf.txt', null);
   commit('.gitattributes', '* text\n');
   const crlf = await runReal(t, repo, { name: 'inside' });
   assert.equal(crlf.result.outcome, 'pass', `a file whose bytes and attributes disagree does not end the boot: ${crlf.stderr}`);
   assert.equal(field(crlf.stdout, 'mb'), mb);
+  assert.equal(crlf.result.snapshot!.id, g(['rev-parse', 'HEAD']), 'the fixture\'s snapshot is HEAD');
+  assert.equal(field(crlf.stdout, 'tree'), g(['rev-parse', 'HEAD^{tree}']), 'the boot adds no other bytes on top');
 });
 
 test('B10 with a base the time limit and copy-out work as without one', async (t) => {

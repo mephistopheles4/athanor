@@ -61,7 +61,8 @@
   fresh anonymous volume at that path on every start, seeded from the image's
   content there; the folder must exist on the host and in the image.
 - **Image tag.** `athanor:<32 hex>`, the first 32 hex digits of a SHA-256 over
-  a format version and the id of the build context's git tree. The same files
+  a format version, the id of the build context's git tree and the Dockerfile's
+  path in it. The same files and path
   give the same tag in every clone and worktree.
 - **State folder.** `.athanor` in the home folder, or `ATHANOR_HOME`. It holds
   the machine configuration, the image last-use marks, temporary indexes and

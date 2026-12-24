@@ -100,6 +100,35 @@ test('C3 a clone and a worktree get the same tag; a changed input gives another'
   assert.notEqual((await runWith(t, repo, docker)).image!.tag, original);
 });
 
+test('RN1 naming another Dockerfile in the same context builds that one, under another tag', async (t) => {
+  isolate(t);
+  // One file name at two depths, so the path must count and not the name alone.
+  const files = { 'two/A': 'FROM alpine:a\n', 'two/b/A': 'FROM alpine:b\n' };
+  const outside = tempDir(t, 'athanor-config-');
+  writeFiles(outside, files);
+  const repo = makeRepo(t, { packageJson: false, files });
+  const own = (dockerfile: string) => { writeFileSync(join(repo, 'athanor.json'), JSON.stringify({ ...baseConfig, context: 'two', dockerfile })); return {}; };
+  const beside = (dockerfile: string) => {
+    const file = join(outside, 'config.json');
+    writeFileSync(file, JSON.stringify({ commands: baseConfig.commands, context: { config: 'two' }, dockerfile: { config: dockerfile } }));
+    return { config: { file, from: 'flag' as const } };
+  };
+  for (const [label, name] of [['the repo configuration', own], ['an outside configuration', beside]] as const) {
+    await t.test(label, async (t) => {
+      const docker = fake(t);
+      const a = await runWith(t, repo, docker, name('two/A'));
+      const b = await runWith(t, repo, docker, name('two/b/A'));
+      for (const r of [a, b]) assert.equal(r.outcome, 'pass', JSON.stringify(r));
+      assert.equal(b.image!.built, true, 'the first image is not reused');
+      assert.notEqual(b.image!.tag, a.image!.tag);
+      const built = callsOf(docker.calls(), 'build').map(({ args }) => args[args.indexOf('-f') + 1]);
+      assert.deepEqual(built, ['A', 'b/A']);
+      const back = await runWith(t, repo, docker, name('two/A'));
+      assert.deepEqual(back.image, { tag: a.image!.tag, built: false }, 'the first tag again');
+    });
+  }
+});
+
 test('C4 an uncommitted edit reaches the container and git\'s state is unchanged', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig, files: { 'a.txt': 'committed\n', 'b.txt': 'b\n' } });

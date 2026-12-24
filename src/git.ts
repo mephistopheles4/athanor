@@ -73,7 +73,9 @@ export type TarOf = 'build context' | 'snapshot';
 
 // v2: the archive step carries the tree as committed (ADR 0020), so an image
 // built from a v1 stream, which host settings could change, is not reused.
-const TAG_FORMAT = 'athanor-image-v2';
+// v3: the Dockerfile's path counts, so naming another one in the same context
+// builds it (ATH-12).
+const TAG_FORMAT = 'athanor-image-v3';
 const STALE_MS = 24 * 60 * 60 * 1000;
 // Line endings pinned for every archive athanor makes (C32).
 const ARCHIVE_CONFIG = ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf'];
@@ -531,7 +533,7 @@ export async function buildContext(
     GIT_COMMITTER_DATE: '@0 +0000',
   };
   const commit = (await git(['commit-tree', tree, '-m', 'athanor build context'], { cwd: root, env: fixed, what: 'wrap the build context' })).trim();
-  const hash = createHash('sha256').update(`${TAG_FORMAT}\n${tree}`).digest('hex');
+  const hash = createHash('sha256').update(`${TAG_FORMAT}\n${tree}\n${dockerfileInContext}`).digest('hex');
   return { commit, tree, tag: `athanor:${hash.slice(0, 32)}`, hash: hash.slice(0, 32) };
 }
 
