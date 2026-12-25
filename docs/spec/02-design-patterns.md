@@ -444,8 +444,8 @@ version's tag, and a commit that is neither `main`'s head nor behind it. It
 waits for the commit's `ci` run, and refuses one that is not green. `scripts/check-release-ref.mjs`
 matches the tag to the version. The job tests, packs once and checks the pack.
 `publish` never checks out the repo and stages exactly that tarball, under the
-dist-tag its own version names. Dependabot waits 7 days, holds the majors of
-`@types/node` and `typescript`, and never moves a `node-version`; the owner
+dist-tag its own version names. Dependabot waits 7 days, holds the major of
+`@types/node`, and never moves a `node-version`; the owner
 moves that pin by hand. [ADR 0035](../adr/0035-a-tag-starts-staging.md) ·
 [ADR 0045](../adr/0045-merging-the-release-pull-request-is-the-release.md) ·
 [The release steps](../releasing.md#each-release)

@@ -137,7 +137,7 @@ workflows' own rules and the docker tier. Every test sets its own `ATHANOR_HOME`
 prefix, so tests never touch a live machine's slots, configuration or image
 marks.
 
-Each test is named by the claim it backs, such as `F5`. The claims are in the `04-claims-<area>.md` files under [docs/spec/](docs/spec/README.md); a new claim takes its area's own group, as the spec index says, and `test/fast/spec-parts.test.ts` fails a claim that links no test titled by its id and says no other way it is checked. `ci-windows` runs the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own.
+Each test is named by the claim it backs, such as `F5`. The claims are in the `04-claims-<area>.md` files under [docs/spec/](docs/spec/README.md); a new claim takes its area's own group, as the spec index says, and `test/fast/spec-parts.test.ts` fails a claim that links no test titled by its id and says no other way it is checked. `ci-windows` runs the registry signature check, the type check of the tests, the table-of-contents check and the fast tier on Windows (`T14`); the docker tier on Docker Desktop (`K5`) stays the owner's by hand. `ci-macos` is the only Mac evidence. On a docs-only diff the source check is a carried-over CI gate, not a check of its own.
 ## Releases
 
 Merging release-please's pull request is the release
