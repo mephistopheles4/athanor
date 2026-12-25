@@ -109,6 +109,8 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **C20.** `athanor --version` prints the package's version and exits 0. Test: [`cli.test.ts`](../../test/fast/cli.test.ts).
 
+**RN3.** `athanor --help` lists every command with one line each, and `athanor <command> --help` lists that command's flags. Both print on stdout and exit 0. After `--`, `--help` belongs to the test command. Test: [`cli.test.ts`](../../test/fast/cli.test.ts).
+
 **G8.** When `git` or `docker` is not on PATH, the run ends with the message `<program> was not found on PATH.` and a `NEXT:` line to install it or add its folder to PATH. Test: [`proc.test.ts`](../../test/fast/proc.test.ts).
 
 **I22.** Output athanor captures from a program keeps a multibyte character that arrived split across two chunks. Test: [`proc.test.ts`](../../test/fast/proc.test.ts).

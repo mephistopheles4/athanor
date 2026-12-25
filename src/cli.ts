@@ -10,10 +10,69 @@ import { lockPort } from './slots.js';
 import type { Kind } from './slots.js';
 import { span } from './runs.js';
 
-type Command = 'run' | 'status' | 'prune' | 'serve';
+interface Flag {
+  flag: string;
+  // What the flag's value is, for a flag that takes one.
+  value?: string;
+  does: string;
+}
+
+interface CommandHelp {
+  does: string;
+  usage: string[];
+  flags: Flag[];
+}
+
+const JSON_FLAG: Flag = { flag: '--json', does: 'Print the result as JSON on stdout.' };
+const CONFIG_FLAG: Flag = { flag: '--config', value: 'file', does: 'Use this configuration in place of the repo\'s (or set ATHANOR_CONFIG).' };
+
+// The commands and their flags: what parseArgs accepts and what --help prints.
+const COMMANDS = {
+  run: {
+    does: 'Run a test command in a fresh container, waiting for a free slot.',
+    usage: ['athanor run [options] [<name>] [-- <args>...]', 'athanor run [options] -- <command>...'],
+    flags: [
+      JSON_FLAG,
+      { flag: '--untracked', does: 'Include untracked files that git doesn\'t ignore.' },
+      { flag: '--output', value: 'folder', does: 'Copy the command\'s outputs into this new folder.' },
+      { flag: '--base', value: 'branch', does: 'Carry this branch\'s history, for a check that compares with it.' },
+      CONFIG_FLAG,
+      { flag: '--max-wait', value: 'minutes', does: 'Give up after this long without a slot (or set ATHANOR_MAX_WAIT).' },
+    ],
+  },
+  status: {
+    does: 'Show who holds the slots, who waits, and which containers exist.',
+    usage: ['athanor status [options]'],
+    flags: [JSON_FLAG],
+  },
+  prune: {
+    does: 'Remove test images that have not been used for a while.',
+    usage: ['athanor prune [options]'],
+    flags: [
+      JSON_FLAG,
+      { flag: '--dry-run', does: 'List the images and remove none.' },
+      { flag: '--days', value: 'number', does: 'Remove images unused for this many days (default: the machine\'s pruneDays, or 30).' },
+    ],
+  },
+  serve: {
+    does: 'Run a dev server from the configuration, on a port of 127.0.0.1.',
+    usage: ['athanor serve [options] <name>'],
+    flags: [
+      { flag: '--json', does: 'Print one JSON line on stdout for each event.' },
+      { flag: '--port', value: 'number', does: 'Publish on this port (default: a free one Docker picks).' },
+      CONFIG_FLAG,
+    ],
+  },
+} satisfies Record<string, CommandHelp>;
+
+type Command = keyof typeof COMMANDS;
+
+const isCommand = (word: string): word is Command => Object.hasOwn(COMMANDS, word);
 
 interface CliOptions {
   json: boolean;
+  // The command --help was asked about; none for athanor --help.
+  about?: Command;
   name?: string;
   command?: string[];
   // Arguments for the named command, from after --.
@@ -34,7 +93,7 @@ interface CliOptions {
   maxWait?: number;
 }
 
-type Parsed = { command: 'version' | Command; options: CliOptions };
+type Parsed = { command: 'version' | 'help' | Command; options: CliOptions };
 
 interface ErrorResult {
   schema: 1;
@@ -45,10 +104,34 @@ interface ErrorResult {
   next: string;
 }
 
-const SUBCOMMANDS = 'Give one of the subcommands: run, status, prune, serve. Use athanor --version for the version.';
+const SUBCOMMANDS = `Give one of the subcommands: ${Object.keys(COMMANDS).join(', ')}. Run athanor --help to see what each does.`;
 
 function version(): string {
   return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+}
+
+// Rows of two columns, the first padded to its widest.
+function columns(rows: [string, string][]): string[] {
+  const width = Math.max(...rows.map(([left]) => left.length));
+  return rows.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`);
+}
+
+// The text of athanor --help, or of one command's --help.
+function helpText(about?: Command): string {
+  const lines: string[] = [];
+  if (about === undefined) {
+    lines.push('Usage: athanor <command> [options]', '', 'Commands:');
+    lines.push(...columns(Object.entries(COMMANDS).map(([name, c]) => [name, c.does])));
+    lines.push('', 'Run athanor <command> --help for its options, or athanor --version for the version.');
+  } else {
+    const { does, usage, flags }: CommandHelp = COMMANDS[about];
+    lines.push(...usage.map((u, i) => `${i === 0 ? 'Usage:' : '      '} ${u}`), '', does, '', 'Options:');
+    lines.push(...columns([
+      ...flags.map((f): [string, string] => [f.value === undefined ? f.flag : `${f.flag} <${f.value}>`, f.does]),
+      ['--help', 'Show this help.'],
+    ]));
+  }
+  return lines.join('\n') + '\n';
 }
 
 // Returns { command, options } or throws AthanorError.
@@ -56,15 +139,11 @@ export function parseArgs(argv: string[]): Parsed {
   const [command, ...rest] = argv;
   if (command === undefined) throw new AthanorError('No subcommand given.', SUBCOMMANDS);
   if (command === '--version' && rest.length === 0) return { command: 'version', options: { json: false } };
-  if (command !== 'run' && command !== 'status' && command !== 'prune' && command !== 'serve') {
+  if (command === '--help' && rest.length === 0) return { command: 'help', options: { json: false } };
+  if (!isCommand(command)) {
     throw new AthanorError(`unknown subcommand "${command}".`, SUBCOMMANDS);
   }
-  const allowed: string[] = {
-    run: ['--json', '--untracked', '--output', '--base', '--config', '--max-wait'],
-    status: ['--json'],
-    prune: ['--json', '--dry-run', '--days'],
-    serve: ['--json', '--port', '--config'],
-  }[command];
+  const allowed: string[] = COMMANDS[command].flags.map((f) => f.flag);
   const options: CliOptions = { json: false };
   const names: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -77,6 +156,7 @@ export function parseArgs(argv: string[]): Parsed {
       else options.args = after;
       break;
     }
+    if (arg === '--help') return { command: 'help', options: { json: false, about: command } };
     if (arg.startsWith('-')) {
       if (!allowed.includes(arg)) {
         throw new AthanorError(`unknown flag "${arg}" for athanor ${command}.`, `Use one of its flags: ${allowed.join(', ')}.`);
@@ -179,6 +259,10 @@ export async function main(argv: string[]): Promise<number> {
   const { command, options } = parsed;
   if (command === 'version') {
     process.stdout.write(version() + '\n');
+    return 0;
+  }
+  if (command === 'help') {
+    process.stdout.write(helpText(options.about));
     return 0;
   }
   const onProgress = (line: string): void => say(line);

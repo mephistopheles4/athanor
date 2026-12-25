@@ -223,6 +223,7 @@ ATHANOR_OWNER=build-7 athanor run --max-wait 8 check   # name the caller; give u
 athanor prune --dry-run     # list images unused for 30 days
 athanor prune --days 7
 athanor serve dev           # run a server from "servers"; see "Serving a dev server"
+athanor --help              # list the commands; athanor run --help lists one command's options
 ```
 
 Every command takes `--json`. With `run`, `status` and `prune`, stdout then
