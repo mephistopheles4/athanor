@@ -231,7 +231,9 @@ the tag, the staged package, the published version and the GitHub release.
   version is live, so a bad one is unpublished while npm's policy allows, else
   deprecated.
 - **Repo files, package.json:** no runtime dependencies (ADR 0001), so the
-  compiler is the one dev package that runs. It holds nothing against that
+  compiler is the one dev package that runs: `typescript` and the native binary
+  for the platform, which `typescript` starts from its own
+  `@typescript/typescript-*` package. It holds nothing against that
   compiler.
 
 **Residual:** the class "The release and CI supply chain". It rests on the
