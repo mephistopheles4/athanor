@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/mephistopheles4/athanor/compare/v0.5.1...v0.6.0) (2026-12-25)
+
+
+### Features
+
+* **ATH-1:** a test run has the network ([#157](https://github.com/mephistopheles4/athanor/issues/157)) ([e592371](https://github.com/mephistopheles4/athanor/commit/e5923713dfbe8f1f1618b7423566a7b19137e046))
+* **ATH-30:** athanor --help lists the commands and their options ([#159](https://github.com/mephistopheles4/athanor/issues/159)) ([6d97fd3](https://github.com/mephistopheles4/athanor/commit/6d97fd3baff13e724b8cf59cf7cdd6f2b5c49bd0))
+
 ## [0.5.1](https://github.com/mephistopheles4/athanor/compare/v0.5.0...v0.5.1) (2026-12-24)
 
 
