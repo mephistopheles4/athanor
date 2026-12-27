@@ -253,7 +253,9 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       record();
       // A slow engine, as Docker Desktop can be: the sweep holds its locks this long.
       if (scenario.containerInspectMs) await sleep(scenario.containerInspectMs);
-      if (scenario.containerInspectHoldUntil) while (!existsSync(scenario.containerInspectHoldUntil)) { if (killed()) return 137; await sleep(25); }
+      if (scenario.containerInspectHoldUntil && /^[0-9a-f]{64}$/.test(args.at(-1) ?? '')) {
+        while (!existsSync(scenario.containerInspectHoldUntil)) { if (killed()) return 137; await sleep(25); }
+      }
       const path = fileFor(containersDir, nameOf(args.at(-1)));
       if (!existsSync(path)) { console.error(`Error response from daemon: No such container: ${args.at(-1)}`); return 1; }
       const state = readJson(path);

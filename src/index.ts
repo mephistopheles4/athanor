@@ -684,9 +684,14 @@ function isPruneDue(home: string, nowMs: number): boolean {
 
 function touchLastPrune(home: string, whenMs: number): void {
   const file = join(home, LAST_PRUNE);
-  if (!existsSync(file)) writeFileSync(file, '');
-  const when = new Date(whenMs);
-  utimesSync(file, when, when);
+  try {
+    if (!existsSync(file)) writeFileSync(file, '');
+    const when = new Date(whenMs);
+    utimesSync(file, when, when);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'error';
+    throw new Error(`could not update ${LAST_PRUNE} (${code})`);
+  }
 }
 
 function removedSummary(containers: number, images: number): string {
@@ -698,7 +703,7 @@ function removedSummary(containers: number, images: number): string {
 
 function cleanupErrorLine(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
-  return `automatic clean-up failed (${firstLine(raw) || 'unknown error'}); the run result is unchanged. Run athanor prune to clean up by hand.`;
+  return `automatic clean-up failed (${firstLine(raw) || 'unknown error'}); the run result is unchanged. Run athanor prune to prune old images by hand.`;
 }
 
 interface AutoCleanupOptions {
@@ -731,6 +736,8 @@ async function autoCleanup(o: AutoCleanupOptions): Promise<void> {
   let removedContainers = 0;
   let removedImages = 0;
   let timedOut = false;
+  let cancelTimer: () => void = () => {};
+  let onCallerAbort: (() => void) | undefined;
   try {
     if (!isPruneDue(home, now())) return;
     if (readRuns(home).some((r) => isLive(r, liveMs, now()) && isStartingRun(r))) return;
@@ -743,8 +750,8 @@ async function autoCleanup(o: AutoCleanupOptions): Promise<void> {
       t.unref();
       return () => clearTimeout(t);
     });
-    const cancelTimer = schedule(CLEANUP_BUDGET_MS, () => { timedOut = true; stop.abort(); });
-    const onCallerAbort = (): void => { stop.abort(); };
+    cancelTimer = schedule(CLEANUP_BUDGET_MS, () => { timedOut = true; stop.abort(); });
+    onCallerAbort = (): void => { stop.abort(); };
     if (signal?.aborted) stop.abort();
     signal?.addEventListener('abort', onCallerAbort, { once: true });
     const overBudget = (): boolean => {
@@ -753,62 +760,59 @@ async function autoCleanup(o: AutoCleanupOptions): Promise<void> {
       return false;
     };
 
-    try {
-      const slots = await listSlotContainers(docker, env, stop.signal);
+    const slots = await listSlotContainers(docker, env, stop.signal);
+    if (!overBudget()) {
+      const servers = await listServerContainers(docker, env, stop.signal);
+      const removedIds = new Set<string>();
+      const candidates: { kind: 'slot' | 'server'; id: string; n: number }[] = [
+        ...slots.filter((c) => !c.running && Number.isInteger(c.slot) && c.slot >= 1 && c.name === `${prefix}-slot-${c.slot}` && CONTAINER_ID.test(c.id))
+          .map((c) => ({ kind: 'slot' as const, id: c.id, n: c.slot })),
+        ...servers.filter((c) => !c.running && Number.isInteger(c.server) && c.server >= 1 && c.name === `${prefix}-server-${c.server}` && CONTAINER_ID.test(c.id))
+          .map((c) => ({ kind: 'server' as const, id: c.id, n: c.server })),
+      ];
+      for (const c of candidates) {
+        if (overBudget()) break;
+        const left = Math.min(1000, Math.max(1, deadline - now()));
+        const locked = c.kind === 'slot' ? await ask(prefix, c.n, left) : await askServer(prefix, c.n, left);
+        if (overBudget()) break;
+        if (locked.held) continue;
+        const label = c.kind === 'slot' ? 'athanor.slot' : 'athanor.server';
+        if (!(await isStoppedWithLabel(docker, c.id, label, String(c.n), env, stop.signal))) continue;
+        if (overBudget()) break;
+        if (await removeStoppedContainer(docker, c.id, c.kind === 'server', env, stop.signal)) {
+          removedIds.add(c.id);
+          removedContainers++;
+        }
+      }
       if (!overBudget()) {
-        const servers = await listServerContainers(docker, env, stop.signal);
-        const removedIds = new Set<string>();
-        const candidates: { kind: 'slot' | 'server'; id: string; n: number }[] = [
-          ...slots.filter((c) => !c.running && Number.isInteger(c.slot) && c.slot >= 1 && c.name === `${prefix}-slot-${c.slot}` && CONTAINER_ID.test(c.id))
-            .map((c) => ({ kind: 'slot' as const, id: c.id, n: c.slot })),
-          ...servers.filter((c) => !c.running && Number.isInteger(c.server) && c.server >= 1 && c.name === `${prefix}-server-${c.server}` && CONTAINER_ID.test(c.id))
-            .map((c) => ({ kind: 'server' as const, id: c.id, n: c.server })),
-        ];
-        for (const c of candidates) {
-          if (overBudget()) break;
-          const left = Math.min(1000, Math.max(1, deadline - now()));
-          const locked = c.kind === 'slot' ? await ask(prefix, c.n, left) : await askServer(prefix, c.n, left);
-          if (overBudget()) break;
-          if (locked.held) continue;
-          const label = c.kind === 'slot' ? 'athanor.slot' : 'athanor.server';
-          if (!(await isStoppedWithLabel(docker, c.id, label, String(c.n), env, stop.signal))) continue;
-          if (overBudget()) break;
-          if (await removeStoppedContainer(docker, c.id, c.kind === 'server', env, stop.signal)) {
-            removedIds.add(c.id);
-            removedContainers++;
-          }
-        }
-        if (!overBudget()) {
-          const inUse = new Set([...slots, ...servers].filter((c) => !removedIds.has(c.id)).map((c) => c.image));
-          const { removed } = await pruneImages({
-            home, docker, days: machine.values.pruneDays ?? DEFAULTS.pruneDays, dryRun: false,
-            env, signal: stop.signal, now, liveMs, inUse, deadline,
-            onTimeout: () => { timedOut = true; stop.abort(); },
-            yieldOnStarting: true,
-          });
-          removedImages = removed.length;
-        }
+        const inUse = new Set([...slots, ...servers].filter((c) => !removedIds.has(c.id)).map((c) => c.image));
+        const { removed } = await pruneImages({
+          home, docker, days: machine.values.pruneDays ?? DEFAULTS.pruneDays, dryRun: false,
+          env, signal: stop.signal, now, liveMs, inUse, deadline,
+          onTimeout: () => { timedOut = true; stop.abort(); },
+          yieldOnStarting: true,
+        });
+        removedImages = removed.length;
       }
-      if (signal?.aborted && !timedOut) return;
-      if (timedOut) {
-        const done = removedSummary(removedContainers, removedImages);
-        onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to finish by hand.`);
-      } else if (removedContainers > 0 || removedImages > 0) {
-        onProgress(`cleaned up ${removedSummary(removedContainers, removedImages)}.`);
-      }
-    } catch (error) {
-      if (signal?.aborted && !timedOut) return;
-      if (timedOut) {
-        const done = removedSummary(removedContainers, removedImages);
-        onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to finish by hand.`);
-      } else {
-        onProgress(cleanupErrorLine(error));
-      }
-    } finally {
-      cancelTimer();
-      signal?.removeEventListener('abort', onCallerAbort);
+    }
+    if (signal?.aborted && !timedOut) return;
+    if (timedOut) {
+      const done = removedSummary(removedContainers, removedImages);
+      onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to prune old images by hand.`);
+    } else if (removedContainers > 0 || removedImages > 0) {
+      onProgress(`cleaned up ${removedSummary(removedContainers, removedImages)}.`);
+    }
+  } catch (error) {
+    if (signal?.aborted && !timedOut) return;
+    if (timedOut) {
+      const done = removedSummary(removedContainers, removedImages);
+      onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to prune old images by hand.`);
+    } else {
+      onProgress(cleanupErrorLine(error));
     }
   } finally {
+    cancelTimer();
+    if (onCallerAbort !== undefined) signal?.removeEventListener('abort', onCallerAbort);
     await release();
   }
 }

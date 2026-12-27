@@ -46,10 +46,12 @@
 - **Run limit.** N, the most runs at once on the machine: `ATHANOR_MAX_RUNS`,
   else `maxRuns` in the machine configuration, else 2.
 - **Orphan.** An athanor container whose slot is free, left by a caller that
-  was killed hard. The next run on its slot removes it, or the in-container
-  timer ends it. A server container whose server lock is free is an orphan too:
-  the next `serve` removes it while its lock number is within `maxServers`, and
-  `status` lists it and removes nothing.
+  was killed hard. The next run on its slot removes it, the in-container
+  timer ends it, and once a day a finished run removes stopped orphans on a
+  local engine. A server container whose server lock is free is an orphan too:
+  the next `serve` removes it while its lock number is within `maxServers`,
+  daily post-run clean-up removes stopped ones, and `status` lists it and
+  removes nothing.
 - **Server.** An entry of `servers`: `argv`, a container `port`, and optionally
   `writable` folders and limits. `athanor serve <name>` runs it in a container
   with the working tree mounted read-only, a network, and its port published on
@@ -66,12 +68,13 @@
   path in it. The same files and path
   give the same tag in every clone and worktree.
 - **State folder.** `.athanor` in the home folder, or `ATHANOR_HOME`. It holds
-  the machine configuration, the image last-use marks, temporary indexes and
-  per-run object folders, and with a base a run's pack of the base's history.
-  Run output is never written there.
+  the machine configuration, the image last-use marks, `last-prune` (when daily
+  post-run clean-up last ran), temporary indexes and per-run object folders,
+  and with a base a run's pack of the base's history. Run output is never
+  written there.
 - **Machine configuration.** The optional `config.json` in the state folder:
   the run limit, default per-run limits, their ceilings, the copy-out size cap,
-  and the default age for `prune`.
+  and the default age (`pruneDays`) for `prune` and daily post-run clean-up.
 - **Repo configuration.** What the repo sets for athanor: the `athanor.json`
   file at the repo root, or the `athanor` key in its `package.json`, never
   both. A run with both exits 125.

@@ -2,12 +2,13 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
-import { mkdirSync, writeFileSync, utimesSync, existsSync, readdirSync, unlinkSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, utimesSync, existsSync, readdirSync, unlinkSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { run, prune, status } from '#dist/index.js';
 import type { RunFile } from '#dist/index.js';
-import { lockPath, acquire, tryServerLock, tryPruneLock, ask, lockPort } from '#dist/slots.js';
+import { lockPath, acquire, tryPruneLock, ask, lockPort } from '#dist/slots.js';
 import { said, makeRepo, isolate, fake, uniquePrefix, baseConfig, callsOf, tempDir, heldOpen } from '../helpers.ts';
 import { until, comes } from '../wait.ts';
 
@@ -148,10 +149,7 @@ test('MA3 post-run clean-up removes stopped orphan athanor containers and old im
     docker.addContainer('someone-elses-container', {}, oldFromRunning, false);
     docker.addContainer(`${prefix}-slot-5`, { 'athanor.slot': '6' }, oldFromRunning, false);
 
-    // Hold slot 4 and server 3 locks so those stopped containers are not orphans.
-    const heldSlot = await acquire({ prefix, limit: 4, info: { pid: process.pid, started: clock, repo: 'r' }, mayTake: () => true });
-    // Acquire fills slots from 1; hold slot 4 directly via net server so slots 1..3 stay free.
-    await heldSlot!.release();
+    // Hold slot 4 and server 3 locks directly so those stopped containers are not orphans.
     const holdLock = async (kind: 'slot' | 'server', n: number) => {
       const addr = lockPath(prefix, n, kind);
       assert.ok(addr !== null);
@@ -167,11 +165,15 @@ test('MA3 post-run clean-up removes stopped orphan athanor containers and old im
     assert.equal(first.outcome, 'pass', JSON.stringify(first));
     assert.equal(first.exitCode, 0);
 
-    // Check stopped orphan containers were removed by 64-hex ID without -f (-v for server).
+    // Check stopped orphan containers were removed by 64-hex ID without -f, and -v went specifically to the server container.
     const cleanRms = callsOf(docker.calls(), 'rm').filter((c) => !c.args.includes('-f'));
     assert.equal(cleanRms.length, 2, JSON.stringify(cleanRms));
-    for (const c of cleanRms) assert.match(c.args.at(-1)!, /^[0-9a-f]{64}$/);
-    assert.equal(cleanRms.filter((c) => c.args.includes('-v')).length, 1, 'server container removed with -v');
+    const slotId = createHash('sha256').update(`${prefix}-slot-2`).digest('hex');
+    const serverId = createHash('sha256').update(`${prefix}-server-2`).digest('hex');
+    const slotRm = cleanRms.find((c) => c.args.at(-1) === slotId);
+    const serverRm = cleanRms.find((c) => c.args.at(-1) === serverId);
+    assert.ok(slotRm && !slotRm.args.includes('-v'), JSON.stringify(cleanRms));
+    assert.ok(serverRm && serverRm.args.includes('-v'), JSON.stringify(cleanRms));
 
     // Check images: oldFree and oldFromOrphan removed; oldFromRunning, fresh, unmarked, alpine, athanor:dev kept.
     const rmis = callsOf(docker.calls(), 'rmi').map((c) => c.args.at(-1)).sort();
@@ -326,6 +328,23 @@ test('MA5 post-run clean-up never alters outcome, exitCode, or RunResult fields,
     assert.equal(cleanLines[0]!.includes('alice@'), false);
     assert.equal(cleanLines[0]!.includes('\x1b'), false);
   });
+
+  await t.test('filesystem error updating last-prune leaves outcome intact and leaks no host path', async (t) => {
+    const home = isolate(t);
+    const repo = makeRepo(t, { athanor: baseConfig });
+    const missing = join(home, 'no-such-dir-ath50', 'target');
+    let linked = true;
+    try { symlinkSync(missing, join(home, 'last-prune')); } catch { linked = false; }
+    if (!linked) return;
+    const progress: string[] = [];
+    const r = await run({ cwd: repo, docker: fake(t).docker, prefix: uniquePrefix(), onProgress: (l) => progress.push(l) });
+    assert.equal(r.outcome, 'pass', JSON.stringify(r));
+    assert.equal(r.exitCode, 0);
+    const cleanLines = progress.filter((l) => l.includes('clean-up'));
+    assert.equal(cleanLines.length, 1, JSON.stringify(progress));
+    assert.match(cleanLines[0]!, /could not update last-prune/);
+    assert.equal(cleanLines[0]!.includes(home), false, 'no host path leaked');
+  });
 });
 
 test('MA6 post-run clean-up stops at its 5-second ceiling on a hung Docker call, and stops quietly on caller abort', async (t) => {
@@ -420,67 +439,96 @@ test('MA7 post-run clean-up never gets in the way of a concurrent run', async (t
     const oldTag = `athanor:${hex('e')}`;
     docker.addImage(oldTag);
     markAt(home, hex('e'), clock - 60 * DAY);
-    const runPath = writeLiveRun(home, { phase: 'image' }, clock);
 
-    const first = await run({ cwd: repo, docker: docker.docker, prefix, now });
-    assert.equal(first.outcome, 'pass');
-    assert.equal(callsOf(docker.calls(), 'rmi').length, 0);
-    assert.equal(existsSync(join(home, 'last-prune')), false, 'last-prune untouched when deferred');
+    for (const phase of ['config', 'image'] as const) {
+      const runPath = writeLiveRun(home, { phase }, clock);
+      const r = await run({ cwd: repo, docker: docker.docker, prefix, now });
+      assert.equal(r.outcome, 'pass');
+      assert.equal(callsOf(docker.calls(), 'rmi').length, 0, `deferred in ${phase}`);
+      assert.equal(existsSync(join(home, 'last-prune')), false, `last-prune untouched when deferred in ${phase}`);
+      unlinkSync(runPath);
+    }
 
-    // Once the starting run finishes, the next run cleans up.
-    unlinkSync(runPath);
-    const second = await run({ cwd: repo, docker: docker.docker, prefix, now });
-    assert.equal(second.outcome, 'pass');
+    // Once no starting run remains, the next run cleans up.
+    const next = await run({ cwd: repo, docker: docker.docker, prefix, now });
+    assert.equal(next.outcome, 'pass');
     assert.deepEqual(callsOf(docker.calls(), 'rmi').map((c) => c.args.at(-1)), [oldTag]);
   });
 
-  await t.test('re-stats image mark, checks live run image, and re-checks container state & lock right before removal', async (t) => {
+  await t.test('re-checks container state and OS lock right before docker rm', async (t) => {
     const home = isolate(t);
     const repo = makeRepo(t, { athanor: baseConfig });
     const prefix = uniquePrefix();
     const clock = 1_800_000_000_000;
     const now = () => clock;
-    const holdPs = join(tempDir(t, 'athanor-hold-'), 'release-ps');
-    const docker = fake(t, { psHoldUntil: holdPs });
+    const holdInspect = join(tempDir(t, 'athanor-hold-'), 'release-inspect');
+    const docker = fake(t, { containerInspectHoldUntil: holdInspect });
+    const tag = `athanor:${hex('3')}`;
+    docker.addImage(tag);
+    markAt(home, hex('3'), clock - 5 * DAY);
 
-    const refreshedTag = `athanor:${hex('1')}`;
-    const liveRunTag = `athanor:${hex('2')}`;
-    const staleTag = `athanor:${hex('3')}`;
-    const removedTag = `athanor:${hex('4')}`;
-    for (const tag of [refreshedTag, liveRunTag, staleTag, removedTag]) {
-      docker.addImage(tag);
-      markAt(home, tag.split(':')[1]!, clock - 60 * DAY);
-    }
-    // Live run in snapshot phase (no container yet) holding liveRunTag.
-    writeLiveRun(home, { phase: 'snapshot', image: liveRunTag }, clock);
+    // Three stopped orphan containers listed by ps BEFORE container inspect runs.
+    docker.addContainer(`${prefix}-slot-2`, { 'athanor.slot': '2' }, tag, false);
+    docker.addContainer(`${prefix}-slot-3`, { 'athanor.slot': '3' }, tag, false);
+    docker.addContainer(`${prefix}-slot-4`, { 'athanor.slot': '4' }, tag, false);
 
-    // Two stopped orphan containers: while ps is paused, one gets its lock taken and one becomes running.
-    docker.addContainer(`${prefix}-slot-2`, { 'athanor.slot': '2' }, staleTag, false);
-    docker.addContainer(`${prefix}-slot-3`, { 'athanor.slot': '3' }, staleTag, false);
-
+    // Wait until ps has already listed all 3 as stopped and container inspect starts on the first one.
     const pending = run({ cwd: repo, docker: docker.docker, prefix, now, cleanupAfter: () => () => {} });
-    await until('cleanup ps started', () => callsOf(docker.calls(), 'ps').length === 1);
+    await until('cleanup container inspect started', () => docker.calls().some((c) => c.args[0] === 'container' && c.args[1] === 'inspect' && /^[0-9a-f]{64}$/.test(c.args.at(-1) ?? '')));
 
-    // Mutate state while cleanup is mid-flight:
-    // 1. Refresh refreshedTag's mark (as a concurrent run starting up would).
-    markAt(home, hex('1'), clock);
-    // 2. Take slot 2 lock (as a concurrent run taking slot 2 would).
-    const addr = lockPath(prefix, 2, 'slot');
+    const firstId = docker.calls().find((c) => c.args[0] === 'container' && c.args[1] === 'inspect' && /^[0-9a-f]{64}$/.test(c.args.at(-1) ?? ''))!.args.at(-1)!;
+    const idOf = (n: number) => createHash('sha256').update(`${prefix}-slot-${n}`).digest('hex');
+    const firstSlot = [2, 3, 4].find((n) => idOf(n) === firstId)!;
+    const [lockedSlot, keptOrphanSlot] = [2, 3, 4].filter((n) => n !== firstSlot) as [number, number];
+
+    // Mutate state AFTER ps listed all three as stopped:
+    // 1. Flip firstSlot to running: true so container inspect returns Running=true and skips rm.
+    docker.addContainer(`${prefix}-slot-${firstSlot}`, { 'athanor.slot': String(firstSlot) }, tag, true);
+    // 2. Take lockedSlot's OS lock so ask() returns held: true before its rm.
+    const addr = lockPath(prefix, lockedSlot, 'slot');
     assert.ok(addr !== null);
     const holder = net.createServer((s) => { s.on('error', () => {}); s.end('{}\n'); });
     await new Promise<void>((r) => (typeof addr === 'string' ? holder.listen(addr, r) : holder.listen(addr, r)));
     t.after(() => new Promise<void>((r) => holder.close(() => r())));
-    // 3. Flip slot 3 container to running: true.
-    docker.addContainer(`${prefix}-slot-3`, { 'athanor.slot': '3' }, staleTag, true);
 
-    // Release ps so cleanup proceeds to re-checks and removals.
-    writeFileSync(holdPs, '');
+    writeFileSync(holdInspect, '');
     const res = await comes('run to finish', pending);
     assert.equal(res.outcome, 'pass');
-    // Neither container was removed.
-    assert.equal(callsOf(docker.calls(), 'rm').filter((c) => !c.args.includes('-f')).length, 0);
-    // Only removedTag was removed; refreshedTag, liveRunTag, and container-pinned staleTag all stayed.
-    assert.deepEqual(callsOf(docker.calls(), 'rmi').map((c) => c.args.at(-1)), [removedTag]);
+
+    // Only keptOrphanSlot was removed; firstSlot (flipped running) and lockedSlot (lock taken) stayed.
+    const cleanRms = callsOf(docker.calls(), 'rm').filter((c) => !c.args.includes('-f')).map((c) => c.args.at(-1));
+    assert.deepEqual(cleanRms, [idOf(keptOrphanSlot)]);
+  });
+
+  await t.test('re-stats image mark and re-checks live run files right before docker rmi', async (t) => {
+    const home = isolate(t);
+    const repo = makeRepo(t, { athanor: baseConfig });
+    const prefix = uniquePrefix();
+    const clock = 1_800_000_000_000;
+    const now = () => clock;
+    const holdRmi = join(tempDir(t, 'athanor-hold-'), 'release-rmi');
+    const docker = fake(t, { rmiHoldUntil: holdRmi });
+
+    const tags = [`athanor:${hex('1')}`, `athanor:${hex('2')}`, `athanor:${hex('3')}`];
+    for (const tag of tags) {
+      docker.addImage(tag);
+      markAt(home, tag.split(':')[1]!, clock - 60 * DAY);
+    }
+
+    // Hold during the first docker rmi so all 3 tags are already in candidates.
+    const pending = run({ cwd: repo, docker: docker.docker, prefix, now, cleanupAfter: () => () => {} });
+    await until('first docker rmi started', () => callsOf(docker.calls(), 'rmi').length === 1);
+
+    const firstTag = callsOf(docker.calls(), 'rmi')[0]!.args.at(-1)!;
+    const [refreshedTag, liveRunTag] = tags.filter((t) => t !== firstTag) as [string, string];
+    // Refresh one remaining candidate's mark and record the other in a live run file.
+    markAt(home, refreshedTag.split(':')[1]!, clock);
+    writeLiveRun(home, { phase: 'snapshot', image: liveRunTag }, clock);
+
+    writeFileSync(holdRmi, '');
+    const res = await comes('run to finish', pending);
+    assert.equal(res.outcome, 'pass');
+    assert.deepEqual(callsOf(docker.calls(), 'rmi').map((c) => c.args.at(-1)), [firstTag]);
   });
 
   await t.test('a starting run refreshes an existing old image mark right after buildContext before settleImage', async (t) => {
