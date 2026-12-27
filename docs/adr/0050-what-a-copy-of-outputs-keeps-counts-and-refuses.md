@@ -13,11 +13,14 @@ points.
   the new folder. An entry outside the output Docker was asked for ends the
   copy.
 - **A hard link is copied as a file.** Docker sends a file's second name as a
-  link to the first. athanor writes that name as a file with the same content
-  when the first name landed from the same output. Otherwise the entry is
-  skipped, counted in `skipped` and named in a line.
-- **Symbolic links, devices and FIFOs are skipped and counted.** Nothing is
-  made with their names, so the name rules don't apply to them.
+  link to the first, by the first one's name in the tar. athanor writes the
+  second name as a file with the same content when the first landed from the
+  same output. Otherwise the entry is skipped, counted in `skipped` and named
+  in a line, with control and format characters escaped.
+- **Symbolic links, devices and FIFOs are skipped and counted.**
+- **The rules on names and on lying inside the output** hold for what athanor
+  makes: files, folders and copied hard links. Nothing is made with a skipped
+  entry's name, so it is not checked.
 - **File modes and times are not kept.**
 
 **What counts**
@@ -29,33 +32,36 @@ points.
   copy included. A file that declares more than is left ends the copy before
   any of it is written.
 - **The time** runs from the start of the copy. At the limit, or on an
-  interrupt, athanor stops Docker's program and ends the copy without waiting
-  for the program to end.
+  interrupt, athanor kills Docker's program, closes its side of the pipes and
+  ends the copy. Neither the copy nor the `athanor` command waits for the
+  program to end.
 
 **When it fails**
 
 - **A write that fails or stops partway** ends the copy as a refusal does:
   outcome `error`, exit 125, the test's own exit in `testExitCode`, and
   everything the copy made removed.
-- **A removal that fails** is tried again a few times, since a scanner can hold
-  a file for a moment. If something still stays, a line names the folder to
-  remove by hand.
-- **An output is missing** only when Docker says the path is not in the
-  container and has sent nothing for it. The copy goes on, and a line names
-  the output. Any other `docker cp` failure ends the copy.
+- **A removal that fails** is tried again, since a scanner can hold a file for a
+  moment: up to four passes over whatever is left, 100 ms apart. If something
+  still stays, a line names the folder to remove by hand.
+- **An output is missing** only when `docker cp` fails with `Could not find the
+  file` or `No such container:path` in its text, in any case, and has sent
+  nothing. The copy goes on, and a line names the output. Any other failure,
+  `No such container: <id>` included, ends the copy.
 
 **Names**
 
 - **Device names** are `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, and
   `COM` or `LPT` with a digit or a superscript 1, 2 or 3, in any case, alone
   or before an extension, with or without spaces between.
-- **Two names differ only in case** when they match after each letter is folded
-  to one letter. `ß` and `ss` are different names.
+- **Two names differ only in case** when JavaScript's `toLowerCase` makes them
+  the same. So `ß` and `ss` are different names, and so are `σ` and `ς`; a host
+  that takes a pair for one file ends the copy, since every create is exclusive.
 - **A name that is not UTF-8** is refused, never changed.
 - **`outputs` may be empty**, and may hold `A/x` beside `a/y`. The copy refuses
-  the pair only if both land.
-- **`--output` is refused** when `.git` is a part of its full path as typed, or
-  of its parent's real path.
+  the pair only if both land. `A` beside `a/b` is refused as nested.
+- **`--output` is refused** when its own name is `.git`, or a part of its
+  parent's real path is.
 
 **The tar.** athanor reads `x` headers (`path`, `linkpath`, `size`) and the GNU
 long name and long link headers (`L` and `K`), each up to 1 MiB. A size too
@@ -66,8 +72,17 @@ with two blocks of zeros and nothing but zeros after them.
 them, and saves a report from losing a file. Header records count toward no
 limit but the time.
 
-**The version numbers.** `maxOutputMegabytes` used to measure the whole
-stream, and `outputs.skipped` used to count every hard link. AGENTS.md says a
-change in what a field or a key means bumps `schema` and the package's major
-version. Neither is bumped: merging this record approves the exception, as in
-ADR 0038.
+**What changes for a user.** The size limit counts only the files' content,
+where `maxOutputMegabytes` used to measure the whole stream. A hard-linked file
+is copied, so it counts in `outputs.files` and `outputs.bytes` where it used to
+count in `outputs.skipped`. Some copies that ended well before are refused now:
+
+- one whose hard-linked files push it past the size limit, or have a name the
+  rules refuse;
+- one holding a name that is not UTF-8, which used to land with the bad bytes
+  replaced;
+- one where the disk took only part of a file, which used to count as copied.
+
+AGENTS.md says a change in what a field or a key means bumps `schema` and the
+package's major version. Neither is bumped: merging this record approves the
+exception, as in ADR 0038.

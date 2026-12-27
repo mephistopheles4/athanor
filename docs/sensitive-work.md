@@ -109,8 +109,8 @@
   path goes to git as a literal pathspec after `--`, and is refused when it is
   missing, outside the repo, or names files git would drop (RN4); a Windows
   junction is followed (ADR 0047). The `outputs`
-  entries, `--output`, and every entry name and header in a copied tar are
-  checked too (M10, M11, M13). An outside configuration's configuration-side
+  entries, `--output`, every header in a copied tar and the name of every entry
+  athanor writes from it are checked too (M10, M11, M13). An outside configuration's configuration-side
   paths must stay inside its folder after links, go through no `.git` entry, with
   the folder itself in none, and name a regular file, or for `context` a folder;
   files are read with no filter (ADR 0039; OC7, OC9, OC15). The engine endpoint and every builder node are
