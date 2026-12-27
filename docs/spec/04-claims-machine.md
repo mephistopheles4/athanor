@@ -98,13 +98,13 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **L4.** No user name, password or control character from an endpoint is shown: user-info is removed up to the value's last `@`, the ssh helper's login is dropped from Docker's error text, and control characters are escaped. Test: [`remote.test.ts`](../../test/fast/remote.test.ts).
 
-**L5.** A buildx builder off this machine, or one athanor cannot inspect or read, is refused unless the machine allows it; a builder on a local context passes, and without buildx the classic builder runs with no `buildx inspect` call. Test: [`remote.test.ts`](../../test/fast/remote.test.ts).
+**L5.** A buildx builder off this machine, or one athanor cannot inspect or read, is refused unless the machine allows it; a builder on a local context passes, and without buildx the classic builder runs with no `buildx inspect` call. Tests: [`remote.test.ts`](../../test/fast/remote.test.ts), [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 **L6.** `allowRemoteDocker` is read only from the machine configuration, as true or false: a repo configuration that sets it fails as an unknown key, and no environment variable sets it. Test: [`remote.test.ts`](../../test/fast/remote.test.ts).
 
 **L7.** `allowRemoteDocker` alone does not let a plain tcp engine through, a host and port with no scheme included. Test: [`remote.test.ts`](../../test/fast/remote.test.ts).
 
-**L8.** A builder reached over plain tcp, through a connection helper, or by a way athanor could not read needs `allowPlainTcp` as well as `allowRemoteDocker`; with neither, the refusal names `allowPlainTcp` first. Test: [`remote.test.ts`](../../test/fast/remote.test.ts).
+**L8.** A builder reached over plain tcp, through a connection helper, or by a way athanor could not read needs `allowPlainTcp` as well as `allowRemoteDocker`; with neither, the refusal names `allowPlainTcp` first. Tests: [`remote.test.ts`](../../test/fast/remote.test.ts), [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 **L10.** Every Docker call after the engine is read keeps the checked context and builder by name, and the run's own `DOCKER_TLS_VERIFY` and `PATH`. Test: [`remote.test.ts`](../../test/fast/remote.test.ts).
 

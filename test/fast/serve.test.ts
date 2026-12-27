@@ -324,6 +324,36 @@ test('E4 Checks before the container: each exits 125 with its message and starts
   }
 });
 
+test('L5 L8 serve follows the machine\'s settings for its image builder', async (t) => {
+  const scenario = { serve: { stdout: 'listening\n' }, builderDriver: 'remote', builderEndpoints: ['tcp://10.0.0.5:1234'] };
+  const refused: [Record<string, boolean>, RegExp][] = [
+    [{}, /plain tcp.*allowPlainTcp/s],
+    [{ allowRemoteDocker: true }, /plain tcp.*allowPlainTcp/s],
+    [{ allowPlainTcp: true }, /not on this machine.*allowRemoteDocker/s],
+  ];
+  for (const [machine, says] of refused) {
+    await t.test(`refused with ${JSON.stringify(machine)}`, async (t) => {
+      writeFileSync(join(isolate(t), 'config.json'), JSON.stringify(machine));
+      const docker = fake(t, scenario);
+      const run = serveIn(t, serverRepo(t), docker);
+      await run.ready;
+      // Stopped, so a serve that was not refused fails here at once.
+      run.abort();
+      const result = await comes('the serve to end', run.result);
+      assert.equal(result.exitCode, 125, JSON.stringify(result));
+      assert.match(said(result), says);
+      assert.equal(callsOf(docker.calls(), 'build').length, 0);
+    });
+  }
+  await t.test('serves with both', async (t) => {
+    writeFileSync(join(isolate(t), 'config.json'), JSON.stringify({ allowRemoteDocker: true, allowPlainTcp: true }));
+    const run = serveIn(t, serverRepo(t), fake(t, scenario));
+    await run.ready;
+    run.abort();
+    assert.equal((await comes('the serve to end', run.result)).outcome, 'stopped');
+  });
+});
+
 test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends stopped 130', async (t) => {
   isolate(t);
   const repo = serverRepo(t);
