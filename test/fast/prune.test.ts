@@ -335,7 +335,7 @@ test('MA5 post-run clean-up never alters outcome, exitCode, or RunResult fields,
     const missing = join(home, 'no-such-dir-ath50', 'target');
     let linked = true;
     try { symlinkSync(missing, join(home, 'last-prune')); } catch { linked = false; }
-    if (!linked) return;
+    if (!linked) { t.skip('symlinks not permitted'); return; }
     const progress: string[] = [];
     const r = await run({ cwd: repo, docker: fake(t).docker, prefix: uniquePrefix(), onProgress: (l) => progress.push(l) });
     assert.equal(r.outcome, 'pass', JSON.stringify(r));
