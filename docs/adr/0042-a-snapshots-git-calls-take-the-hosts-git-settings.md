@@ -1,6 +1,6 @@
 # 0042. A snapshot's git calls take the host's git settings
 
-Date: 2026-12-05 · Status: accepted, on the owner's merge · Amends: 0007 · Source: ATH-2 (issue 42), a session's pick under ADR 0033 and ADR 0038
+Date: 2026-12-05 · Status: accepted, on the owner's merge · Amends: 0007 · Amended by: 0048 · Source: ATH-2 (issue 42), a session's pick under ADR 0033 and ADR 0038
 
 The git calls that record uncommitted work run against the real repo, with
 athanor's own index (a copy of the real one, or a fresh one) and its per-run
