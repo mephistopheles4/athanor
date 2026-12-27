@@ -525,7 +525,7 @@ test('M15 the copy runs only after a test that ran and exited, and an early end 
     await until('the stand-in to start', () => existsSync(ids));
     const [docker, held] = JSON.parse(readFileSync(ids, 'utf8')) as number[];
     const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
-    t.after(() => { try { process.kill(held!); } catch { /* ended with its parent, as on Windows */ } });
+    t.after(() => { for (const pid of [docker, held]) try { process.kill(pid!, 'SIGKILL'); } catch { /* gone already */ } });
     stop.abort();
     await comes('the copy to end', ended);
     assert.equal(existsSync(target.path), false);
