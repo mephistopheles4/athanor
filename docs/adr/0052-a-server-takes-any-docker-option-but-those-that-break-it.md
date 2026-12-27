@@ -22,7 +22,7 @@ through the same code as a run.
 - **The user's own choice takes the place of athanor's.** Docker refuses two
   mounts on one folder, so athanor leaves out its own mount of the tree, or its
   volume, where the user mounts something. A published port adds to athanor's on
-  127.0.0.1. On `--network=host` Docker publishes nothing, so athanor reports the
+  127.0.0.1, or takes its place when both are the same, which Docker also refuses. On `--network=host` Docker publishes nothing, so athanor reports the
   server's own port. The check of the writable folders runs as the user
   `--user` names.
 - **The ten proxy blanks go.** A server gets the Docker client's proxy settings,

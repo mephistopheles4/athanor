@@ -221,7 +221,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **E14.** `--name`, `--detach`, `--attach`, `--interactive`, `--tty`, `--rm`, `--restart`, `--pid`, an entry not in long form, and a `none` or `container:` network in force end a serve with exit 125 before any Docker call, naming the option and what to do. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
-**E15.** A user's mount on `WORKDIR` or on a writable folder takes the place of athanor's; a user's published port joins athanor's, and the 127.0.0.1 address is reported; on the host's network nothing is published and the server's own port is reported; the writable check runs as the user `--user` names. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+**E15.** A user's mount on `WORKDIR` or on a writable folder takes the place of athanor's; a user's published port joins athanor's, or takes its place when it is the same, and the 127.0.0.1 address is reported; on the host's network nothing is published and the server's own port is reported; the writable check runs as the user `--user` names. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 **E16.** A server that never starts, or whose port Docker never reports, names the Docker options in use without their values. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 

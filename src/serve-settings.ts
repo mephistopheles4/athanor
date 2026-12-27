@@ -98,13 +98,15 @@ export function serverContainerName(prefix: string, lock: number): string {
 export function serveSettings(r: ServerRequest): ServerContainer {
   const name = serverContainerName(r.prefix, r.lock);
   const own = r.dockerOptions;
-  // Docker refuses two mounts on one folder, so the user's takes athanor's place.
+  // Docker refuses two mounts on one folder, and one port published the same way
+  // twice, so the user's takes athanor's place.
   const taken = mountedFolders(own);
+  const port = r.hostPort === undefined ? `127.0.0.1::${r.port}` : `127.0.0.1:${r.hostPort}:${r.port}`;
   // The label comes after the user's options, so theirs does not replace it.
   const args = [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
     '--name', name, ...networkArgs(own),
-    ...(onHostNetwork(own) ? [] : ['-p', r.hostPort === undefined ? `127.0.0.1::${r.port}` : `127.0.0.1:${r.hostPort}:${r.port}`]),
+    ...(onHostNetwork(own) || own.includes(`--publish=${port}`) ? [] : ['-p', port]),
     ...(taken.has(r.workdir) ? [] : ['--mount', `type=bind,src=${r.root},dst=${r.workdir},readonly`]),
     ...r.writable.filter((p) => !taken.has(`${r.workdir}/${p}`)).flatMap((p) => ['--mount', `type=volume,dst=${r.workdir}/${p}`]),
     '-w', r.workdir,

@@ -265,6 +265,11 @@ test('E15 A person\'s own mount, port, network or user takes the place of athano
     assert.deepEqual(after(args, '-p'), ['127.0.0.1::3000']);
     assert.equal(serving.url, 'http://127.0.0.1:41234/');
   });
+  await t.test('a port published exactly as athanor\'s takes its place, since Docker refuses the two', async (t) => {
+    const { args, serving } = await serverArgs(t, { line: ['--publish=127.0.0.1::3000'] }, { portAnswer: '127.0.0.1:41234' });
+    assert.deepEqual(after(args, '-p'), []);
+    assert.equal(serving.port, 41234);
+  });
   await t.test('on the host\'s network nothing is published and the server\'s own port is reported', async (t) => {
     const { args, serving } = await serverArgs(t, { line: ['--net=host'] }, { portAnswer: '', port: 5000 });
     assert.deepEqual(after(args, '-p'), []);
