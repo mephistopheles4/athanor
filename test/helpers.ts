@@ -174,9 +174,9 @@ export function fake(t: TestContext, scenario: Record<string, unknown> = {}) {
     dir,
     docker,
     setScenario: (s: Record<string, unknown>) => writeFileSync(join(dir, 'scenario.json'), JSON.stringify(s)),
-    addContainer: (name: string, labels: Record<string, string>, image = 'athanor:old') => {
+    addContainer: (name: string, labels: Record<string, string>, image = 'athanor:old', running = true) => {
       mkdirSync(join(dir, 'containers'), { recursive: true });
-      writeFileSync(join(dir, 'containers', encodeURIComponent(name) + '.json'), JSON.stringify({ name, labels, image, running: true }));
+      writeFileSync(join(dir, 'containers', encodeURIComponent(name) + '.json'), JSON.stringify({ name, labels, image, running }));
     },
     addImage: (tag: string) => {
       mkdirSync(join(dir, 'images'), { recursive: true });

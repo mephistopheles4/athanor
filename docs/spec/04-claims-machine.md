@@ -2,6 +2,18 @@
 
 Each claim names the tests titled by its id, or how it is checked without one. The [philosophy](01-philosophy.md), [design patterns](02-design-patterns.md) and [modules](03-modules.md) cover all of athanor.
 
+<!-- toc -->
+
+- [Slots and their locks](#slots-and-their-locks)
+- [The run limit](#the-run-limit)
+- [The queue and giving up](#the-queue-and-giving-up)
+- [Run files](#run-files)
+- [Status and leftovers](#status-and-leftovers)
+- [Prune](#prune)
+- [The Docker engine and builder](#the-docker-engine-and-builder)
+
+<!-- /toc -->
+
 ## Slots and their locks
 
 **MC1.** On macOS a held run slot refuses a second holder and answers on its port on 127.0.0.1, and a connection to the Mac's own network address does not reach it. Test: [`slots.test.ts`](../../test/fast/slots.test.ts).
@@ -63,6 +75,14 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 **C14.** `prune` removes `athanor:<hash>` tags unused for the given days, keeps newer ones and other images, and with `--dry-run` removes nothing; without `--days` it takes `pruneDays` from the machine configuration, else 30. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
 
 **C26.** athanor leaves alone what is not its own or is in use: `prune` keeps a tag that is not a hash, a tag with no mark (which gets one), and a tag an athanor container uses; a run that finds a container of its slot's name without the `athanor.slot` label exits 125 and removes nothing; and an image pruned while a run waits for its slot is built again, never pulled. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
+
+**MA3.** After a finished run on a local engine, at most once every 24 hours per state folder, athanor removes stopped orphan athanor slot and server containers whose OS lock is free (by full 64-hex ID without `-f`, with `-v` for servers) and old `athanor:<32 hex>` images unused past `pruneDays` (default 30), reusing `prune`'s rules, leaving unmarked tags, newer images, non-athanor images and containers, running containers and locked containers alone; a second run within 24 hours makes no clean-up Docker calls, and manual `athanor prune` stays images-only and leaves stopped orphan containers alone. Tests: [`prune.test.ts`](../../test/fast/prune.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
+
+**MA4.** Post-run clean-up skips on a remote engine (`allowRemoteDocker`) and on `interrupted`, `busy`, or setup-error runs. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
+
+**MA5.** Post-run clean-up never changes `outcome`, `exitCode`, or `RunResult`'s JSON fields, and on a Docker or `last-prune` failure prints at most one plain sanitized line without leaking host paths. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
+
+**MA6.** Post-run clean-up runs after the slot and run file are released, stops at its 5-second ceiling, killing a slow or hung Docker call, leaving the run's outcome and exit code unchanged and printing at most one plain line; a caller abort during clean-up stops quietly with no timeout line. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
 
 ## The Docker engine and builder
 

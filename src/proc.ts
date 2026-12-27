@@ -138,10 +138,15 @@ export function start(argv: string[], { cwd, env, stdin = 'ignore', capture = tr
 // Run argv to the end and return how it ended. A program named without a
 // folder that PATH does not hold ends in a plain message. A missing working
 // folder fails to spawn the same way, and is left to the caller.
-export async function call(argv: string[], options: StartOptions & { input?: string } = {}): Promise<Ended> {
+export async function call(argv: string[], options: StartOptions & { input?: string; signal?: AbortSignal } = {}): Promise<Ended> {
+  if (options.signal?.aborted) return { code: null, stdout: '', stderr: '' };
   const { child, done } = start(argv, options);
   if (options.input !== undefined) child.stdin?.end(options.input);
+  const kill = () => { child.kill(); };
+  options.signal?.addEventListener('abort', kill, { once: true });
   const ended = await done;
+  options.signal?.removeEventListener('abort', kill);
+  if (options.signal?.aborted) return ended;
   const missing = (ended.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
   if (missing && !/[\\/]/.test(argv[0]) && existsSync(options.cwd ?? '.')) {
     throw new AthanorError(`${argv[0]} was not found on PATH.`, 'Install it, or add its folder to PATH, then run again.');
