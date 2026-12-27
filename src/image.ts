@@ -28,15 +28,6 @@ export function markUse(home: string, hash: string, now: number = Date.now()): v
   utimesSync(file, when, when);
 }
 
-// Refresh an existing mark before settleImage, so a concurrent post-run
-// clean-up keeps the image while this run prepares to use it (ATH-50).
-export function refreshMark(home: string, hash: string, now: number = Date.now()): void {
-  const file = join(home, 'images', hash);
-  if (!existsSync(file)) return;
-  const when = new Date(now);
-  utimesSync(file, when, when);
-}
-
 // What building the run's image needs.
 export interface ImageBuild {
   docker: DockerCommand;

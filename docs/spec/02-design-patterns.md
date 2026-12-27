@@ -363,24 +363,21 @@ older than 10 minutes. `serve` takes each other free lock within `maxServers`
 for a moment, marked `sweep`, removes its labelled container and volumes, and
 lets go. When every lock is held, one of them for a sweep, it asks again every
 quarter second for up to 30 seconds; otherwise it tries once more after a
-second. Once every 24 hours per state folder, after a finished run on a local
-engine releases its slot and run file, athanor also sweeps stopped orphan
-athanor slot and server containers (re-checking each container's lock and
-stopped state by full 64-hex ID before removing without `-f`, with `-v` for
-servers) and old images within a 5-second ceiling, coordinated by an OS prune
-lock (`<prefix>-prune-1`, port 47501 on macOS).
+second. Once every 24 hours per state folder (tracked by `last-prune`), after a
+finished run on a local engine releases its slot and run file, athanor also
+sweeps stopped orphan athanor slot and server containers (checking each
+container's OS lock before removing by full 64-hex ID without `-f`, with `-v`
+for servers) and old images within a 5-second ceiling.
 [ADR 0034](../adr/0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md) ·
 [ADR 0049](../adr/0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md)
 
 ## Image tags age by their marks
 
-Each use touches a mark named by the image's hash in the state folder, and a
-starting `run` or `serve` refreshes an existing mark as soon as its build
-context is hashed. `prune` and daily post-run clean-up share the same image
-pruning pass: both remove an `athanor:<32 hex>` tag whose mark is older than
-the age given, keep one any athanor container or live run file uses or whose
-mark was refreshed right before removal, and give an unmarked tag a mark. Other
-images are left alone, and manual `prune` removes no containers.
+Each use touches a mark named by the image's hash in the state folder. `prune`
+and daily post-run clean-up share the same image pruning pass: both remove an
+`athanor:<32 hex>` tag whose mark is older than the age given, keep one any
+athanor container uses, and give an unmarked tag a mark. Other images are left
+alone, and manual `prune` removes no containers.
 [ADR 0049](../adr/0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md)
 
 ## Check the engine, then pin it

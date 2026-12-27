@@ -132,8 +132,7 @@ advice not to share an engine with people you don't trust.
 
 **Crosses:** out, a slot holder's report (pid, start time, repo folder name,
 limit, a random run id, and a server's name and host port) on the Windows slot pipe and on
-macOS's loopback lock ports, the once-a-day prune lock's fixed `{"prune":1}` answer
-(Windows pipe / macOS `127.0.0.1:47501`; no repo, path or pid), and a server's published port.
+macOS's loopback lock ports, and a server's published port.
 
 **Controls:**
 

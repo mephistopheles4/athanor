@@ -80,11 +80,9 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **MA4.** Post-run clean-up skips on a remote engine (`allowRemoteDocker`) and on `interrupted`, `busy`, or setup-error runs. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
 
-**MA5.** Post-run clean-up never changes `outcome`, `exitCode`, or `RunResult`'s JSON fields, and on a Docker error prints at most one plain sanitized line. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
+**MA5.** Post-run clean-up never changes `outcome`, `exitCode`, or `RunResult`'s JSON fields, and on a Docker or `last-prune` failure prints at most one plain sanitized line without leaking host paths. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
 
-**MA6.** Post-run clean-up stops at its 5-second ceiling, killing a slow or hung Docker call, leaving the run's outcome and exit code unchanged and printing at most one plain line; a caller abort during clean-up stops quietly with no timeout line. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
-
-**MA7.** Post-run clean-up never gets in the way of a concurrent run: it runs after the slot and run file are released, skips immediately when the OS prune lock is held, defers without touching `last-prune` while another live run is starting up (`config` or `image`), keeps any image whose mark was refreshed right before `docker rmi` or named in a live run file, and re-checks container state and OS lock right before each `docker rm`. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
+**MA6.** Post-run clean-up runs after the slot and run file are released, stops at its 5-second ceiling, killing a slow or hung Docker call, leaving the run's outcome and exit code unchanged and printing at most one plain line; a caller abort during clean-up stops quietly with no timeout line. Test: [`prune.test.ts`](../../test/fast/prune.test.ts).
 
 ## The Docker engine and builder
 

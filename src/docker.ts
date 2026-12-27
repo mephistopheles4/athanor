@@ -418,24 +418,6 @@ export async function removeImage(docker: DockerCommand, tag: string, env?: Node
   return r.code === 0;
 }
 
-// Re-check a container by full ID right before post-run clean-up removes it:
-// still stopped, and still carrying the expected athanor label value.
-export async function isStoppedWithLabel(
-  docker: DockerCommand, id: string, label: 'athanor.slot' | 'athanor.server', value: string,
-  env?: NodeJS.ProcessEnv, signal?: AbortSignal,
-): Promise<boolean> {
-  const r = await call([...docker, 'container', 'inspect', '--format', '{{.State.Running}}\t{{json .Config.Labels}}', id], { env, signal });
-  if (r.code !== 0) return false;
-  const [running, raw] = r.stdout.trim().split('\t');
-  if (running !== 'false' || raw === undefined) return false;
-  try {
-    const labels: Record<string, unknown> = JSON.parse(raw) ?? {};
-    return labels[label] === value;
-  } catch {
-    return false;
-  }
-}
-
 // Remove a stopped container by full ID without -f (with -v for a server's
 // anonymous volumes), so Docker itself refuses a running container.
 export async function removeStoppedContainer(

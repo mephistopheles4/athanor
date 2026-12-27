@@ -10,14 +10,14 @@ import { repoRoot, branchOf, makeScratch, clearStale, snapshot, buildContext, re
 import { RunRecord, RUN_FILE_TIMES, checkOwner, readRuns, queue, ahead, span, isLive, clearOldRunFiles, processAlive } from './runs.js';
 import type { RunFile, RunFileTimes } from './runs.js';
 import type { ResolvedBase } from './git.js';
-import { stateFolder, markUse, refreshMark, settleImage } from './image.js';
+import { stateFolder, markUse, settleImage } from './image.js';
 import type { ImageBuild } from './image.js';
 import {
   prepareDocker, clearSlotContainer, listSlotContainers, listServerContainers, listAthanorImages,
-  removeImage, removeContainer, isStoppedWithLabel, removeStoppedContainer, firstLine,
+  removeImage, removeContainer, removeStoppedContainer, firstLine,
 } from './docker.js';
 import type { DockerCommand } from './docker.js';
-import { acquire, ask, askServer, tryPruneLock } from './slots.js';
+import { acquire, ask, askServer } from './slots.js';
 import type { Slot } from './slots.js';
 import { containerSettings } from './container-settings.js';
 import { runContainer } from './container-run.js';
@@ -33,7 +33,6 @@ const TAG_PATTERN = /^athanor:([0-9a-f]{32})$/;
 const CONTAINER_ID = /^[0-9a-f]{64}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_BUDGET_MS = 5000;
-const LAST_PRUNE = 'last-prune';
 
 export interface RunOptions {
   // The folder to run in, inside the repo to test (default: the current folder).
@@ -324,8 +323,6 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     // The image: found, or built before waiting for a slot (T1).
     record.phase('image');
     const ctx = await buildContext(root, scratch, config.build, { signal, onSideFile: options.onSideFile });
-    refreshMark(home, ctx.hash, now());
-    record.phase('image', { image: ctx.tag });
     const image: ImageBuild = { docker, env: pinned, root, scratch, ctx, dockerfile: config.build.dockerfileInContext, buildOptions, stderr, signal };
     partial.image = { tag: ctx.tag, built: false };
     if (await settleImage(image, () => onProgress(`building the test image ${ctx.tag} from ${config.dockerfileAsSet}.`))) {
@@ -403,7 +400,6 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     await warnOnOtherLimits(prefix, slot.slot, limit, onProgress);
 
     // A prune may have removed the tag while this run waited.
-    refreshMark(home, ctx.hash, now());
     if (await settleImage(image, () => onProgress(`the test image ${ctx.tag} is no longer in Docker (a prune may have removed it while this run waited); building it again.`))) {
       partial.image.built = true;
     }
@@ -465,12 +461,8 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
   }
   const containerRan = result.outcome === 'pass' || result.outcome === 'fail' || result.outcome === 'timeout' || result.outcome === 'memory' || result.testExitCode !== undefined;
   if (containerRan && local && !signal?.aborted) {
-    // Remove our own run file before clean-up so it is never seen as live (ATH-50).
     record.remove();
-    await autoCleanup({
-      home, machine, docker, env: pinned, prefix, signal, liveMs: times.liveMs,
-      now, cleanupAfter: options.cleanupAfter, onProgress,
-    });
+    await autoCleanup({ home, machine, docker, env: pinned, prefix, signal, now, cleanupAfter: options.cleanupAfter, onProgress });
   }
   return result;
 }
@@ -602,69 +594,30 @@ export async function status(options: StatusOptions = {}): Promise<StatusResult>
   };
 }
 
-const isStartingRun = (r: RunFile): boolean => (r.phase === 'config' || r.phase === 'image') && r.image === undefined;
-
-interface PruneImagesOptions {
-  home: string;
-  docker: DockerCommand;
-  days: number;
-  dryRun: boolean;
-  env?: NodeJS.ProcessEnv;
-  signal?: AbortSignal;
-  now: () => number;
-  liveMs?: number;
-  inUse?: Set<string>;
-  deadline?: number;
-  onTimeout?: () => void;
-  yieldOnStarting?: boolean;
-}
-
-// Shared image-pruning logic used by manual `athanor prune` and daily post-run
-// clean-up (ATH-50).
-async function pruneImages(o: PruneImagesOptions): Promise<{ removed: string[]; kept: string[] }> {
-  const { home, docker, days, dryRun, env, signal, now, liveMs = RUN_FILE_TIMES.liveMs, deadline, onTimeout, yieldOnStarting = false } = o;
+// Shared image-pruning pass used by `athanor prune` and daily post-run clean-up (ATH-50).
+async function pruneImages(o: {
+  home: string; docker: DockerCommand; days: number; dryRun: boolean;
+  env?: NodeJS.ProcessEnv; signal?: AbortSignal; now: () => number; inUse?: Set<string>;
+}): Promise<{ removed: string[]; kept: string[] }> {
+  const { home, docker, days, dryRun, env, signal, now } = o;
+  const inUse = o.inUse ?? new Set([...(await listSlotContainers(docker, env, signal)), ...(await listServerContainers(docker, env, signal))].map((c) => c.image));
   const removed: string[] = [];
   const kept: string[] = [];
-  const candidates: { tag: string; mark: string }[] = [];
+  const current = now();
   for (const tag of await listAthanorImages(docker, env, signal)) {
-    if (signal?.aborted) return { removed, kept };
+    if (signal?.aborted) break;
     const match = tag.match(TAG_PATTERN);
     if (!match) continue;
     const mark = join(home, 'images', match[1]!);
     if (!existsSync(mark)) {
-      if (!dryRun) markUse(home, match[1]!, now());
+      if (!dryRun) markUse(home, match[1]!, current);
       kept.push(tag);
       continue;
     }
-    if (now() - statSync(mark).mtimeMs <= days * DAY_MS) {
+    if (inUse.has(tag) || current - statSync(mark).mtimeMs <= days * DAY_MS) {
       kept.push(tag);
       continue;
     }
-    candidates.push({ tag, mark });
-  }
-  if (candidates.length === 0) return { removed, kept };
-
-  const inUse = o.inUse !== undefined
-    ? new Set(o.inUse)
-    : new Set([...(await listSlotContainers(docker, env, signal)), ...(await listServerContainers(docker, env, signal))].map((c) => c.image));
-  for (const r of readRuns(home)) {
-    if (isLive(r, liveMs, now()) && r.image !== undefined) inUse.add(r.image);
-  }
-
-  for (const { tag, mark } of candidates) {
-    if (signal?.aborted) break;
-    if (deadline !== undefined && now() >= deadline) { onTimeout?.(); break; }
-    if (inUse.has(tag)) { kept.push(tag); continue; }
-    // Re-stat right before removal: a concurrent run may have refreshed the mark.
-    try {
-      if (now() - statSync(mark).mtimeMs <= days * DAY_MS) { kept.push(tag); continue; }
-    } catch {
-      kept.push(tag);
-      continue;
-    }
-    const live = readRuns(home).filter((r) => isLive(r, liveMs, now()));
-    if (live.some((r) => r.image === tag)) { kept.push(tag); continue; }
-    if (yieldOnStarting && live.some(isStartingRun)) { kept.push(tag); break; }
     if (dryRun) { removed.push(tag); continue; }
     const ok = await removeImage(docker, tag, env, signal);
     if (signal?.aborted) break;
@@ -674,147 +627,76 @@ async function pruneImages(o: PruneImagesOptions): Promise<{ removed: string[]; 
   return { removed, kept };
 }
 
-function isPruneDue(home: string, nowMs: number): boolean {
-  try {
-    return nowMs - statSync(join(home, LAST_PRUNE)).mtimeMs >= DAY_MS;
-  } catch {
-    return true;
-  }
-}
-
-function touchLastPrune(home: string, whenMs: number): void {
-  const file = join(home, LAST_PRUNE);
-  try {
-    if (!existsSync(file)) writeFileSync(file, '');
-    const when = new Date(whenMs);
-    utimesSync(file, when, when);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? 'error';
-    throw new Error(`could not update ${LAST_PRUNE} (${code})`);
-  }
-}
-
-function removedSummary(containers: number, images: number): string {
-  const parts: string[] = [];
-  if (containers > 0) parts.push(`${containers} stopped container${containers === 1 ? '' : 's'}`);
-  if (images > 0) parts.push(`${images} old image${images === 1 ? '' : 's'}`);
-  return parts.join(' and ');
-}
-
-function cleanupErrorLine(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  return `automatic clean-up failed (${firstLine(raw) || 'unknown error'}); the run result is unchanged. Run athanor prune to prune old images by hand.`;
-}
-
-interface AutoCleanupOptions {
-  home: string;
-  machine: MachineConfig;
-  docker: DockerCommand;
-  env: NodeJS.ProcessEnv;
-  prefix: string;
-  signal?: AbortSignal;
-  liveMs: number;
-  now: () => number;
-  cleanupAfter?: (ms: number, fn: () => void) => () => void;
-  onProgress: (line: string) => void;
-}
-
 // Once a day on a local engine, remove stopped orphan athanor containers and
 // old athanor images, bounded to 5 seconds. Never throws or alters a run's outcome.
-async function autoCleanup(o: AutoCleanupOptions): Promise<void> {
-  const { home, machine, docker, env, prefix, signal, liveMs, now, cleanupAfter, onProgress } = o;
-  if (!isPruneDue(home, now())) return;
-  let release: (() => Promise<void>) | null = null;
+async function autoCleanup(o: {
+  home: string; machine: MachineConfig; docker: DockerCommand; env: NodeJS.ProcessEnv; prefix: string;
+  signal?: AbortSignal; now: () => number; cleanupAfter?: (ms: number, fn: () => void) => () => void;
+  onProgress: (line: string) => void;
+}): Promise<void> {
+  const { home, machine, docker, env, prefix, signal, now, cleanupAfter, onProgress } = o;
+  const last = join(home, 'last-prune');
   try {
-    release = await tryPruneLock(prefix);
-  } catch (error) {
-    onProgress(cleanupErrorLine(error));
-    return;
-  }
-  if (!release) return;
+    if (now() - statSync(last).mtimeMs < DAY_MS) return;
+  } catch { /* missing -> due */ }
 
   let removedContainers = 0;
   let removedImages = 0;
   let timedOut = false;
-  let cancelTimer: () => void = () => {};
-  let onCallerAbort: (() => void) | undefined;
+  let failed: unknown;
+  const stop = new AbortController();
+  const schedule = cleanupAfter ?? ((ms: number, fn: () => void) => { const t = setTimeout(fn, ms); t.unref(); return () => clearTimeout(t); });
+  const cancelTimer = schedule(CLEANUP_BUDGET_MS, () => { timedOut = true; stop.abort(); });
+  const onAbort = (): void => { stop.abort(); };
+  if (signal?.aborted) stop.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    if (!isPruneDue(home, now())) return;
-    if (readRuns(home).some((r) => isLive(r, liveMs, now()) && isStartingRun(r))) return;
-    touchLastPrune(home, now());
-
-    const deadline = now() + CLEANUP_BUDGET_MS;
-    const stop = new AbortController();
-    const schedule = cleanupAfter ?? ((ms: number, fn: () => void) => {
-      const t = setTimeout(fn, ms);
-      t.unref();
-      return () => clearTimeout(t);
-    });
-    cancelTimer = schedule(CLEANUP_BUDGET_MS, () => { timedOut = true; stop.abort(); });
-    onCallerAbort = (): void => { stop.abort(); };
-    if (signal?.aborted) stop.abort();
-    signal?.addEventListener('abort', onCallerAbort, { once: true });
-    const overBudget = (): boolean => {
-      if (stop.signal.aborted) return true;
-      if (now() >= deadline) { timedOut = true; stop.abort(); return true; }
-      return false;
-    };
-
+    try {
+      if (!existsSync(last)) writeFileSync(last, '');
+      const when = new Date(now());
+      utimesSync(last, when, when);
+    } catch (error) {
+      throw new Error(`could not update last-prune (${(error as NodeJS.ErrnoException).code ?? 'error'})`);
+    }
     const slots = await listSlotContainers(docker, env, stop.signal);
-    if (!overBudget()) {
-      const servers = await listServerContainers(docker, env, stop.signal);
-      const removedIds = new Set<string>();
-      const candidates: { kind: 'slot' | 'server'; id: string; n: number }[] = [
-        ...slots.filter((c) => !c.running && Number.isInteger(c.slot) && c.slot >= 1 && c.name === `${prefix}-slot-${c.slot}` && CONTAINER_ID.test(c.id))
-          .map((c) => ({ kind: 'slot' as const, id: c.id, n: c.slot })),
-        ...servers.filter((c) => !c.running && Number.isInteger(c.server) && c.server >= 1 && c.name === `${prefix}-server-${c.server}` && CONTAINER_ID.test(c.id))
-          .map((c) => ({ kind: 'server' as const, id: c.id, n: c.server })),
-      ];
-      for (const c of candidates) {
-        if (overBudget()) break;
-        const left = Math.min(1000, Math.max(1, deadline - now()));
-        const locked = c.kind === 'slot' ? await ask(prefix, c.n, left) : await askServer(prefix, c.n, left);
-        if (overBudget()) break;
-        if (locked.held) continue;
-        const label = c.kind === 'slot' ? 'athanor.slot' : 'athanor.server';
-        if (!(await isStoppedWithLabel(docker, c.id, label, String(c.n), env, stop.signal))) continue;
-        if (overBudget()) break;
-        if (await removeStoppedContainer(docker, c.id, c.kind === 'server', env, stop.signal)) {
-          removedIds.add(c.id);
-          removedContainers++;
-        }
-      }
-      if (!overBudget()) {
-        const inUse = new Set([...slots, ...servers].filter((c) => !removedIds.has(c.id)).map((c) => c.image));
-        const { removed } = await pruneImages({
-          home, docker, days: machine.values.pruneDays ?? DEFAULTS.pruneDays, dryRun: false,
-          env, signal: stop.signal, now, liveMs, inUse, deadline,
-          onTimeout: () => { timedOut = true; stop.abort(); },
-          yieldOnStarting: true,
-        });
-        removedImages = removed.length;
+    const servers = await listServerContainers(docker, env, stop.signal);
+    const removedIds = new Set<string>();
+    const candidates = [
+      ...slots.filter((c) => !c.running && Number.isInteger(c.slot) && c.slot >= 1 && c.name === `${prefix}-slot-${c.slot}` && CONTAINER_ID.test(c.id))
+        .map((c) => ({ kind: 'slot' as const, id: c.id, n: c.slot })),
+      ...servers.filter((c) => !c.running && Number.isInteger(c.server) && c.server >= 1 && c.name === `${prefix}-server-${c.server}` && CONTAINER_ID.test(c.id))
+        .map((c) => ({ kind: 'server' as const, id: c.id, n: c.server })),
+    ];
+    for (const c of candidates) {
+      if (stop.signal.aborted) break;
+      const locked = c.kind === 'slot' ? await ask(prefix, c.n) : await askServer(prefix, c.n);
+      if (stop.signal.aborted || locked.held) continue;
+      if (await removeStoppedContainer(docker, c.id, c.kind === 'server', env, stop.signal)) {
+        removedIds.add(c.id);
+        removedContainers++;
       }
     }
-    if (signal?.aborted && !timedOut) return;
-    if (timedOut) {
-      const done = removedSummary(removedContainers, removedImages);
-      onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to prune old images by hand.`);
-    } else if (removedContainers > 0 || removedImages > 0) {
-      onProgress(`cleaned up ${removedSummary(removedContainers, removedImages)}.`);
+    if (!stop.signal.aborted) {
+      const inUse = new Set([...slots, ...servers].filter((c) => !removedIds.has(c.id)).map((c) => c.image));
+      const { removed } = await pruneImages({
+        home, docker, days: machine.values.pruneDays ?? DEFAULTS.pruneDays, dryRun: false, env, signal: stop.signal, now, inUse,
+      });
+      removedImages = removed.length;
     }
   } catch (error) {
-    if (signal?.aborted && !timedOut) return;
-    if (timedOut) {
-      const done = removedSummary(removedContainers, removedImages);
-      onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to prune old images by hand.`);
-    } else {
-      onProgress(cleanupErrorLine(error));
-    }
+    failed = error;
   } finally {
     cancelTimer();
-    if (onCallerAbort !== undefined) signal?.removeEventListener('abort', onCallerAbort);
-    await release();
+    signal?.removeEventListener('abort', onAbort);
   }
+  if (signal?.aborted && !timedOut) return;
+  const done = [
+    removedContainers ? `${removedContainers} stopped container${removedContainers === 1 ? '' : 's'}` : '',
+    removedImages ? `${removedImages} old image${removedImages === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(' and ');
+  if (timedOut) onProgress(`automatic clean-up stopped after 5 s${done ? ` (removed ${done})` : ''}; the run result is unchanged. Run athanor prune to prune old images by hand.`);
+  else if (failed !== undefined) onProgress(`automatic clean-up failed (${firstLine(failed instanceof Error ? failed.message : String(failed)) || 'unknown error'}); the run result is unchanged. Run athanor prune to prune old images by hand.`);
+  else if (done !== '') onProgress(`cleaned up ${done}.`);
 }
 
 // Remove athanor image tags whose last use is older than `days` days.

@@ -253,18 +253,9 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       record();
       // A slow engine, as Docker Desktop can be: the sweep holds its locks this long.
       if (scenario.containerInspectMs) await sleep(scenario.containerInspectMs);
-      if (scenario.containerInspectHoldUntil && /^[0-9a-f]{64}$/.test(args.at(-1) ?? '')) {
-        while (!existsSync(scenario.containerInspectHoldUntil)) { if (killed()) return 137; await sleep(25); }
-      }
-      const path = fileFor(containersDir, nameOf(args.at(-1)));
+      const path = fileFor(containersDir, args.at(-1));
       if (!existsSync(path)) { console.error(`Error response from daemon: No such container: ${args.at(-1)}`); return 1; }
-      const state = readJson(path);
-      const format = option('--format') ?? '{{json .Config.Labels}}';
-      if (format.includes('{{.State.Running}}')) {
-        console.log(`${state.running === true ? 'true' : 'false'}\t${JSON.stringify(state.labels ?? {})}`);
-      } else {
-        console.log(JSON.stringify(state.labels ?? {}));
-      }
+      console.log(JSON.stringify(readJson(path).labels ?? {}));
       return 0;
     }
     if (a === 'rm') {
@@ -316,7 +307,6 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     }
     if (a === 'ps') {
       record();
-      if (scenario.psHoldUntil) while (!existsSync(scenario.psHoldUntil)) { if (killed()) return 137; await sleep(25); }
       if (scenario.psFails) { console.error(scenario.psFailText ?? 'Cannot connect to the Docker daemon.'); return 1; }
       // The label filter names the label to list by: athanor.slot, or athanor.server.
       const key = (args[args.indexOf('--filter') + 1] ?? 'label=athanor.slot').replace(/^label=/, '');
@@ -339,14 +329,11 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     if (a === 'images') {
       record();
       if (scenario.imagesHoldUntil) while (!existsSync(scenario.imagesHoldUntil)) { if (killed()) return 137; await sleep(25); }
-      if (scenario.imagesFails) { console.error(scenario.imagesFailText ?? 'Cannot connect to the Docker daemon.'); return 1; }
       for (const f of readdirSync(imagesDir)) console.log(readJson(join(imagesDir, f)).tag);
       return 0;
     }
     if (a === 'rmi') {
       record();
-      if (scenario.rmiHoldUntil) while (!existsSync(scenario.rmiHoldUntil)) { if (killed()) return 137; await sleep(25); }
-      if (scenario.rmiFails) { console.error(scenario.rmiFailText ?? 'Error response from daemon: conflict'); return 1; }
       rmSync(fileFor(imagesDir, args.at(-1)), { force: true });
       console.log(`Untagged: ${args.at(-1)}`);
       return 0;

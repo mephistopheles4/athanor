@@ -10,7 +10,7 @@ import { AthanorError, EXIT, Interrupted } from './errors.js';
 import { readMachineConfig, resolveServerConfig, resolveServerLimit, loadConfiguration, sourceLine } from './run-config.js';
 import type { ConfigFile, ConfigReport } from './run-config.js';
 import { repoRoot, makeScratch, clearStale, buildContext } from './git.js';
-import { stateFolder, markUse, refreshMark, settleImage } from './image.js';
+import { stateFolder, markUse, settleImage } from './image.js';
 import type { ImageBuild } from './image.js';
 import {
   prepareDocker, readWorkdir, runWritableCheck, publishedAddress, clearServerContainer,
@@ -157,7 +157,6 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
   try {
     // The image: found or built as run builds it (ADR 0006).
     const ctx = await buildContext(root, scratch, config.build, { signal, onSideFile: options.onSideFile });
-    refreshMark(home, ctx.hash);
     const image: ImageBuild = { docker, env: pinned, root, scratch, ctx, dockerfile: config.build.dockerfileInContext, buildOptions, stderr, signal };
     partial.image = { tag: ctx.tag, built: false };
     if (await settleImage(image, () => onProgress(`building the test image ${ctx.tag} from ${config.dockerfileAsSet}.`))) {

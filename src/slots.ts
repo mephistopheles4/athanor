@@ -16,9 +16,9 @@ export type Slot = { slot: number; release: () => Promise<void> };
 // Slot n's state: not held, held with no usable answer, or held with one.
 export type Asked = { held: false } | { held: true; answer?: HolderAnswer };
 
-// A lock is a run slot, a server lock (issue 35), or the once-a-day prune lock
-// (ATH-50): the same OS lock under a different name, so none blocks another.
-export type Kind = 'slot' | 'server' | 'prune';
+// A lock is a run slot, or a server lock (issue 35): the same OS lock under a
+// different name, so a server never holds a run slot.
+export type Kind = 'slot' | 'server';
 
 // The most run slots, and the most server locks, athanor holds on macOS, where
 // each is a port (ADR 0037).
@@ -31,7 +31,7 @@ const LAST_LOCK_WITH_PORT = MAC_MOST_LOCKS + 1;
 // own locks have fixed ports; any other prefix (tests only) gets one from a hash.
 export function lockPort(prefix: string, kind: Kind, n: number): number | null {
   if (n > LAST_LOCK_WITH_PORT) return null;
-  if (prefix === 'athanor') return (kind === 'slot' ? 47300 : kind === 'server' ? 47400 : 47500) + n;
+  if (prefix === 'athanor') return (kind === 'slot' ? 47300 : 47400) + n;
   return 20000 + (createHash('sha256').update(`${prefix}-${kind}-${n}`).digest().readUInt32BE(0) % 27000);
 }
 
@@ -71,7 +71,7 @@ function tryHold(prefix: string, slot: number, info: Record<string, unknown>, ki
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(null);
       else if (typeof address === 'string') reject(error);
       else {
-        const what = kind === 'slot' ? 'run slot' : kind === 'server' ? 'server lock' : 'prune lock';
+        const what = kind === 'slot' ? 'run slot' : 'server lock';
         reject(new AthanorError(`athanor could not listen on ${address.host}:${address.port} for ${what} ${slot} (${error.code}). Something on this Mac, such as a sandbox, refuses local ports.`, 'Allow local ports in that sandbox, or run athanor outside it.'));
       }
     });
@@ -129,15 +129,6 @@ export async function tryServerLock(prefix: string, n: number, limit: number, in
     update: (extra) => { Object.assign(answer, extra); },
     release: () => new Promise<void>((r) => server.close(() => r())),
   };
-}
-
-// Try to hold the once-a-day clean-up lock, once, without waiting. Null when
-// another run holds it. Answers {"prune":1} only: no paths, repos or pids.
-export async function tryPruneLock(prefix: string): Promise<(() => Promise<void>) | null> {
-  const server = await tryHold(prefix, 1, {}, 'prune');
-  if (!server) return null;
-  server.unref();
-  return () => new Promise<void>((r) => server.close(() => r()));
 }
 
 const isHolderAnswer = (v: any): v is HolderAnswer =>
