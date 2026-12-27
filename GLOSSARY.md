@@ -4,11 +4,11 @@
   slot, pipe the snapshot into a fresh container, run the test command there,
   and exit with its exit code (125 when the test ran but its outputs could not
   be copied).
-- **Snapshot.** The work a run tests, as git sees it: a commit made by
-  `git stash create` from a copy of the index (tracked files, staged and
-  unstaged, and files added with `git add -N` at their working-tree content),
-  or `HEAD` on a clean tree, or with `--untracked` a tree that also holds the
-  untracked, non-ignored files. Files named with `--ignored` are added to it,
+- **Snapshot.** The work a run tests, as git sees it: a tree written from
+  a copy of the index, with each tracked file at its working-tree content,
+  staged or not, and files added with `git add -N`; or `HEAD`'s commit when the
+  two hold the same files. With `--untracked` it also holds the untracked,
+  non-ignored files. Files named with `--ignored` are added to it,
   even if git ignores them. It reaches the container as a tar stream on
   stdin, made with no git content filter in the archive step. With a base, the
   stream also carries the base's history, and inside the container HEAD is

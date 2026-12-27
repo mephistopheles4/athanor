@@ -275,6 +275,35 @@ test('RN4 a path --ignored cannot send whole exits 125 before any container', as
   }
 });
 
+test('RN5 a run sends the files the index holds; one only the last commit holds counts as untracked or ignored', async (t) => {
+  isolate(t);
+  const repo = makeRepo(t, { athanor: baseConfig, files: { 'settings.conf': 'made up\n', 'plain.txt': 'plain\n' } });
+  git(repo, ['rm', '-q', '--cached', 'settings.conf', 'plain.txt']);
+  writeFiles(repo, { '.gitignore': 'settings.conf\nforced.log\n', 'forced.log': 'forced\n' });
+  git(repo, ['add', '.gitignore']);
+  git(repo, ['add', '-f', 'forced.log']);
+  const before = gitState(repo);
+  const docker = fake(t);
+  const sent = () => ['settings.conf', 'plain.txt', 'forced.log'].filter((n) => tarFile(lastRunTar(docker), n) !== undefined);
+
+  const plain = await runWith(t, repo, docker);
+  assert.equal(plain.outcome, 'pass', JSON.stringify(plain));
+  assert.deepEqual(sent(), ['forced.log']);
+  assert.equal(plain.untrackedLeftOut, 1, 'plain.txt is counted as untracked');
+
+  const untracked = await runWith(t, repo, docker, { untracked: true });
+  assert.equal(untracked.outcome, 'pass', JSON.stringify(untracked));
+  assert.deepEqual(sent(), ['plain.txt', 'forced.log']);
+
+  assert.deepEqual(gitState(repo), before);
+
+  // git replace shows HEAD with the index's files; HEAD's own commit holds others.
+  const shown = git(repo, ['commit-tree', '-m', 'replacement', git(repo, ['write-tree']).trim()]).trim();
+  git(repo, ['replace', 'HEAD', shown]);
+  await runWith(t, repo, docker);
+  assert.deepEqual(sent(), ['forced.log'], 'with a replaced HEAD');
+});
+
 test('C10 a run removes its slot\'s leftover athanor container before starting its own', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig });

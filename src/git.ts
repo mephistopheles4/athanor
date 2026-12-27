@@ -35,14 +35,12 @@ export interface Scratch {
 }
 
 export interface Snapshot {
-  // A commit, or a tree with --untracked.
+  // The tree of the snapshot's files, or HEAD's commit when they are the same.
   id: string;
   untracked: boolean;
   untrackedLeftOut: number;
-  // How the id was made: a `stash create` commit (whose first parent is HEAD),
-  // HEAD itself on a clean tree, or a tree with --untracked. A base reads HEAD's
-  // id from it (ADR 0032).
-  from: 'stash' | 'head' | 'tree';
+  // The commit the snapshot sits on, which a base reads (ADR 0032).
+  head: string;
 }
 
 // A base that can be carried (ADR 0032): its full ref name, its tip, the HEAD
@@ -250,26 +248,20 @@ async function addIgnored(paths: string[], cwd: string, env: Env): Promise<void>
   }
 }
 
-// The work as git sees it.
+// The work as git sees it: the files the index holds, at their working-tree
+// content, written from a copy of the index (ADR 0048).
 export async function snapshot(root: string, scratch: Scratch, { untracked, ignored, cwd }: { untracked: boolean; ignored: string[]; cwd: string }): Promise<Snapshot> {
-  if (untracked) {
-    const env = scratch.env(false);
-    await git(['read-tree', 'HEAD'], { cwd: root, env, what: 'read HEAD into a temporary index' });
-    await git(['add', '-A', '--', '.'], { cwd: root, env, what: 'add the work tree to a temporary index' });
-    await addIgnored(ignored, cwd, env);
-    const tree = (await git(['write-tree'], { cwd: root, env, what: 'write the snapshot tree' })).trim();
-    return { id: tree, untracked: true, untrackedLeftOut: 0, from: 'tree' };
-  }
   const env = scratch.env(true);
-  // `stash create` refuses an index copy holding an intent-to-add entry (git add -N);
-  // `add -u` turns each into a real entry at its working-tree content (issue 46, M8).
-  await git(['add', '-u', '--', '.'], { cwd: root, env, what: 'read files added with git add -N' });
+  await git(['add', untracked ? '-A' : '-u', '--', '.'], { cwd: root, env, what: 'add the work tree to a temporary index' });
   await addIgnored(ignored, cwd, env);
+  // After `add -A` none is left.
   const others = await git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, env, what: 'count untracked files' });
-  const untrackedCount = others.split('\0').filter(Boolean).length;
-  const stash = (await git(['stash', 'create'], { cwd: root, env, what: 'make a snapshot of the tracked changes', next: HISTORY })).trim();
-  const id = stash || (await git(['rev-parse', 'HEAD'], { cwd: root, what: 'read HEAD' })).trim();
-  return { id, untracked: false, untrackedLeftOut: untrackedCount, from: stash ? 'stash' : 'head' };
+  const untrackedLeftOut = others.split('\0').filter(Boolean).length;
+  const tree = (await git(['write-tree'], { cwd: root, env, what: 'write the snapshot tree' })).trim();
+  const head = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root, env, what: 'read HEAD', next: HISTORY })).trim();
+  // The archive step reads HEAD's own commit, never one git replace names, so this does too.
+  const headTree = (await git(['rev-parse', '--verify', `${head}^{tree}`], { cwd: root, env: { ...env, GIT_NO_REPLACE_OBJECTS: '1' }, what: 'read HEAD', next: HISTORY })).trim();
+  return { id: tree === headTree ? head : tree, head, untracked, untrackedLeftOut };
 }
 
 const HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
@@ -337,12 +329,7 @@ export async function resolveBase(
     throw new AthanorError('This repo is a partial clone, so some of the history a base needs may be missing, and git would fetch it.', 'Use a full clone, or unset the remote\'s promisor and partialclonefilter settings (and extensions.partialClone, if set) and fetch again with --refetch, then run again.');
   }
 
-  const head = snap.from === 'stash'
-    ? (await git(['rev-parse', '--verify', `${snap.id}^1`], { cwd: root, env, what: 'read the commit the snapshot sits on', next: HISTORY })).trim()
-    : snap.from === 'head'
-      ? snap.id
-      : (await git(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root, env, what: 'read HEAD', next: HISTORY })).trim();
-
+  const { head } = snap;
   const all = await call(['git', 'merge-base', '--all', tip, head], { cwd: root, env });
   const mergeBases = all.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
   if (mergeBases.length === 0 || !mergeBases.every((id) => HEX.test(id))) {

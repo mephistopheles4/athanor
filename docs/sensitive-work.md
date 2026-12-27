@@ -30,8 +30,9 @@
   the owner's review and merge of the release pull request that makes it (ADR
   0031, ADR 0045). No ruleset limits who creates a tag or a release (accepted
   class "The release and CI supply chain").
-- **Secrets.** athanor stores no secret of its own. A secret committed to the
-  repo goes into the container with the snapshot, and into the build if it is
+- **Secrets.** athanor stores no secret of its own. A secret in a
+  tracked file, one the index holds, goes into the container with the snapshot
+  (RN5), and into the build if it is
   under `context` or listed in `inputs`; both have the network
   (out of scope: a repo's own code). With an outside configuration (`--config`
   or `ATHANOR_CONFIG`), a context or path on the configuration side also sends
