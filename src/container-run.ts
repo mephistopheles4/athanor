@@ -91,7 +91,7 @@ export async function runContainer(o: ContainerRun): Promise<Handed> {
   const filter = markerFilter(write(o.stderr));
   const started = Date.now();
   const archive = tarStream(o.root, o.scratch, o.snapshotId, 'snapshot', o.added);
-  const { name, args } = o.container;
+  const { name, args, optionNames } = o.container;
   const container = start([...o.docker, ...args], {
     env: o.env, stdin: 'pipe', capture: false, onStdout: write(o.stdout), onStderr: (c) => filter.push(c),
   });
@@ -132,15 +132,19 @@ export async function runContainer(o: ContainerRun): Promise<Handed> {
   const handed = (ran: Ran): Handed => ({ ran, workLines: filter.workLines, ...(state?.id !== undefined ? { id: state.id } : {}) });
   if (interrupted) return handed({ ...base, outcome: 'interrupted', exitCode: EXIT.interrupted });
   if (timedOut) return handed({ ...base, outcome: 'timeout', exitCode: EXIT.timeout });
-  if (a.code !== 0) {
+  // A docker run that fails at once, as on an option Docker doesn't know, also
+  // breaks the archive's pipe, so it is told apart first.
+  const dockerFailed = !filter.seen && c.code === 125;
+  if (a.code !== 0 && !dockerFailed) {
     return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `git archive of the snapshot failed (exit ${a.code}), so the test did not run on the whole snapshot.`, next: 'Read git\'s message above, fix what it names, then run again.' });
   }
   if (!filter.seen) {
-    const [why, next] = c.code === 125
+    const [why, next] = dockerFailed
       ? ['docker run failed before the test started. Its message is above.', 'Fix what docker run\'s message names, then run again.']
       : [`the container did not print athanor's start marker. Either the snapshot could not be unpacked, or the image breaks athanor's image contract: it needs sh and tar, and an ENTRYPOINT must run the arguments it is given.${o.added?.length ? ' A run with a base also needs git in the image, 2.29 or later for a sha256 repo.' : ''}`,
         `Fix the image: give it sh and tar${o.added?.length ? ', and git' : ''}, and an ENTRYPOINT that runs the arguments it is given (or none). Then run again.`];
-    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `The test never started: ${why}`, next });
+    const hint = optionNames.length > 0 ? ` One of the Docker options in use (${optionNames.join(', ')}) may be the cause.` : '';
+    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `The test never started: ${why}${hint}`, next });
   }
   if (!state) {
     return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: 'athanor could not read how the container ended (docker inspect failed).', next: 'Check that Docker is still running, then run again.' });

@@ -39,6 +39,7 @@ test('C18 bad configuration and bad command lines exit 125 naming the problem; -
     { name: 'bad memory', athanor: { ...baseConfig, memory: '2gb' }, says: /memory must be digits followed by m or g, such as 512m or 2g/ },
     { name: 'bad cpus', athanor: { ...baseConfig, cpus: 0 }, says: /cpus must be a number greater than 0/ },
     { name: 'bad timeout', athanor: { ...baseConfig, timeoutMinutes: '5' }, says: /timeoutMinutes must be a number greater than 0/ },
+    { name: 'dockerOptions not a list', athanor: { ...baseConfig, dockerOptions: '--privileged' }, says: /dockerOptions must be a list of strings/ },
     { name: 'inputs not a list', athanor: { ...baseConfig, inputs: 'a' }, says: /inputs must be a list of repo-relative paths, such as \["package-lock\.json"\]/ },
     { name: 'no commits yet', athanor: baseConfig, commit: false, says: /no commits yet.*Make a first commit, then run again/s },
   ];
@@ -158,6 +159,7 @@ test('C24 the machine file sets limits under the repo, is read from ATHANOR_HOME
     { content: JSON.stringify({ maxRuns: '3' }), says: /config\.json.*maxRuns must be a positive whole number/ },
     { content: JSON.stringify({ pruneDays: 1.5 }), says: /config\.json.*pruneDays must be a positive whole number/ },
     { content: JSON.stringify({ maxCpus: -1 }), says: /config\.json.*maxCpus must be a number greater than 0/ },
+    { content: JSON.stringify({ dockerOptions: '--privileged' }), says: /config\.json.*dockerOptions must be a list of strings/ },
     { content: JSON.stringify([1]), says: /config\.json must hold one JSON object/ },
     { content: '{"constructor": 1}', says: /config\.json.*unknown key "constructor"/ },
     { content: '{"__proto__": {}}', says: /config\.json.*unknown key "__proto__"/ },
@@ -279,8 +281,8 @@ test('T8 a configuration message names the file the bad value came from', async 
 });
 
 test('T9 J7 a key only the machine may set is refused in the repo configuration, and a repo key in the machine file', async (t) => {
-  const repoKeys = 'dockerfile, context, inputs, commands, servers, memory, cpus, timeoutMinutes, processes';
-  const machineKeys = 'memory, cpus, timeoutMinutes, processes, maxRuns, maxServers, pruneDays, maxMemory, maxCpus, maxTimeoutMinutes, maxProcesses, allowPlainTcp, allowRemoteDocker, maxOutputMegabytes';
+  const repoKeys = 'dockerfile, context, inputs, commands, servers, memory, cpus, timeoutMinutes, processes, dockerOptions';
+  const machineKeys = 'memory, cpus, timeoutMinutes, processes, maxRuns, maxServers, pruneDays, maxMemory, maxCpus, maxTimeoutMinutes, maxProcesses, allowPlainTcp, allowRemoteDocker, maxOutputMegabytes, dockerOptions';
   const machineOnly = { maxRuns: 3, pruneDays: 7, maxMemory: '4g', maxCpus: 2, maxTimeoutMinutes: 60, allowPlainTcp: true };
   for (const [key, value] of Object.entries(machineOnly)) {
     await t.test(`${key} in the repo`, async (t) => {

@@ -238,7 +238,7 @@ an `athanor:` line, then what to do instead on a `NEXT:` line:
 
 ```text
 athanor: unknown flag "--bogus" for athanor run.
-NEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.
+NEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait, --docker-option.
 ```
 
 With `--json`, the result, with `outcome` `error`, carries both, as `message`
@@ -750,6 +750,37 @@ runs nothing.
 
 </details>
 
+## Docker options
+
+athanor starts the test container with its own defaults: 2g of memory, 1024
+processes, Docker's default network, no folder of your machine and six Linux
+capabilities. Any other `docker run` option goes in `dockerOptions`, in the
+repo's configuration or the machine's:
+
+```json
+{ "dockerOptions": ["--gpus=all", "--shm-size=1g", "--volume=npm-cache:/root/.npm"] }
+```
+
+For one run, give it on the command line, once for each option:
+
+```sh
+athanor run --docker-option --network=none --docker-option --memory=4g test
+```
+
+Write each option in its long form, with `=` before the value. The order is
+athanor's defaults, the repo, the machine, then the command line, and the last
+one wins. Options that Docker lets you repeat, such as `--volume` and `--env`,
+add up. `athanor serve` and the image build take none of them.
+athanor 0.6.0 and older refuse the `dockerOptions` key.
+
+A repo's `--memory` is not held to `maxMemory`. To keep every run at one value,
+set `--memory` in the machine's `dockerOptions`. Don't mount a folder over
+`$HOME/work` in the container: athanor unpacks the snapshot there and commits
+it with git.
+
+Seven options break a run or its result, so athanor refuses them: `--name`,
+`--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`.
+
 ## Machine configuration
 
 An optional `~/.athanor/config.json` (or `$ATHANOR_HOME/config.json`):
@@ -758,7 +789,8 @@ An optional `~/.athanor/config.json` (or `$ATHANOR_HOME/config.json`):
 { "maxRuns": 2, "memory": "2g", "timeoutMinutes": 30, "pruneDays": 30,
   "maxMemory": "8g", "maxTimeoutMinutes": 120, "allowPlainTcp": false,
   "allowRemoteDocker": false, "maxOutputMegabytes": 1024,
-  "processes": 1024, "maxProcesses": 1024, "maxServers": 2 }
+  "processes": 1024, "maxProcesses": 1024, "maxServers": 2,
+  "dockerOptions": [] }
 ```
 
 It holds the run limit, the default limits of a run, the ceilings a repo's
@@ -777,6 +809,7 @@ for `prune`.
 | `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
 | `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
 | `maxOutputMegabytes` | 1024 | The most file content a copy to `--output` writes. A repo cannot set it. |
+| `dockerOptions` | none | Docker options for every run on this machine: see [Docker options](#docker-options). |
 | `pruneDays` | 30 | The default age for `athanor prune` and daily post-run clean-up. |
 | `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
 
@@ -787,7 +820,8 @@ with exit 125 and Docker's message. On Docker Desktop the engine's CPUs are the
 VM's, which can be fewer than the host's, so keep `maxCpus` at or below the
 engine's CPUs.
 
-Every athanor on the machine reads this file, so once it holds `processes`,
+Every athanor on the machine reads this file. Once it holds `dockerOptions`,
+athanor 0.6.0 and older refuse it, and every run with it. Once it holds `processes`,
 `maxProcesses` or `maxServers`, athanor 0.1.1 and older refuse it, and every
 run with them.
 
@@ -933,7 +967,8 @@ full class.
   reach the real one, as it can on your machine, and a hijacked package can
   send your snapshot out. A test can also reach services on your machine and
   your local network. The tests run as root unless the
-  Dockerfile names another user, and keep six Linux capabilities. Everything
+  Dockerfile names another user, and keep six Linux capabilities. The repo's
+  `dockerOptions` can give them more, a folder of your machine included. Everything
   tracked under `context`, a file added with `git add -N` included, reaches
   that build. On Windows, and on any system when your PATH holds a relative
   entry such as `.`, a program file in the repo, or in the folder you run

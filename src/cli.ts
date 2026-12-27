@@ -39,6 +39,7 @@ const COMMANDS = {
       { flag: '--base', value: 'branch', does: 'Carry this branch\'s history, for a check that compares with it.' },
       CONFIG_FLAG,
       { flag: '--max-wait', value: 'minutes', does: 'Give up after this long without a slot (or set ATHANOR_MAX_WAIT).' },
+      { flag: '--docker-option', value: 'option', does: 'Pass this docker run option, such as --gpus=all. Repeatable.' },
     ],
   },
   status: {
@@ -83,6 +84,8 @@ interface CliOptions {
   untracked?: boolean;
   // The --ignored paths, as given.
   ignored?: string[];
+  // The --docker-option values, as given (ADR 0051).
+  dockerOptions?: string[];
   output?: string;
   // The base to carry into the snapshot (ADR 0032).
   base?: string;
@@ -172,6 +175,13 @@ export function parseArgs(argv: string[]): Parsed {
           throw new AthanorError('--ignored needs the path of a file or folder right after it.', 'Put one path right after each --ignored, such as --ignored notes.local.');
         }
         (options.ignored ??= []).push(value);
+      }
+      else if (arg === '--docker-option') {
+        const value = rest[++i];
+        if (value === undefined) {
+          throw new AthanorError('--docker-option needs a docker run option right after it.', 'Put one option right after each --docker-option, such as --docker-option --gpus=all.');
+        }
+        (options.dockerOptions ??= []).push(value);
       }
       else if (arg === '--dry-run') options.dryRun = true;
       else if (arg === '--output') {
@@ -330,6 +340,7 @@ async function runCommand(options: CliOptions, onProgress: (line: string) => voi
       output: options.output,
       untracked: options.untracked === true,
       ignored: options.ignored,
+      dockerOptions: options.dockerOptions,
       ...(options.base !== undefined ? { base: options.base } : {}),
       signal: controller.signal,
       onProgress,

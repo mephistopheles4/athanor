@@ -8,6 +8,7 @@ import { AthanorError } from './errors.js';
 import { insideRepo, insideConfigFolder, isUnder } from './paths.js';
 import { checkOutputs, showName } from './copy-out.js';
 import { MAC_MOST_LOCKS } from './slots.js';
+import { checkDockerOptions, joinDockerOptions } from './container-settings.js';
 
 export const DEFAULTS = Object.freeze({
   maxRuns: 2,
@@ -98,6 +99,7 @@ const KEYS = {
   allowPlainTcp: { repo: false, machine: true, check: { ok: (v) => typeof v === 'boolean', rule: 'must be true or false' } },
   allowRemoteDocker: { repo: false, machine: true, check: { ok: (v) => typeof v === 'boolean', rule: 'must be true or false' } },
   maxOutputMegabytes: { repo: false, machine: true, check: positiveInteger },
+  dockerOptions: { repo: true, machine: true, check: { ok: (v) => Array.isArray(v) && v.every((o) => typeof o === 'string'), rule: 'must be a list of strings, such as ["--gpus=all"]' } },
 } satisfies Record<string, KeyRule>;
 
 interface KeyRule {
@@ -128,6 +130,7 @@ export interface MachineValues {
   allowPlainTcp: boolean;
   allowRemoteDocker: boolean;
   maxOutputMegabytes: number;
+  dockerOptions: string[];
 }
 
 // The machine configuration: its file, which may not exist, and its checked values.
@@ -194,6 +197,7 @@ interface RepoValues {
   cpus?: number;
   timeoutMinutes?: number;
   processes?: number;
+  dockerOptions?: string[];
 }
 
 // cpus is unset when neither file sets it and the machine sets no maxCpus: the
@@ -216,6 +220,8 @@ export interface RunConfig {
   dockerfileAsSet: string;
   // The argument array that runs: the command's argv, then the caller's arguments.
   command: string[];
+  // The Docker options of the repo, the machine and the command line, joined (ADR 0051).
+  dockerOptions: string[];
   limits: Limits;
   timeLimitSeconds: number;
   docker: { allowPlainTcp: boolean; allowRemoteDocker: boolean; machineFile: string };
@@ -241,6 +247,8 @@ export interface RunRequest {
   extraNames?: string[];
   // The --base flag's name, which overrides the command's base key.
   base?: string;
+  // The --docker-option flags' values.
+  dockerOptions?: string[];
 }
 
 // The lead of every message about more than one name given without --.
@@ -781,10 +789,17 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   const { limits, picked } = resolveLimits(['memory', 'cpus', 'timeoutMinutes', 'processes'], machine, repo, repoSource, own === undefined ? undefined : { values: own, label: `commands.${shownName}` }, where) as { limits: Limits; picked: Record<LimitKey, Picked> };
 
+  const dockerOptions = joinDockerOptions([
+    checkDockerOptions(repo.dockerOptions ?? [], where),
+    checkDockerOptions(machine.values.dockerOptions ?? [], placeOf(machineSource)),
+    checkDockerOptions(request.dockerOptions ?? [], 'the command line'),
+  ]);
+
   return {
     build,
     dockerfileAsSet: shownDockerfile(repo.dockerfile),
     command,
+    dockerOptions,
     limits,
     timeLimitSeconds: limits.timeoutMinutes * 60,
     outputs: own?.outputs ?? [],

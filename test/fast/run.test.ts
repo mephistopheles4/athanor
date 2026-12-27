@@ -418,15 +418,84 @@ test('C19 P2 U1 athanor passes no host environment value, host folder or socket 
   // The whole option list, so no flag can slip in under any spelling.
   assert.deepEqual(options, [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
-    '--name', `${prefix}-slot-1`, '--label', 'athanor.slot=1',
-    // Who the run is, for docker ps (ADR 0043): never a path, branch or argument (WH8).
-    '--label', 'athanor.run=<varies>', '--label', 'athanor.repo=<varies>', '--label', 'athanor.command=test', '--label', 'athanor.started=<varies>',
+    '--name', `${prefix}-slot-1`,
     '--network', 'bridge',
     '--memory', '2g', '--memory-swap', '2g', '--pids-limit', '1024',
     '--security-opt', 'no-new-privileges',
     ...CAPABILITY_OPTIONS,
     '-e', 'ATHANOR_GRACE_LIMIT=1860',
+    // Who the run is, for docker ps (ADR 0043): never a path, branch or argument (WH8).
+    '--label', 'athanor.slot=1',
+    '--label', 'athanor.run=<varies>', '--label', 'athanor.repo=<varies>', '--label', 'athanor.command=test', '--label', 'athanor.started=<varies>',
   ]);
+});
+
+// A run with Docker options (ADR 0051) from the repo, the machine file and the
+// command line: the options its docker run got, up to the image, and the calls.
+interface Given { repo?: string[]; machine?: string[]; line?: string[] }
+async function withDockerOptions(t: TestContext, { repo, machine, line }: Given, scenario: Record<string, unknown> = {}) {
+  const home = isolate(t);
+  if (machine !== undefined) writeFileSync(join(home, 'config.json'), JSON.stringify({ dockerOptions: machine }));
+  const docker = fake(t, scenario);
+  const athanor = { ...baseConfig, ...(repo !== undefined ? { dockerOptions: repo } : {}) };
+  const result = await runWith(t, makeRepo(t, { athanor }), docker, { dockerOptions: line });
+  const calls = docker.calls();
+  const started = callsOf(calls, 'run')[0];
+  return { result, calls, options: started === undefined ? [] : runOptions(started.args, result.image!.tag) };
+}
+
+test('RN6 RN8 Docker options follow athanor\'s defaults: the repo\'s, the machine\'s, then the command line\'s; the grace limit and labels come last', async (t) => {
+  const { result, options } = await withDockerOptions(t, { repo: ['--volume=cache:/c', '--pids-limit=40'], machine: ['--pids-limit=50'], line: ['--pids-limit=60', '--privileged'] });
+  assert.equal(result.outcome, 'pass', JSON.stringify(result));
+  const at = options.indexOf('--volume=cache:/c');
+  assert.deepEqual(options.slice(at, at + 7), ['--volume=cache:/c', '--pids-limit=40', '--pids-limit=50', '--pids-limit=60', '--privileged', '-e', 'ATHANOR_GRACE_LIMIT=1860']);
+  assert.ok(options.indexOf('--pids-limit') < at, 'after the default');
+  assert.ok(options.indexOf('--label') > at, 'before the labels');
+});
+
+test('RN7 a network, a memory or a dropped capability given as a Docker option takes the place of athanor\'s own', async (t) => {
+  const networks = (options: string[]) => options.filter((o) => /^--net|^bridge$/.test(o));
+  const added = (options: string[]) => options.filter((_, i) => options[i - 1] === '--cap-add');
+  await t.test('either spelling of a network replaces bridge, and the last place that names one wins', async (t) => {
+    assert.deepEqual(networks((await withDockerOptions(t, { repo: ['--net=host'] })).options), ['--net=host']);
+    assert.deepEqual(networks((await withDockerOptions(t, { repo: ['--net=host'], machine: ['--network=a', '--network=b'] })).options), ['--network=a', '--network=b']);
+    assert.deepEqual(networks((await withDockerOptions(t, { repo: ['--net=host'], machine: ['--network=a'], line: ['--network=none'] })).options), ['--network=none']);
+  });
+  await t.test('the last memory sets the swap value too', async (t) => {
+    const { options } = await withDockerOptions(t, { repo: ['--memory=3g'], line: ['--memory=4g'] });
+    assert.equal(options[options.indexOf('--memory-swap') + 1], '4g');
+  });
+  await t.test('a dropped capability is not added back, in any spelling', async (t) => {
+    const { options } = await withDockerOptions(t, { line: ['--cap-drop=cap_chown', '--cap-drop=KILL'] });
+    assert.deepEqual(added(options), ['DAC_OVERRIDE', 'FOWNER', 'SETUID', 'SETGID']);
+    assert.deepEqual(added((await withDockerOptions(t, { line: ['--cap-drop=all'] })).options), []);
+  });
+});
+
+test('RN9 an option that breaks a run, or one not in long form, exits 125 before any Docker call, naming where it was set', async (t) => {
+  const refused = ['--name=x', '--detach', '--interactive=false', '--tty', '--rm', '--restart=always', '--pid=host'];
+  for (const option of [...refused, 'alpine', '-it', '--', '--network none', '']) {
+    await t.test(option || 'an empty entry', async (t) => {
+      const places: [Given, RegExp][] = [[{ repo: [option] }, /package\.json/], [{ machine: [option] }, /config\.json/], [{ line: [option] }, /command line/]];
+      for (const [given, place] of places) {
+        const { result, calls } = await withDockerOptions(t, given);
+        assert.equal(result.exitCode, 125);
+        assert.deepEqual(calls, []);
+        assert.ok(said(result).includes(refused.includes(option) ? option.split('=')[0]! : 'long form'), said(result));
+        assert.match(said(result), place);
+      }
+    });
+  }
+});
+
+test('RN10 when the test never starts, the message names the Docker options in use, without their values', async (t) => {
+  for (const [run, why] of [[{ marker: false, exitCode: 0 }, /start marker/], [{ runFails: true, marker: false }, /docker run failed/]] as const) {
+    const { result } = await withDockerOptions(t, { repo: ['--read-only', '--env=TOKEN=hush'], line: ['--env=B=1'] }, { run });
+    assert.match(result.message!, why);
+    assert.match(result.message!, /Docker options in use \(--read-only, --env\)/);
+    assert.ok(!said(result).includes('hush'));
+    assert.doesNotMatch((await withDockerOptions(t, {}, { run })).result.message!, /Docker options/);
+  }
 });
 
 test('C21 C30 a run changes no file\'s content, adds no file or git object outside the state folder, and leaves no temporary index behind', async (t) => {

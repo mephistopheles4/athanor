@@ -107,7 +107,8 @@ likewise, and a local address that leads elsewhere.
   agent can pass it, as it can any flag (ADR 0047).
 - **athanor** gives a run's container nothing from the host but the snapshot
   and `ATHANOR_GRACE_LIMIT`: no mount, no socket, and no engine log of the
-  output (ADR 0016). It does not hold on an engine whose operator decides what
+  output (ADR 0016). It does not hold when Docker options add more: the repo's
+  or the machine's `dockerOptions`, or `--docker-option` (ADR 0051). Nor does it hold on an engine whose operator decides what
   is enforced, nor for the Docker client's own proxy settings: the client adds
   them to a run's container, where they also sit in the engine's record, and
   the build gets them as build arguments. `serve` sets the ten proxy names
@@ -318,7 +319,8 @@ not modelled.
   leave that password in the image or the build cache (which `prune` does not
   clear), and a `FROM` line can pull
   the owner's private images with their registry login. The test runs as the
-  image's user with six capabilities. A copied report lands as written, and
+  image's user with six capabilities. A repo's `dockerOptions` can give it more:
+  a folder of the machine, or every privilege (ADR 0051). A copied report lands as written, and
   git's error text, printed as written, can carry terminal escape codes. On
   Windows, and on any system when PATH holds a relative entry such as `.`, a
   program file in the repo or the working folder can be started in place of git
@@ -340,7 +342,7 @@ paths kept in the repo or its own folder (ADR 0039); holder answers shown, not
 trusted (ADR 0004); a named base's git calls kept from the host's git settings,
 and the stale-run sweep (ADR 0032); serve's container guards (ADR 0034); and the
 run container's capability flags, `no-new-privileges` and limits (ADR 0016,
-ADR 0009). The agent
+ADR 0009), as defaults that Docker options win over (ADR 0051). The agent
 test hook (`.claude/settings.json`, ADR 0024) is a nudge, not a control: it
 fails open and reads only a command's plain forms.
 

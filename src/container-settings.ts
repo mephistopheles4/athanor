@@ -1,5 +1,6 @@
 // The container settings: the one place that says what athanor gives the
-// container (ADR 0016, ADR 0046). It gets the snapshot on stdin and
+// container (ADR 0016, ADR 0046), before any Docker options of the user's
+// (ADR 0051). It gets the snapshot on stdin and
 // ATHANOR_GRACE_LIMIT, and Docker's default bridge network. It gets
 // no-new-privileges and the limits, no -v, --mount or --privileged, and no
 // other -e. A bare `-e NAME` would copy the host's value in, so it is never
@@ -9,6 +10,7 @@
 // proxy settings, as it does for any container.
 import type { Limits } from './run-config.js';
 import { AthanorError } from './errors.js';
+import { showName } from './copy-out.js';
 
 // The line the boot script prints on stderr just before the test command.
 export const MARKER = 'athanor-boot-ok';
@@ -78,6 +80,45 @@ const baseCommit = (init: string): string[] => [
 export const BOOT_BASE_SHA1 = [...UNPACK, ...baseCommit('git init -q --object-format=sha1 2>/dev/null || git init -q'), ...START].join('\n');
 export const BOOT_BASE_SHA256 = [...UNPACK, ...baseCommit('git init -q --object-format=sha256'), ...START].join('\n');
 
+// The Docker options a run refuses, because athanor's own handling of the
+// container breaks with them (ADR 0051), and how each breaks it.
+const BREAKS_A_RUN: Record<string, string> = {
+  '--name': 'athanor stops, reads and removes the container by the name it gives it',
+  '--detach': 'athanor sends your work and reads the test output over the attached container',
+  '--interactive': 'athanor sends your work in on the container\'s stdin, and sets this itself',
+  '--tty': 'a terminal can\'t carry the work athanor sends in on stdin',
+  '--rm': 'Docker would remove the container before athanor reads how the test ended; athanor removes it itself',
+  '--restart': 'Docker would start the test again, and a failed test could then report a pass',
+  '--pid': 'athanor\'s time limit in the container ends every process it can see, which would then include processes outside it',
+};
+
+export const optionName = (option: string): string => option.split('=', 1)[0] as string;
+
+// One place's Docker options, checked: each is one option in long form, so none
+// can be read as the image or take the next argument as its value.
+export function checkDockerOptions(options: string[], place: string): string[] {
+  for (const option of options) {
+    const name = optionName(option);
+    if (!/^--[a-z][a-z0-9-]*$/.test(name)) {
+      throw new AthanorError(`The Docker option "${showName(name)}" in ${place} is not in the long form athanor takes.`, 'Write one option in each entry, in its long form with = before any value, such as --volume=cache:/cache.');
+    }
+    if (Object.hasOwn(BREAKS_A_RUN, name)) {
+      throw new AthanorError(`The Docker option ${name} in ${place} would break the run: ${BREAKS_A_RUN[name]}.`, `Remove ${name} from ${place}, then run again.`);
+    }
+  }
+  return options;
+}
+
+const isNetwork = (option: string): boolean => ['--network', '--net'].includes(optionName(option));
+
+// Every place's Docker options in one list, a later place winning over an
+// earlier one. Docker keeps the last value of an option, but refuses two kinds
+// of network together, so only the last place that names a network keeps its own.
+export function joinDockerOptions(places: string[][]): string[] {
+  const last = places.findLastIndex((options) => options.some(isNetwork));
+  return places.flatMap((options, i) => (i < last ? options.filter((o) => !isNetwork(o)) : options));
+}
+
 export interface ContainerRequest {
   // The resolved limits, and the time limit with the grace the in-container
   // timer adds to it, in seconds.
@@ -89,6 +130,8 @@ export interface ContainerRequest {
   slot: number;
   tag: string;
   command: string[];
+  // The user's Docker options (ADR 0051), which win over the defaults here.
+  dockerOptions: string[];
   // The repo's object format when a base is carried, which picks the base boot script.
   baseFormat?: string;
   // Who the run is, for `docker ps` and a container left behind (docs/spec/04-claims-machine.md):
@@ -120,25 +163,37 @@ function labelArgs(l: RunLabels | undefined): string[] {
 export interface Container {
   name: string;
   args: string[];
+  // The names of the user's Docker options, for a message; a value can be a secret.
+  optionNames: string[];
 }
 
 // The options, the image, the boot script and the test command.
 export function containerSettings(r: ContainerRequest): Container {
   const name = `${r.prefix}-slot-${r.slot}`;
   const graceLimit = Math.ceil(r.timeLimitSeconds + r.graceSeconds);
+  const own = r.dockerOptions;
+  const valuesOf = (option: string): string[] => own.filter((o) => o.startsWith(`${option}=`)).map((o) => o.slice(option.length + 1));
+  // Docker refuses a memory above the swap value, so the swap follows it, and
+  // adds back a capability that is both dropped and added, so a drop is left out here.
+  const swap = valuesOf('--memory').at(-1) ?? r.limits.memory;
+  const dropped = valuesOf('--cap-drop').map((c) => c.toUpperCase().replace(/^CAP_/, ''));
+  const kept = dropped.includes('ALL') ? [] : KEPT_CAPABILITIES.filter((c) => !dropped.includes(c));
+  // The labels and the grace limit come after the user's options, so a value
+  // given for one of them there does not replace it.
   const args = [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
-    '--name', name, '--label', `athanor.slot=${r.slot}`,
-    ...labelArgs(r.labels),
-    '--network', 'bridge',
-    '--memory', r.limits.memory, '--memory-swap', r.limits.memory,
+    '--name', name,
+    ...(own.some(isNetwork) ? [] : ['--network', 'bridge']),
+    '--memory', r.limits.memory, '--memory-swap', swap,
     ...(r.limits.cpus !== undefined ? ['--cpus', String(r.limits.cpus)] : []), '--pids-limit', String(r.limits.processes),
     '--security-opt', 'no-new-privileges',
-    '--cap-drop', 'ALL', ...KEPT_CAPABILITIES.flatMap((c) => ['--cap-add', c]),
+    '--cap-drop', 'ALL', ...kept.flatMap((c) => ['--cap-add', c]),
+    ...own,
     '-e', `ATHANOR_GRACE_LIMIT=${graceLimit}`,
+    '--label', `athanor.slot=${r.slot}`, ...labelArgs(r.labels),
     r.tag, 'sh', '-c', bootFor(r.baseFormat), 'athanor', ...r.command,
   ];
-  return { name, args };
+  return { name, args, optionNames: [...new Set(own.map(optionName))] };
 }
 
 // The boot script: BOOT, or with a base the fixed script for its format, by

@@ -227,7 +227,9 @@ the repository. Without a base, nothing changes.
 `containerSettings` in
 [`container-settings.ts`](../../src/container-settings.ts) builds every option
 of the test's `docker run`, the boot script and the command, as an allow-list;
-the fast tier compares the whole list. It sets no proxy name, so the Docker
+the fast tier compares the whole list. The user's Docker options follow the
+defaults, all but seven that break a run
+([ADR 0051](../adr/0051-a-run-takes-any-docker-option-but-seven.md)). It sets no proxy name, so the Docker
 client's own proxy settings reach the test, as they reach any container.
 [`serve-settings.ts`](../../src/serve-settings.ts) does the same for a server
 and its writable check, with the same capabilities. It sets the ten proxy

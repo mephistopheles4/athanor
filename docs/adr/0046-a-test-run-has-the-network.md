@@ -1,6 +1,6 @@
 # 0046. A test run has the network
 
-Date: 2026-12-24 · Status: accepted, on the owner's merge · Supersedes in part: 0016 (`--network none` and the proxy names) and 0038 (its K2) · Extends: 0033 · Source: ATH-1, the owner's decision of 2026-12-24
+Date: 2026-12-24 · Status: accepted, on the owner's merge, superseded in part by 0051 ("no switch") · Supersedes in part: 0016 (`--network none` and the proxy names) and 0038 (its K2) · Extends: 0033 · Source: ATH-1, the owner's decision of 2026-12-24
 
 athanor is a queue for test runs: it holds them in order and caps how many go
 at once. The owner never asked it to keep tests off the network. ADR 0005 set
