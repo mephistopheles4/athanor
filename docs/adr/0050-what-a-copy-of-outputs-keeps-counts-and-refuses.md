@@ -55,8 +55,9 @@ points.
   `COM` or `LPT` with a digit or a superscript 1, 2 or 3, in any case, alone
   or before an extension, with or without spaces between.
 - **Two names differ only in case** when JavaScript's `toLowerCase` makes them
-  the same. So `ß` and `ss` are different names, and so are `σ` and `ς`; a host
-  that takes a pair for one file ends the copy, since every create is exclusive.
+  the same. So `ß` and `ss` are different names, and so are `σ` and `ς`. On a
+  host that takes such a pair for one file, as macOS does `ß` and `ss`, the
+  second ends the copy, since every create is exclusive.
 - **A name that is not UTF-8** is refused, never changed.
 - **`outputs` may be empty**, and may hold `A/x` beside `a/y`. The copy refuses
   the pair only if both land. `A` beside `a/b` is refused as nested.
