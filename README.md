@@ -33,7 +33,7 @@ has the whole list.
 - Configure: [Set up a repo](#set-up-a-repo), [An outside configuration](#an-outside-configuration), [Serving a dev server](#serving-a-dev-server), [Machine configuration](#machine-configuration)
 - Before you rely on it: [Platforms and the Docker engine](#platforms-and-the-docker-engine), [Release candidates](#release-candidates), [Disk](#disk), [Proxy settings](#proxy-settings), [Secrets](#secrets), [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 
-https://github.com/user-attachments/assets/NEW-FILM-ADDRESS
+https://github.com/user-attachments/assets/14b7ccfe-a243-4167-bb37-1999057605d7
 
 ## How a run works
 
