@@ -288,11 +288,15 @@ makes only the last folder:
   killed hard in the middle of a copy can leave a partial folder. With
   `--json`, the result's `outputs` field reports the copy: `dir`, `files`,
   `bytes`, `skipped` (links and devices) and
-  `missing` (declared paths the container did not have).
+  `missing` (declared paths the container did not have). A line on stderr names
+  each missing path too.
 
-athanor copies regular files and folders, checks every name, and refuses the
-whole copy on a bad one; links, devices and FIFOs are skipped. A copy reads at
-most `maxOutputMegabytes`, 100 000 entries and 10 minutes. A copy that fails
+athanor copies regular files and folders under each output's declared path,
+checks every name it writes, and refuses the whole copy on a bad one. A hard
+link to a file in the same output is copied as a file; other links, devices and
+FIFOs are skipped. File modes and times are not kept. A copy holds at most
+`maxOutputMegabytes` of file content and 100 000 files, folders and skipped
+entries, and takes at most 10 minutes. A copy that fails
 ends the run with exit 125 and the test's own exit in `testExitCode`; after a
 memory run, `testExitCode` is athanor's 137, not the test's, and
 `containerExitCode` holds the container's own exit.
@@ -771,7 +775,7 @@ for `prune`.
 | `maxMemory`, `maxTimeoutMinutes` | 8g, 120 | Ceilings. A repo value above a `max*` ceiling is an error. |
 | `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
 | `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
-| `maxOutputMegabytes` | 1024 | The most a copy to `--output` reads from the container. A repo cannot set it. |
+| `maxOutputMegabytes` | 1024 | The most file content a copy to `--output` writes. A repo cannot set it. |
 | `pruneDays` | 30 | The default age for `athanor prune` and daily post-run clean-up. |
 | `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
 
