@@ -539,8 +539,7 @@ own equivalent such as a wrapper script that adds it. Docker's default seccomp
 profile, which athanor leaves in place, stops the browser starting its own
 sandbox, so without the flag it fails with "No usable sandbox!" (or, run as
 root, "Running as root without --no-sandbox is not supported"); Puppeteer
-reports either as a failed launch. The browser then runs with only the
-container around it.
+reports either as a failed launch. The browser then runs without a sandbox.
 
 A test keeps six Linux capabilities (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`,
 `SETUID` and `SETGID`) and loses the other eight of Docker's defaults. A test
