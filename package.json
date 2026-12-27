@@ -1,6 +1,6 @@
 {
   "name": "@mephistopheles4/athanor",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Parallel tests queue for agentic swarms: each session's tests run on its uncommitted work in a fresh container, N at a time per machine.",
   "license": "MIT",
   "author": "Ayman Diab",
