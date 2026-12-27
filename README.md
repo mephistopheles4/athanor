@@ -97,7 +97,7 @@ Every `athanor run` goes through the same six steps:
 | 1. Image | Finds the test image, or builds it from your Dockerfile. | The image's tag comes from the files in the build context, so the same files give the same image in every clone and worktree. The build has network access. |
 | 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore, and `--ignored <path>` a file or folder git ignores. |
 | 3. Slot | Waits for one of the machine's N slots, in the order the waiting runs arrived. | N is 2 unless you set it. `athanor status` shows who holds the slots and who waits; see [Who holds a slot](#who-holds-a-slot). If a prune removed the image during the wait, athanor builds it again. |
-| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has network access and its own ports, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
+| 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has network access and its own ports. The snapshot is unpacked in `$HOME/work`. |
 | 5. Test | Runs your command in that folder. | It gets 2g of memory and 30 minutes unless you configure them. |
 | 6. Result | Exits with the test's exit code and removes the container. | A few codes are athanor's own: see [Exit codes](#exit-codes). |
 
@@ -650,6 +650,7 @@ athanor serve dev --json
 - `memory`, `cpus` and `processes`: optional limits, checked against the
   machine ceilings as a command's are. The repo-level values apply to a server
   that sets none.
+- `dockerOptions`: optional, [Docker options](#docker-options) for this server.
 
 No other key is allowed in a server: `timeoutMinutes`, `args`, `outputs` and
 `base` are refused. A name can't be both a command and a server.
@@ -676,8 +677,10 @@ What the container gets:
 - **One published port, on 127.0.0.1 only.** Without `--port`, Docker picks a
   free host port, so two servers never collide. With `--port <n>`, a port
   already in use fails with Docker's message and exit 125.
-- The same limits, six kept capabilities and `no-new-privileges` as a run's
-  container, no [proxy settings](#proxy-settings), and no time limit.
+- The same limits, six capabilities, `no-new-privileges` and
+  [proxy settings](#proxy-settings) as a run's container, and no time limit.
+
+These are defaults, and your [Docker options](#docker-options) win over them.
 
 <details>
 <summary><strong>Running and stopping a server, and its exit codes</strong></summary>
@@ -751,29 +754,37 @@ runs nothing.
 
 ## Docker options
 
-athanor starts the test container with its own defaults: 2g of memory, 1024
-processes, Docker's default network, no folder of your machine and six Linux
-capabilities. Any other `docker run` option goes in `dockerOptions`, in the
-repo's configuration or the machine's:
+athanor starts a run or a server with its own defaults: 2g of memory, 1024
+processes, Docker's default network and six Linux capabilities. Any other
+`docker run` option goes in `dockerOptions`, in the repo's configuration or the
+machine's:
 
 ```json
 { "dockerOptions": ["--gpus=all", "--shm-size=1g", "--volume=npm-cache:/root/.npm"] }
 ```
 
-For one run, give it on the command line, once for each option:
+That list covers every run and server. One command or server can have its own,
+such as no network for the tests alone:
+
+```json
+"commands": { "test": { "argv": ["npm", "test"], "dockerOptions": ["--network=none"] } }
+```
+
+For one run or server, give it on the command line, once for each option:
 
 ```sh
 athanor run --docker-option --network=none --docker-option --memory=4g test
+athanor serve --docker-option --cap-add=NET_ADMIN dev
 ```
 
 Write each option in its long form, with `=` before the value. The order is
-athanor's defaults, the repo, the machine, then the command line, and the last
-one wins. Options that Docker lets you repeat, such as `--volume` and `--env`,
-add up. `athanor serve` and the image build take none of them.
+athanor's defaults, the repo's list, the command's or server's own, the machine,
+then the command line, and the last one wins. Options that Docker lets you repeat, such as `--volume` and `--env`,
+add up. The image build takes none of them.
 athanor 0.5.0 and older refuse the `dockerOptions` key.
 
 The machine's ceilings, such as `maxMemory`, don't hold a repo's `--memory`,
-`--cpus` or `--pids-limit`. To give every run one value, set that option in
+`--cpus` or `--pids-limit`. To give every run and server one value, set that option in
 the machine's `dockerOptions`. Where `--memory-swap` is set too, give both:
 Docker refuses a memory above it.
 
@@ -783,11 +794,21 @@ Docker refuses a memory above it.
 - **Folders.** Don't mount one over `$HOME/work` in the container: athanor
   unpacks the snapshot there and commits it with git.
 - **Secrets.** Write `--env=NAME` with no value, and Docker takes it from your
-  shell, so it stays out of the file and the command line. The test and the
+  shell, so it stays out of the file and the command line. The test or server and the
   engine's record of the container still get it.
 
-Seven options break a run or its result, so athanor refuses them: `--name`,
-`--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`.
+In a server:
+
+- **Its files.** A mount on the image's `WORKDIR` takes the place of the
+  read-only working tree, and one on a `writable` folder the place of its volume.
+- **Its port.** `--publish` adds a port to the one on 127.0.0.1. With
+  `--network=host` the server is on its own `port`, `--port` does nothing, and a
+  server that listens on `0.0.0.0` is open to your local network.
+
+Seven options break a run, a server or its result, so athanor refuses them:
+`--name`, `--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`.
+A server also refuses `--attach`, and a network that leaves it no port:
+`--network=none` or `--network=container:<name>`.
 
 ## Machine configuration
 
@@ -817,7 +838,7 @@ for `prune`.
 | `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
 | `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
 | `maxOutputMegabytes` | 1024 | The most file content a copy to `--output` writes. A repo cannot set it. |
-| `dockerOptions` | none | Docker options for every run on this machine: see [Docker options](#docker-options). |
+| `dockerOptions` | none | Docker options for every run and server on this machine: see [Docker options](#docker-options). |
 | `pruneDays` | 30 | The default age for `athanor prune` and daily post-run clean-up. |
 | `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
 
@@ -936,17 +957,12 @@ who can read it.
 
 ## Proxy settings
 
-A test run and the image build get the proxy settings in your Docker client
-configuration, as any container does, so a test behind a proxy can reach the
-network. A password in them reaches the test code and the Dockerfile, and sits
-in the engine's record of the run's container. The test code and the Dockerfile
-are a repo's own code, which is out of scope in
+A test run, a server and the image build get the proxy settings in your Docker
+client configuration, as any container does, so they can reach the network from
+behind a proxy. A password in them reaches the test code, the server and the
+Dockerfile, and sits in the engine's record of the container. All three are a
+repo's own code, which is out of scope in
 [the threat model](docs/threat-model.md#scope).
-
-`athanor serve` sets the ten proxy variables (`HTTP_PROXY`, `http_proxy`,
-`HTTPS_PROXY`, `https_proxy`, `FTP_PROXY`, `ftp_proxy`, `NO_PROXY`, `no_proxy`,
-`ALL_PROXY` and `all_proxy`) to empty in the server's container, so a proxy
-password does not reach the server. That also blanks a value the image's own `ENV` gives them.
 
 ## Secrets
 
@@ -969,15 +985,14 @@ party's, in the threat model's [Scope](docs/threat-model.md#scope); the threat m
 full class.
 
 - **A repo you don't trust.** athanor is not a sandbox: it keeps parallel
-  runs from colliding, and does not contain a hostile repo. The image build
-  and the test run both have the network and your Docker client's
+  runs from colliding, and does not contain a hostile repo. The image build,
+  the test run and a server all have the network and your Docker client's
   proxy settings, passwords included. A test that forgets to fake a service can
   reach the real one, as it can on your machine, and a hijacked package can
   send your snapshot out. A test can also reach services on your machine and
   your local network. The tests run as root unless the
-  Dockerfile names another user, and keep six Linux capabilities. The repo's
-  `dockerOptions` can give them more: a folder of your machine, or a value from
-  your environment. Everything
+  Dockerfile names another user. The repo's `dockerOptions` can give a test or a
+  server a folder of your machine, or a value from your environment. Everything
   tracked under `context`, a file added with `git add -N` included, reaches
   that build. On Windows, and on any system when your PATH holds a relative
   entry such as `.`, a program file in the repo, or in the folder you run
@@ -1035,7 +1050,7 @@ full class.
   athanor listens beside it, and that program's clients on 127.0.0.1 reach
   athanor instead. Stop or move such a program. Out of scope: the machine, in
   the threat model's [Scope](docs/threat-model.md#scope).
-- **A server's or a run's port.** A port that `--publish` opens with no address is open to your local network while the test runs. `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's or a run's port on the network"; a program or account on this machine is the machine's, out of scope.
+- **A server's or a run's port.** A port that `--publish` opens with no address, or that a test or a server opens on every address with `--network=host`, is open to your local network while it runs. By default `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's or a run's port on the network"; a program or account on this machine is the machine's, out of scope.
 - **Other programs on your machine.** Any program on the machine can block
   runs, read or fake what `status` shows about slot holders, and, with the
   privilege to impersonate clients, act as you on a slot connection. Don't

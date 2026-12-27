@@ -94,10 +94,9 @@
   One table says which keys a repo may set and which only the machine may set.
 - **Container settings.** What reaches the container, worked out from the run
   configuration, the slot, the image tag and the test command: the
-  `docker run` options, the boot script and the command after it. They hold
-  the rules of ADR 0016 and ADR 0046, which cover the test run and not the
-  image build: Docker's default bridge network, no new privileges, no mounts,
-  only six capabilities (`--cap-drop ALL`, then six `--cap-add`).
+  `docker run` options, the boot script and the command after it. The
+  defaults are Docker's default bridge network, no new privileges, no mounts and
+  six capabilities (ADR 0016, ADR 0046).
   athanor sets no environment variable but `ATHANOR_GRACE_LIMIT`; the Docker
   client adds its own proxy settings. The user's Docker options come after
   these defaults and win over them (ADR 0051).

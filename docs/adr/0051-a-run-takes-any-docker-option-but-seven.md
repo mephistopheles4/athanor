@@ -1,6 +1,6 @@
 # 0051. A run takes any Docker option but seven
 
-Date: 2026-12-27 · Status: accepted, on the owner's merge · Supersedes in part: 0016 (the fixed option list) and 0046 ("no switch") · Extends: 0009, 0023, 0033 · Source: ATH-45, the owner's words of 2026-10-23 and 2026-12-27, the second relayed by the lead session
+Date: 2026-12-27 · Status: accepted, superseded in part by 0052 · Supersedes in part: 0016 (the fixed option list) and 0046 ("no switch") · Extends: 0009, 0023, 0033 · Source: ATH-45, the owner's words of 2026-10-23 and 2026-12-27, the second relayed by the lead session
 
 The test container keeps test runs under control: limits, a queue and a clean
 copy of the work, so that runs don't crash the machine or each other. It is not

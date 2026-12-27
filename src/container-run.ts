@@ -9,7 +9,7 @@ import type { Scratch } from './git.js';
 import { readExit, removeContainer } from './docker.js';
 import type { DockerCommand } from './docker.js';
 import { start, feed } from './proc.js';
-import { MARKER, WORK_PREFIX } from './container-settings.js';
+import { MARKER, WORK_PREFIX, optionHint } from './container-settings.js';
 import type { Container } from './container-settings.js';
 
 // busy: the run gave up waiting for a slot, and nothing ran (docs/spec/04-claims-machine.md).
@@ -135,7 +135,7 @@ export async function runContainer(o: ContainerRun): Promise<Handed> {
   // A docker run that fails at once, as on an option Docker doesn't know, also
   // breaks the archive's pipe, so it is told apart first.
   const dockerFailed = !filter.seen && c.code === 125;
-  const hint = !filter.seen && optionNames.length > 0 ? ` One of the Docker options in use (${optionNames.join(', ')}) may be the cause.` : '';
+  const hint = filter.seen ? '' : optionHint(optionNames);
   if (a.code !== 0 && !dockerFailed) {
     return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `git archive of the snapshot failed (exit ${a.code}), so the test did not run on the whole snapshot.${hint}`, next: 'Read git\'s message above, fix what it names, then run again.' });
   }

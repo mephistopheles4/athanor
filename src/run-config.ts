@@ -6,9 +6,10 @@ import { readFileSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { join, isAbsolute, dirname } from 'node:path';
 import { AthanorError } from './errors.js';
 import { insideRepo, insideConfigFolder, isUnder } from './paths.js';
-import { checkOutputs, showName } from './copy-out.js';
+import { checkOutputs, showName, showTyped } from './copy-out.js';
 import { MAC_MOST_LOCKS } from './slots.js';
-import { checkDockerOptions, joinDockerOptions } from './container-settings.js';
+import { BREAKS_A_RUN, checkDockerOptions, isNetwork, joinDockerOptions } from './container-settings.js';
+import { BREAKS_A_SERVER, portlessNetwork } from './serve-settings.js';
 
 export const DEFAULTS = Object.freeze({
   maxRuns: 2,
@@ -149,6 +150,7 @@ interface CommandObject {
   cpus?: number;
   timeoutMinutes?: number;
   processes?: number;
+  dockerOptions?: string[];
   base?: string;
 }
 
@@ -161,10 +163,11 @@ interface ServerObject {
   memory?: string;
   cpus?: number;
   processes?: number;
+  dockerOptions?: string[];
 }
 
-const SERVER_KEYS = ['argv', 'port', 'writable', 'memory', 'cpus', 'processes'];
-const COMMAND_KEYS =['argv', 'args', 'outputs', 'memory', 'cpus', 'timeoutMinutes', 'processes', 'base'];
+const SERVER_KEYS = ['argv', 'port', 'writable', 'memory', 'cpus', 'processes', 'dockerOptions'];
+const COMMAND_KEYS =['argv', 'args', 'outputs', 'memory', 'cpus', 'timeoutMinutes', 'processes', 'dockerOptions', 'base'];
 
 // Why a base name is refused before git sees it, or null when it may go on to
 // be resolved (ADR 0032). It must read as one plain ref name: never an option
@@ -220,7 +223,7 @@ export interface RunConfig {
   dockerfileAsSet: string;
   // The argument array that runs: the command's argv, then the caller's arguments.
   command: string[];
-  // The Docker options of the repo, the machine and the command line, joined (ADR 0051).
+  // Every place's Docker options, joined (ADR 0051, ADR 0052).
   dockerOptions: string[];
   limits: Limits;
   timeLimitSeconds: number;
@@ -526,7 +529,7 @@ function checkCommand(rawName: string, command: unknown, place: string, lead: st
     const problem = checkOutputs(command.outputs);
     if (problem) throw new AthanorError(`In ${place}, commands.${name}.outputs ${problem}.`, 'Fix the outputs list, then run again.');
   }
-  for (const k of ['memory', 'cpus', 'timeoutMinutes', 'processes'] as const) {
+  for (const k of ['memory', 'cpus', 'timeoutMinutes', 'processes', 'dockerOptions'] as const) {
     const check = checkOf(k);
     if (check && command[k] !== undefined && !check.ok(command[k])) {
       throw new AthanorError(`In ${place}, commands.${name}.${k} ${check.rule}.`, `Fix ${k} on that command, then run again.`);
@@ -678,7 +681,7 @@ function checkServer(rawName: string, server: unknown, place: string, lead: stri
       throw new AthanorError(`In ${place}, servers.${name}.writable must not hold a comma: the mount cannot carry one.`, 'Rename the folder, or remove it from the list.');
     }
   }
-  for (const k of ['memory', 'cpus', 'processes'] as const) {
+  for (const k of ['memory', 'cpus', 'processes', 'dockerOptions'] as const) {
     const check = checkOf(k);
     if (check && server[k] !== undefined && !check.ok(server[k])) {
       throw new AthanorError(`In ${place}, servers.${name}.${k} ${check.rule}.`, `Fix ${k} on that server, then run again.`);
@@ -703,25 +706,50 @@ export interface ServerConfig {
   writable: string[];
   limits: Pick<Limits, 'memory' | 'cpus' | 'processes'>;
   docker: RunConfig['docker'];
+  // Every place's Docker options, in the order that lets the last one win.
+  dockerOptions: string[];
   // The server names, for messages.
   names: string[];
 }
 
-export function resolveServerConfig(root: string, machine: MachineConfig, name: string, configuration: Configuration = loadConfiguration(root)): ServerConfig {
+// The Docker options of the repo, its command's or server's own entry, the
+// machine and the command line, checked and joined.
+function dockerOptionsOf(what: 'run' | 'server', repo: Configuration, own: { key: string; options?: string[] }, machine: MachineConfig, line: string[] = []): string[] {
+  const breaks = what === 'run' ? BREAKS_A_RUN : BREAKS_A_SERVER;
+  return joinDockerOptions([
+    checkDockerOptions(repo.values.dockerOptions ?? [], repo.place, what, breaks),
+    checkDockerOptions(own.options ?? [], `${own.key} in ${repo.place}`, what, breaks),
+    checkDockerOptions(machine.values.dockerOptions ?? [], `the machine configuration file ${machine.file}`, what, breaks),
+    checkDockerOptions(line, 'the command line', what, breaks),
+  ]);
+}
+
+export function resolveServerConfig(root: string, machine: MachineConfig, name: string, configuration: Configuration = loadConfiguration(root), lineOptions: string[] = []): ServerConfig {
   const { source: repoSource, values: repo, place: where } = configuration;
   const servers = repo.servers ?? {};
   if (!Object.hasOwn(servers, name)) {
     const names = Object.keys(servers).map(showName);
     throw new AthanorError(
-      `There is no server named "${showName(name)}" in ${where}. ${names.length > 0 ? `Its servers are: ${names.join(', ')}.` : 'It declares no servers.'}`,
+      `There is no server named "${showTyped(name)}" in ${where}. ${names.length > 0 ? `Its servers are: ${names.join(', ')}.` : 'It declares no servers.'}`,
       names.length > 0 ? 'Give one of those names.' : 'Add a "servers" key, as the README shows.',
     );
   }
   const own = servers[name] as ServerObject;
   const build = resolveBuild(root, configuration);
   const { limits } = resolveLimits(['memory', 'cpus', 'processes'], machine, repo, repoSource, { values: own as Partial<Record<LimitKey, unknown>>, label: `servers.${showName(name)}` }, where);
+  const dockerOptions = dockerOptionsOf('server', configuration, { key: `servers.${showName(name)}`, options: own.dockerOptions }, machine, lineOptions);
+  const portless = portlessNetwork(dockerOptions);
+  if (portless !== undefined) {
+    // The machine's network wins over the entry's, and the command line's over both.
+    const forOneStart = `athanor serve ${showName(name)} --docker-option --network=bridge`;
+    const next = lineOptions.some(isNetwork) ? `Give a network with a port instead: ${forOneStart}.`
+      : machine.values.dockerOptions?.some(isNetwork) ? `Give another for one start: ${forOneStart}. Or change "dockerOptions" in ${machine.file}.`
+      : `Set "dockerOptions": ["--network=bridge"] on servers.${showName(name)} in ${where}, or give it for one start: ${forOneStart}.`;
+    throw new AthanorError(`The Docker option --network=${showName(portless)} would break the server: Docker publishes no port on that network, so nothing could reach the server.`, next);
+  }
   return {
     build,
+    dockerOptions,
     dockerfileAsSet: shownDockerfile(repo.dockerfile),
     argv: own.argv,
     port: own.port,
@@ -743,9 +771,6 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   const build = resolveBuild(root, configuration);
 
-  // A word that is no known name, without what follows its "=": after a mistyped
-  // --docker-option --env NAME=value, that can be a secret.
-  const showTyped = (word: string): string => showName(word.includes('=') ? `${word.split('=', 1)[0]}=...` : word);
   const commandName = request.name ?? 'test';
   // Own keys only, so a name such as "constructor" is not found on the prototype.
   const entry = request.command === undefined && Object.hasOwn(repo.commands, commandName) ? repo.commands[commandName] : undefined;
@@ -792,11 +817,7 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   const { limits, picked } = resolveLimits(['memory', 'cpus', 'timeoutMinutes', 'processes'], machine, repo, repoSource, own === undefined ? undefined : { values: own, label: `commands.${shownName}` }, where) as { limits: Limits; picked: Record<LimitKey, Picked> };
 
-  const dockerOptions = joinDockerOptions([
-    checkDockerOptions(repo.dockerOptions ?? [], where),
-    checkDockerOptions(machine.values.dockerOptions ?? [], placeOf(machineSource)),
-    checkDockerOptions(request.dockerOptions ?? [], 'the command line'),
-  ]);
+  const dockerOptions = dockerOptionsOf('run', configuration, { key: `commands.${shownName}`, options: own?.dockerOptions }, machine, request.dockerOptions);
 
   return {
     build,

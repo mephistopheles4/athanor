@@ -23,14 +23,12 @@ The owner relies on these limits:
   owner's own machine.
   [ADR 0033](../adr/0033-athanor-isolates-parallel-runs-not-a-hostile-repo.md) ·
   [ADR 0038](../adr/0038-guards-against-the-owners-own-machine-are-cut.md)
-- **athanor gives the test container nothing from the host** but the snapshot
-  on stdin and `ATHANOR_GRACE_LIMIT`: no mount, socket or host environment
-  value. The container has Docker's default bridge network, so a test can
+- **The container gives control over a run, not protection from it.** It gets
+  the snapshot on stdin and `ATHANOR_GRACE_LIMIT`, and Docker's default bridge
+  network, so a test can
   reach the internet, this machine, its local network and other containers
-  there. It drops every
-  capability and adds back six, so a capability a later Docker adds never
-  arrives. These are defaults: the repo, the machine and the command line can
-  give any Docker option but seven that break a run.
+  there, and six capabilities. These are defaults: the repo, the machine and the
+  command line can give a run or a server any Docker option but those that break it.
   [ADR 0051](../adr/0051-a-run-takes-any-docker-option-but-seven.md) ·
   [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md) ·
   [ADR 0046](../adr/0046-a-test-run-has-the-network.md)
@@ -92,7 +90,8 @@ The owner relies on these limits:
   then.
   [ADR 0021](../adr/0021-docker-off-this-machine-refused-by-default.md) ·
   [ADR 0013](../adr/0013-plain-tcp-refused-by-default.md)
-- **A server reads the tree and writes only its volumes.** `serve` runs in the
+- **A server reads the tree and writes only its volumes**, unless a Docker
+  option mounts over them. `serve` runs in the
   foreground, mounts the working tree read-only, publishes one port on
   127.0.0.1, and holds a server lock instead of a slot, so it never makes a
   test wait.

@@ -34,6 +34,7 @@ test('E1 Config: servers and maxServers are read and checked before any Docker c
     { name: 'repeated writable', servers: { dev: { ...server, writable: ['a', 'a'] } }, says: /servers\.dev\.writable/ },
     { name: 'writable inside another', servers: { dev: { ...server, writable: ['a', 'a/b'] } }, says: /servers\.dev\.writable/ },
     { name: 'timeoutMinutes', servers: { dev: { ...server, timeoutMinutes: 5 } }, says: /servers\.dev\.timeoutMinutes/ },
+    { name: 'dockerOptions not strings', servers: { dev: { ...server, dockerOptions: '--tty' } }, says: /servers\.dev\.dockerOptions must be a list/ },
     { name: 'args', servers: { dev: { ...server, args: true } }, says: /servers\.dev\.args/ },
     { name: 'a name under both keys', servers: { test: server }, says: /commands\.test.*servers\.test|servers\.test.*commands\.test/ },
   ];
@@ -139,11 +140,9 @@ function serveIn(t: TestContext, repo: string, docker: Fake, extra: Partial<Serv
 const serverRuns = (docker: Fake) => callsOf(docker.calls(), 'run').filter((c) => c.args.some((a) => a.startsWith('athanor.server=')));
 const containerFiles = (docker: Fake) => readdirSync(join(docker.dir, 'containers'));
 const caps = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETUID', 'SETGID'];
-const proxies = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'FTP_PROXY', 'ftp_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy'];
 const limitsAndControls = (memory: string) => [
   '--memory', memory, '--memory-swap', memory, '--pids-limit', '1024',
   '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', ...caps.flatMap((c) => ['--cap-add', c]),
-  ...proxies.flatMap((n) => ['-e', `${n}=`]),
 ];
 
 test('E2 Arguments: the docker run call is exactly the settings list, and the boot script is the fixed text', async (t) => {
@@ -162,13 +161,13 @@ test('E2 Arguments: the docker run call is exactly the settings list, and the bo
     const tag = call!.args.find((a) => /^athanor:[0-9a-f]{32}$/.test(a))!;
     const expected = [
       'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
-      '--name', `${run.prefix}-server-${lock}`, '--label', `athanor.server=${lock}`, '--network', 'bridge',
+      '--name', `${run.prefix}-server-${lock}`, '--network', 'bridge',
       '-p', hostPort === undefined ? '127.0.0.1::3000' : '127.0.0.1:5000:3000',
       '--mount', `type=bind,src=${repo},dst=/home/node/work,readonly`,
       '--mount', 'type=volume,dst=/home/node/work/node_modules',
       '--mount', 'type=volume,dst=/home/node/work/cache',
       '-w', '/home/node/work',
-      ...limitsAndControls('1g'),
+      ...limitsAndControls('1g'), '--label', `athanor.server=${lock}`,
       tag, 'sh', '-c', ['exec 3<&0', '( cat <&3 >/dev/null; kill -TERM -1; sleep 5; kill -KILL -1 ) &', 'echo athanor-boot-ok >&2', 'exec "$@" </dev/null 3<&-'].join('\n'),
       'athanor', 'node', 'server.js',
     ];
@@ -180,6 +179,116 @@ test('E2 Arguments: the docker run call is exactly the settings list, and the bo
     if (hostPort !== undefined) assert.equal(run.serving()!.port, hostPort);
     run.abort();
     assert.equal((await run.result).outcome, 'stopped');
+  }
+});
+
+// The docker run arguments a server gets, from its options to its image, with these Docker options in each place.
+async function serverArgs(t: TestContext, places: { repo?: string[]; own?: string[]; machine?: string[]; line?: string[] }, extra: { writable?: string[]; port?: number; portAnswer?: string } = {}) {
+  const home = isolate(t);
+  if (places.machine) writeFileSync(join(home, 'config.json'), JSON.stringify({ dockerOptions: places.machine }));
+  const dev = { ...devServer, ...(extra.writable ? { writable: extra.writable } : {}), ...(places.own ? { dockerOptions: places.own } : {}) };
+  const repo = makeRepo(t, { athanor: { ...withServers({ dev }), ...(places.repo ? { dockerOptions: places.repo } : {}) }, files: { 'node_modules/.keep': '', 'cache/.keep': '' } });
+  const docker = fake(t, extra.portAnswer === undefined ? {} : { portAnswer: extra.portAnswer });
+  const run = serveIn(t, repo, docker, { ...(places.line ? { dockerOptions: places.line } : {}), ...(extra.port === undefined ? {} : { port: extra.port }) });
+  await run.ready;
+  const serving = run.serving();
+  run.abort();
+  const result = await comes('the serve to end', run.result);
+  assert.ok(serving, JSON.stringify(result));
+  const args = serverRuns(docker)[0]!.args;
+  const check = callsOf(docker.calls(), 'run').find((c) => c.args.includes('--entrypoint'));
+  return { args: args.slice(0, args.findIndex((a) => a.startsWith('athanor:'))), serving, check: check?.args };
+}
+const after = (args: string[], name: string) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : []));
+
+test('E13 Docker options reach a server after its defaults: the repo, the server\'s entry, the machine, then the command line', async (t) => {
+  const { args } = await serverArgs(t, {
+    repo: ['--pids-limit=40', '--network=none', '--label=athanor.server=9'], own: ['--pids-limit=50', '--network=mine'],
+    machine: ['--pids-limit=60'], line: ['--pids-limit=70', '--memory=3g', '--cap-drop=KILL'],
+  });
+  const at = args.indexOf('--pids-limit=40');
+  assert.deepEqual(args.slice(at, -1), ['--pids-limit=40', '--label=athanor.server=9', '--pids-limit=50', '--network=mine', '--pids-limit=60', '--pids-limit=70', '--memory=3g', '--cap-drop=KILL', '--label']);
+  assert.match(args.at(-1)!, /^athanor\.server=[12]$/, 'athanor\'s label comes last');
+  assert.ok(!args.includes('--network'), 'the default network steps aside');
+  assert.deepEqual(after(args, '--memory-swap'), ['3g']);
+  assert.ok(!after(args, '--cap-add').includes('KILL'));
+});
+
+test('E14 An option that breaks a server is refused before any Docker call, with where it was set and what to do', async (t) => {
+  const refuse = async (places: { repo?: string[]; own?: string[]; machine?: string[]; line?: string[] }) => {
+    const home = isolate(t);
+    if (places.machine) writeFileSync(join(home, 'config.json'), JSON.stringify({ dockerOptions: places.machine }));
+    const dev = { ...devServer, ...(places.own ? { dockerOptions: places.own } : {}) };
+    const repo = makeRepo(t, { athanor: { ...withServers({ dev }), ...(places.repo ? { dockerOptions: places.repo } : {}) } });
+    const docker = fake(t);
+    const result = await comes('the serve to end', serveIn(t, repo, docker, places.line ? { dockerOptions: places.line } : {}).result);
+    assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
+    assert.equal(docker.calls().length, 0);
+    return result;
+  };
+  for (const option of ['--name=x', '--detach', '--attach=stdout', '--interactive=false', '--tty', '--rm', '--restart=always', '--pid=host']) {
+    const name = option.split('=')[0]!;
+    const result = await refuse({ own: [option] });
+    assert.match(result.message!, new RegExp(`${name} in servers\\.dev in .*package\\.json.* would break the server: `));
+    assert.match(result.next!, new RegExp(`Remove ${name} from servers\\.dev in `));
+  }
+  assert.match((await refuse({ line: ['-v'] })).message!, /long form/);
+  for (const network of ['none', 'container:db', 'name=none']) {
+    const result = await refuse({ repo: [`--network=${network}`] });
+    assert.match(result.message!, new RegExp(`--network=${network.replace('name=', '')} would break the server`));
+    assert.match(result.next!, /"dockerOptions": \["--network=bridge"\] on servers\.dev in .*, or .*athanor serve dev --docker-option --network=bridge/);
+  }
+  assert.match((await refuse({ machine: ['--net=none'] })).next!, /^Give another for one start: athanor serve dev --docker-option --network=bridge\. Or change "dockerOptions" in .*config\.json/);
+  assert.match((await refuse({ line: ['--network=none'] })).next!, /^Give a network with a port instead: athanor serve dev --docker-option --network=bridge/);
+});
+
+test('E15 A person\'s own mount, port, network or user takes the place of athanor\'s', async (t) => {
+  const work = '/home/node/work';
+  await t.test('a mount on the working folder replaces the tree, and one on a writable folder its volume', async (t) => {
+    for (const tree of [`--volume=C:/src:${work}/:rw`, `--mount=type=bind,src=/src,target=${work}`, `--mount=type=bind,src=/src,dst=${work}/./`]) {
+      const { args, check } = await serverArgs(t, { line: [tree, `--volume=deps:${work}/node_modules`] }, { writable: ['node_modules', 'cache'] });
+      assert.deepEqual(after(args, '--mount'), [`type=volume,dst=${work}/cache`]);
+      assert.deepEqual(check!.filter((a) => a.startsWith(work)), [`${work}/cache`], 'only a folder athanor makes is checked');
+    }
+  });
+  await t.test('a --tmpfs on a writable folder replaces its volume', async (t) => {
+    const { args, check } = await serverArgs(t, { line: [`--tmpfs=${work}/cache:size=64m`] }, { writable: ['cache'] });
+    assert.equal(after(args, '--mount').length, 1);
+    assert.equal(check, undefined);
+  });
+  await t.test('a mount elsewhere, from a source of the same name, leaves both', async (t) => {
+    const { args } = await serverArgs(t, { line: [`--volume=${work}:/data`] }, { writable: ['cache'] });
+    assert.equal(after(args, '--mount').length, 2);
+  });
+  await t.test('a published port joins athanor\'s, and the 127.0.0.1 one is reported', async (t) => {
+    const { args, serving } = await serverArgs(t, { line: ['--publish=3000:3000'] }, { portAnswer: '0.0.0.0:3000\n[::]:3000\n127.0.0.1:41234' });
+    assert.deepEqual(after(args, '-p'), ['127.0.0.1::3000']);
+    assert.equal(serving.url, 'http://127.0.0.1:41234/');
+  });
+  await t.test('a port published exactly as athanor\'s takes its place, since Docker refuses the two', async (t) => {
+    const { args, serving } = await serverArgs(t, { line: ['--publish=127.0.0.1::3000'] }, { portAnswer: '127.0.0.1:41234' });
+    assert.deepEqual(after(args, '-p'), []);
+    assert.equal(serving.port, 41234);
+  });
+  await t.test('on the host\'s network nothing is published and the server\'s own port is reported', async (t) => {
+    const { args, serving } = await serverArgs(t, { line: ['--net=host'] }, { portAnswer: '', port: 5000 });
+    assert.deepEqual(after(args, '-p'), []);
+    assert.equal(serving.port, 3000);
+  });
+  await t.test('the writable check runs as the user\'s --user, with none of the other options', async (t) => {
+    const { check } = await serverArgs(t, { line: ['--user=root', '--publish=3000:3000'] }, { writable: ['cache'] });
+    assert.ok(check!.includes('--user=root'));
+    assert.ok(!check!.includes('--publish=3000:3000'));
+  });
+});
+
+test('E16 A server that never starts, or has no port, names the Docker options in use without their values', async (t) => {
+  isolate(t);
+  for (const scenario of [{ serve: { runFails: true } }, { serve: { marker: false, exitAfterMs: 50, exitCode: 1 } }, { portNever: true }]) {
+    const result = await serveIn(t, serverRepo(t), fake(t, scenario), { portWaitMs: 300, dockerOptions: ['--env=TOKEN=hush', '--gpus=all'] }).result;
+    assert.equal(result.outcome, 'error');
+    assert.match(result.message!, /One of the Docker options in use \(--env, --gpus\) may be the cause/);
+    assert.doesNotMatch(said(result), /hush/);
   }
 });
 
@@ -234,7 +343,7 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
     assert.deepEqual(containerFiles(docker), []);
   });
   await t.test('a port on 0.0.0.0 ends error 125 and the container is removed', async (t) => {
-    const docker = fake(t, { portAnswer: '0.0.0.0:41234' });
+    const docker = fake(t, { portAnswer: '0.0.0.0:41234\n127.0.0.1:41234' });
     const result = await serveIn(t, repo, docker).result;
     assert.deepEqual([result.outcome, result.exitCode], ['error', 125]);
     assert.match(said(result), /not on 127\.0\.0\.1/);
@@ -253,7 +362,7 @@ test('E5 Ready: serving reports the published port on 127.0.0.1, and a stop ends
     const result = await comes('the serve to end', run.result);
     assert.deepEqual([result.outcome, result.exitCode], ['stopped', 130]);
   });
-  for (const row of [{ name: 'the start marker still comes, so ranMs is reported', serve: {}, ranMs: true }, { name: 'with no start marker, ranMs is left out', serve: { marker: false }, ranMs: false }]) {
+  for (const row of [{ name: 'the start marker still comes, so ranMs is reported', serve: {}, ranMs: true }, { name: 'with no start marker, ranMs is left out', serve: { marker: false }, ranMs: false }, { name: 'the server outlives its stdin, as with --init=false', serve: { outlivesStdin: true }, ranMs: true }]) {
     await t.test(`a signal before Docker has made the container ends serve: ${row.name}`, async (t) => {
       // Docker makes the container only once the test lets it, after the signal.
       const made = join(tempDir(t, 'athanor-hold-'), 'made');

@@ -603,8 +603,9 @@ function serveReal(t: TestContext, repo: string, extra: Partial<ServeOptions> = 
   const controller = new AbortController();
   const prefix = extra.prefix ?? uniquePrefix();
   let serving: Serving | undefined;
+  const stderr = collector();
   const result = serve({
-    cwd: repo, name: 'site', prefix, signal: controller.signal, onServing: (s) => { serving = s; }, ...extra,
+    cwd: repo, name: 'site', prefix, signal: controller.signal, onServing: (s) => { serving = s; }, stderr, ...extra,
   });
   let ended: { outcome: string; message?: string } | undefined;
   void result.then((r) => { ended = r; if (r.image?.tag) builtTags.add(r.image.tag); });
@@ -612,7 +613,7 @@ function serveReal(t: TestContext, repo: string, extra: Partial<ServeOptions> = 
   // Waits until the server is serving. If serve ends first, fails with its message.
   const ready = async (what: string) => {
     await until(what, () => serving || ended);
-    if (!serving) throw new Error(`serve ended before ${what}: ${ended?.outcome}: ${ended?.message}`);
+    if (!serving) throw new Error(`serve ended before ${what}: ${ended?.outcome}: ${ended?.message}; stderr: ${stderr.text()}`);
     return serving;
   };
   return { result, prefix, stop: () => controller.abort(), serving: () => serving, ready };
@@ -705,6 +706,33 @@ test('E11 a writable folder the image lacks, or one root made before USER, is re
       assert.deepEqual(serverContainers(prefix), []);
     });
   }
+});
+
+test('E17 A server with a person\'s own mount, port, user and network', async (t) => {
+  isolate(t);
+  const repo = serveRepo(t);
+  for (const publish of ['127.0.0.1::8080', '127.0.0.1:18080:8080']) {
+    await t.test(`their folder takes the place of the read-only tree, and their port ${publish} is published`, async (t) => {
+      const tree = tempDir(t, 'athanor-tree-');
+      mkdirSync(join(tree, 'cache'));
+      writeFileSync(join(tree, 'page.txt'), 'theirs');
+      const run = serveReal(t, repo, { dockerOptions: [`--volume=${tree}:/home/app/work`, `--publish=${publish}`, '--user=root'] });
+      const { url } = await run.ready('the server');
+      assert.equal((await get(`${url}page.txt`)).text, 'theirs');
+      assert.equal((await get(`${url}cache/result`)).text, 'tree=wrote cache=wrote');
+      assert.ok(existsSync(join(tree, 'tree-probe')));
+      const ports = docker(['port', `${run.prefix}-server-1`, '8080/tcp']).stdout.trim().split('\n');
+      assert.equal(new Set(ports).size, publish === '127.0.0.1::8080' ? 1 : 2, ports.join());
+      run.stop();
+      assert.equal((await run.result).outcome, 'stopped');
+    });
+  }
+  await t.test('on the host\'s network the server answers on its own port', { skip: process.platform !== 'linux' }, async (t) => {
+    const run = serveReal(t, repo, { dockerOptions: ['--network=host'] });
+    const { url } = await run.ready('the server');
+    assert.equal(url, 'http://127.0.0.1:8080/');
+    assert.equal((await get(`${url}page.txt`)).text, 'v1');
+  });
 });
 
 test('E12 After the caller dies: a hard-killed serve leaves nothing after the next serve has started', { skip: process.platform !== 'linux' }, async (t) => {

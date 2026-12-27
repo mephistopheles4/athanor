@@ -6,6 +6,7 @@ import { run, status, prune, serve } from './index.js';
 import type { RunResult, StatusResult, RunStatus, PruneResult, ServeResult, Serving, ConfigFile } from './index.js';
 import type { DockerCommand } from './docker.js';
 import { AthanorError, EXIT } from './errors.js';
+import { showTyped } from './copy-out.js';
 import { lockPort } from './slots.js';
 import type { Kind } from './slots.js';
 import { span } from './runs.js';
@@ -25,6 +26,7 @@ interface CommandHelp {
 
 const JSON_FLAG: Flag = { flag: '--json', does: 'Print the result as JSON on stdout.' };
 const CONFIG_FLAG: Flag = { flag: '--config', value: 'file', does: 'Use this configuration in place of the repo\'s (or set ATHANOR_CONFIG).' };
+const DOCKER_OPTION_FLAG: Flag = { flag: '--docker-option', value: 'option', does: 'Pass this docker run option, such as --gpus=all. Repeatable.' };
 
 // The commands and their flags: what parseArgs accepts and what --help prints.
 const COMMANDS = {
@@ -39,7 +41,7 @@ const COMMANDS = {
       { flag: '--base', value: 'branch', does: 'Carry this branch\'s history, for a check that compares with it.' },
       CONFIG_FLAG,
       { flag: '--max-wait', value: 'minutes', does: 'Give up after this long without a slot (or set ATHANOR_MAX_WAIT).' },
-      { flag: '--docker-option', value: 'option', does: 'Pass this docker run option, such as --gpus=all. Repeatable.' },
+      DOCKER_OPTION_FLAG,
     ],
   },
   status: {
@@ -63,6 +65,7 @@ const COMMANDS = {
       { flag: '--json', does: 'Print one JSON line on stdout for each event.' },
       { flag: '--port', value: 'number', does: 'Publish on this port (default: a free one Docker picks).' },
       CONFIG_FLAG,
+      DOCKER_OPTION_FLAG,
     ],
   },
 } satisfies Record<string, CommandHelp>;
@@ -232,7 +235,7 @@ export function parseArgs(argv: string[]): Parsed {
     if (names.length !== 1) {
       throw new AthanorError(names.length === 0
         ? 'athanor serve needs the name of one server from the configuration.'
-        : `athanor serve takes one server name, but got ${names.length}: ${names.join(', ')}.`,
+        : `athanor serve takes one server name, but got ${names.length}: ${names.map(showTyped).join(', ')}.`,
       'Give one name from the configuration\'s servers, such as athanor serve dev.');
     }
   }
@@ -419,6 +422,7 @@ export async function serveCommand(options: CliOptions, io: ServeIo): Promise<nu
     ...(config !== undefined ? { config } : {}),
     name: options.name as string,
     ...(options.port !== undefined ? { port: options.port } : {}),
+    ...(options.dockerOptions !== undefined ? { dockerOptions: options.dockerOptions } : {}),
     signal: io.signal,
     onProgress: io.say,
     onServing,
@@ -440,7 +444,7 @@ export function serveLine(result: ServeResult, outside = false): string {
   switch (result.outcome) {
     case 'stopped': return `the server was stopped and cleaned up (exit ${result.exitCode}).`;
     case 'exited': return `the server ended on its own (exit ${result.exitCode}).`;
-    case 'memory': return `the memory limit ended the server (exit ${result.exitCode}). Raise memory in ${configurationWords(outside)}, or use less.`;
+    case 'memory': return `the memory limit ended the server (exit ${result.exitCode}). ${raiseMemory(outside)}`;
     default: return `athanor could not serve (exit ${result.exitCode}): ${result.message}`;
   }
 }

@@ -22,14 +22,12 @@ this machine used without `allowRemoteDocker`, or plain tcp used without
 `allowPlainTcp`; something athanor exposes on
 the network beyond what the threat model says; what athanor sends to an engine
 going further than it says, such as a host environment value that no Docker
-option asks for reaching a shared engine's record of a container; or a gap in the release path. A control that
-only keeps runs from colliding, such as no host folder reaching the test
-container unless a Docker option asks for it, is reported privately too if it fails. Records on this machine,
+option asks for reaching a shared engine's record of a container; or a gap in the release path. Records on this machine,
 and what other programs on it can do, are the machine's, out of scope. If in
 doubt, report it privately here anyway.
 
 athanor is for repos you trust to build; a repo's own code is out of scope.
-The image build and the test run both have network access. athanor sends the build context and snapshot
+The image build, the test run and a server all have network access. athanor sends the build context and snapshot
 to the Docker engine and buildx builder you have configured. It refuses one on
 another machine unless the machine configuration sets `allowRemoteDocker`, and
 refuses plain tcp without TLS verification unless it sets `allowPlainTcp`.
