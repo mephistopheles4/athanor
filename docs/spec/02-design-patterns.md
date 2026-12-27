@@ -227,14 +227,16 @@ the repository. Without a base, nothing changes.
 `containerSettings` in
 [`container-settings.ts`](../../src/container-settings.ts) builds every option
 of the test's `docker run`, the boot script and the command, as an allow-list;
-the fast tier compares the whole list. The user's Docker options follow the
+the fast tier compares the whole list. The Docker options of the repo, the command's or
+server's own entry, the machine and the command line follow the
 defaults, all but seven that break a run
 ([ADR 0051](../adr/0051-a-run-takes-any-docker-option-but-seven.md)). It sets no proxy name, so the Docker
 client's own proxy settings reach the test, as they reach any container.
 [`serve-settings.ts`](../../src/serve-settings.ts) does the same for a server
-and its writable check, with the same capabilities. It sets the ten proxy
-names empty from a fixed list, so a name a later Docker client adds gets
-through until the list is updated.
+and its writable check, with the same limits, capabilities and Docker options. A
+mount of the user's on a folder athanor would mount takes its place, since Docker
+refuses two on one folder
+([ADR 0052](../adr/0052-a-server-takes-any-docker-option-but-those-that-break-it.md)).
 `SERVE_BOOT` is fixed text: the `argv` follows as `$@`, and paths go in as
 `--mount` values, so one holding a comma, a double quote or a control
 character is refused.
@@ -250,7 +252,8 @@ before `exec "$@"`; a server's prints the marker only. athanor strips both.
 With no marker the test never started, so the outcome is `error`, exit 125,
 and a test's own 125 after it stays `fail`. Lines after the marker are output.
 After a server's marker, `serve` asks `docker port` for up to 30 seconds,
-removes a container published anywhere but 127.0.0.1, and then reports
+removes a container published anywhere but 127.0.0.1 unless a Docker option
+publishes too, and then reports
 `serving`: the port is published, which does not mean the server listens yet.
 [ADR 0023](../adr/0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md)
 
@@ -398,8 +401,8 @@ endpoint loses its user-info.
 ## A short-lived container asks the image
 
 Before the server starts, a container with no mount and `--network none` runs
-a fixed `sh` loop that prints each writable folder the image's user can't
-write. A volume on a folder the image lacks would start owned by root.
+a fixed `sh` loop that prints each writable folder the server's user can't
+write: the image's user, or the one `--user` names. A volume on a folder the image lacks would start owned by root.
 [ADR 0034](../adr/0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md)
 
 ## Built before every use, with install scripts off

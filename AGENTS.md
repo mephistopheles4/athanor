@@ -24,27 +24,18 @@ decisions are in [docs/adr/](docs/adr/).
   are the owner's decision and sit in ADRs (0017, 0021, 0023, 0038, 0050). Among them, a
   form that ran something other than what it named may be fixed without a
   bump (ADR 0023).
-- **athanor gives `athanor run`'s test container the snapshot, `ATHANOR_GRACE_LIMIT` and the network, and nothing else from the host, unless Docker options say otherwise.**
-  `dockerOptions` in the repo's or the machine's configuration and `--docker-option` win over these defaults, all but seven that break a run (ADR 0051). The defaults:
-  `--network bridge` (ADR 0046), and no `-v`, `--mount` or `--privileged` (ADR 0016). The container drops every capability
-  with `--cap-drop ALL` and gets six back with `--cap-add`: `CHOWN`,
-  `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETUID` and `SETGID`. The only
-  `-e` is `ATHANOR_GRACE_LIMIT`, and never a bare `-e NAME`, which would copy the host's value in. The boot script also prints one line,
-  `athanor-work <path>`, on stderr before the marker (ADR 0023); the run strips it. With a base, the base's history rides in the snapshot's own stream, and one of two fixed base boot scripts replaces only the boot script's git block (ADR 0032).
-- **`athanor serve`'s container is its own, in `src/serve-settings.ts`** (ADR 0034).
-  `src/container-settings.ts` does not change for it. It gets the working tree as
-  `--mount type=bind,...,readonly` at the image's `WORKDIR`, one
-  `--mount type=volume,dst=<WORKDIR>/<path>` for each `writable` folder, `--network bridge`
-  and one `-p 127.0.0.1::<port>` (or `-p 127.0.0.1:<host port>:<port>`), and no
-  `ATHANOR_GRACE_LIMIT`. It keeps `--cap-drop ALL` with the same six `--cap-add`,
-  `--security-opt no-new-privileges` and the limits. It sets the ten proxy names empty, to
-  block a value the Docker CLI would otherwise add: `HTTP_PROXY`, `http_proxy`, `HTTPS_PROXY`, `https_proxy`, `FTP_PROXY`, `ftp_proxy`, `NO_PROXY`, `no_proxy`, `ALL_PROXY` and `all_proxy`, each
-  written `-e NAME=` and never `-e NAME`. It has no other `-e`, no `-v`, no `--privileged` and no host network.
-  `SERVE_BOOT` is fixed text; nothing is interpolated into it. The published
-  address must be 127.0.0.1, and `serve` refuses an engine off this machine, even
-  with `allowRemoteDocker`. A second, short-lived container checks that each
-  `writable` folder is a folder the image's user can write: no mount,
-  `--network none`, the same caps and limits, and the same ten empty proxy names.
+- **The container gives control over a run, not protection from it.** athanor's
+  `docker run` options are defaults, in `src/container-settings.ts` for a run and
+  `src/serve-settings.ts` for a server. The user's Docker options win over them,
+  all but those that break a run or a server (ADR 0051, ADR 0052). athanor
+  itself never writes a bare `-e NAME`, which would copy the host's value in.
+- **The boot scripts are fixed text.** Nothing is interpolated into one. A run's
+  prints one line, `athanor-work <path>`, on stderr before the marker (ADR 0023);
+  the run strips it. With a base, the base's history rides in the snapshot's own
+  stream, and one of two fixed base boot scripts replaces only the boot script's
+  git block (ADR 0032).
+- **`athanor serve` publishes its own port on 127.0.0.1**, and refuses an engine
+  off this machine, even with `allowRemoteDocker` (ADR 0034).
 - **The archive step carries the tree as committed.** Every `git archive` runs
   in athanor's own git folder, with `-filter` on every path and pinned line
   endings, global attributes file and file modes. That folder's `git init` and every

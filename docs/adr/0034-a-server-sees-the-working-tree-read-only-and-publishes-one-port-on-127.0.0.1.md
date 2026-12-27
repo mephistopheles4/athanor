@@ -1,6 +1,6 @@
 # 0034. A server sees the working tree read-only and publishes one port on 127.0.0.1
 
-Date: 2026-11-07 · Status: accepted · Extends: 0004, 0016, 0021 · Source: spec revision 2 on issue 35 (S1, S2, S8), with the owner's answers q1 to q4
+Date: 2026-11-07 · Status: accepted, superseded in part by 0052 · Extends: 0004, 0016, 0021 · Source: spec revision 2 on issue 35 (S1, S2, S8), with the owner's answers q1 to q4
 
 `athanor run` can't serve a dev server. Its container has `--network none`,
 sees a snapshot taken once, and ends with a pass or a fail. The owner wants an

@@ -82,7 +82,7 @@ export const BOOT_BASE_SHA256 = [...UNPACK, ...baseCommit('git init -q --object-
 
 // The Docker options a run refuses, because athanor's own handling of the
 // container breaks with them (ADR 0051), and how each breaks it.
-const BREAKS_A_RUN: Record<string, string> = {
+export const BREAKS_A_RUN: Record<string, string> = {
   '--name': 'athanor stops, reads and removes the container by the name it gives it',
   '--detach': 'athanor sends your work and reads the test output over the attached container',
   '--interactive': 'athanor sends your work in on the container\'s stdin, and sets this itself',
@@ -97,20 +97,21 @@ export const optionName = (option: string): string => option.split('=', 1)[0] as
 // One place's Docker options, checked: each is one option in long form, so none
 // can be read as the image. One given without the value it needs still takes
 // the next argument as its value, since athanor doesn't know which need one.
-export function checkDockerOptions(options: string[], place: string): string[] {
+// `breaks` holds the options that break `what`, a run or a server, and how.
+export function checkDockerOptions(options: string[], place: string, what: 'run' | 'server', breaks: Record<string, string>): string[] {
   for (const option of options) {
     const name = optionName(option);
     if (!/^--[a-z][a-z0-9-]*$/.test(name)) {
       throw new AthanorError(`The Docker option "${showName(name)}" in ${place} is not in the long form athanor takes.`, 'Write one option in each entry, in its long form with = before any value, such as --volume=cache:/cache.');
     }
-    if (Object.hasOwn(BREAKS_A_RUN, name)) {
-      throw new AthanorError(`The Docker option ${name} in ${place} would break the run: ${BREAKS_A_RUN[name]}.`, `Remove ${name} from ${place}, then run again.`);
+    if (Object.hasOwn(breaks, name)) {
+      throw new AthanorError(`The Docker option ${name} in ${place} would break the ${what}: ${breaks[name]}.`, `Remove ${name} from ${place}, then run again.`);
     }
   }
   return options;
 }
 
-const isNetwork = (option: string): boolean => ['--network', '--net'].includes(optionName(option));
+export const isNetwork = (option: string): boolean => ['--network', '--net'].includes(optionName(option));
 
 // Every place's Docker options in one list, a later place winning over an
 // earlier one. Docker keeps the last value of an option, but refuses two kinds
@@ -119,6 +120,33 @@ export function joinDockerOptions(places: string[][]): string[] {
   const last = places.findLastIndex((options) => options.some(isNetwork));
   return places.flatMap((options, i) => (i < last ? options.filter((o) => !isNetwork(o)) : options));
 }
+
+// The names of the user's Docker options, for a message; a value can be a secret.
+export const optionNames = (options: string[]): string[] => [...new Set(options.map(optionName))];
+
+// What a message adds when a container never started its command.
+export const optionHint = (names: string[]): string => (names.length > 0 ? ` One of the Docker options in use (${names.join(', ')}) may be the cause.` : '');
+
+// The limits and controls a run's and a server's container start with, then
+// the user's own Docker options, which win over them (ADR 0051).
+export function limitsThenOwn(limits: Pick<Limits, 'memory' | 'cpus' | 'processes'>, own: string[]): string[] {
+  const valuesOf = (option: string): string[] => own.filter((o) => o.startsWith(`${option}=`)).map((o) => o.slice(option.length + 1));
+  // Docker refuses a memory above the swap value, so the swap follows it, and
+  // adds back a capability that is both dropped and added, so a drop is left out here.
+  const swap = valuesOf('--memory').at(-1) ?? limits.memory;
+  const dropped = valuesOf('--cap-drop').map((c) => c.toUpperCase().replace(/^CAP_/, ''));
+  const kept = dropped.includes('ALL') ? [] : KEPT_CAPABILITIES.filter((c) => !dropped.includes(c));
+  return [
+    '--memory', limits.memory, '--memory-swap', swap,
+    ...(limits.cpus !== undefined ? ['--cpus', String(limits.cpus)] : []), '--pids-limit', String(limits.processes),
+    '--security-opt', 'no-new-privileges',
+    '--cap-drop', 'ALL', ...kept.flatMap((c) => ['--cap-add', c]),
+    ...own,
+  ];
+}
+
+// Docker's default network, left out when the user names one.
+export const networkArgs = (own: string[]): string[] => (own.some(isNetwork) ? [] : ['--network', 'bridge']);
 
 export interface ContainerRequest {
   // The resolved limits, and the time limit with the grace the in-container
@@ -164,7 +192,6 @@ function labelArgs(l: RunLabels | undefined): string[] {
 export interface Container {
   name: string;
   args: string[];
-  // The names of the user's Docker options, for a message; a value can be a secret.
   optionNames: string[];
 }
 
@@ -173,28 +200,18 @@ export function containerSettings(r: ContainerRequest): Container {
   const name = `${r.prefix}-slot-${r.slot}`;
   const graceLimit = Math.ceil(r.timeLimitSeconds + r.graceSeconds);
   const own = r.dockerOptions;
-  const valuesOf = (option: string): string[] => own.filter((o) => o.startsWith(`${option}=`)).map((o) => o.slice(option.length + 1));
-  // Docker refuses a memory above the swap value, so the swap follows it, and
-  // adds back a capability that is both dropped and added, so a drop is left out here.
-  const swap = valuesOf('--memory').at(-1) ?? r.limits.memory;
-  const dropped = valuesOf('--cap-drop').map((c) => c.toUpperCase().replace(/^CAP_/, ''));
-  const kept = dropped.includes('ALL') ? [] : KEPT_CAPABILITIES.filter((c) => !dropped.includes(c));
   // The labels and the grace limit come after the user's options, so a value
   // given for one of them there does not replace it.
   const args = [
     'run', '-i', '--init', '--pull', 'never', '--log-driver', 'none',
     '--name', name,
-    ...(own.some(isNetwork) ? [] : ['--network', 'bridge']),
-    '--memory', r.limits.memory, '--memory-swap', swap,
-    ...(r.limits.cpus !== undefined ? ['--cpus', String(r.limits.cpus)] : []), '--pids-limit', String(r.limits.processes),
-    '--security-opt', 'no-new-privileges',
-    '--cap-drop', 'ALL', ...kept.flatMap((c) => ['--cap-add', c]),
-    ...own,
+    ...networkArgs(own),
+    ...limitsThenOwn(r.limits, own),
     '-e', `ATHANOR_GRACE_LIMIT=${graceLimit}`,
     '--label', `athanor.slot=${r.slot}`, ...labelArgs(r.labels),
     r.tag, 'sh', '-c', bootFor(r.baseFormat), 'athanor', ...r.command,
   ];
-  return { name, args, optionNames: [...new Set(own.map(optionName))] };
+  return { name, args, optionNames: optionNames(own) };
 }
 
 // The boot script: BOOT, or with a base the fixed script for its format, by

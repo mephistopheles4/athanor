@@ -707,6 +707,31 @@ test('E11 a writable folder the image lacks, or one root made before USER, is re
   }
 });
 
+test('E17 A server with a person\'s own mount, port, user and network', async (t) => {
+  isolate(t);
+  const repo = serveRepo(t);
+  await t.test('their folder takes the place of the read-only tree, and their port joins athanor\'s', async (t) => {
+    const tree = tempDir(t, 'athanor-tree-');
+    mkdirSync(join(tree, 'cache'));
+    writeFileSync(join(tree, 'page.txt'), 'theirs');
+    const run = serveReal(t, repo, { dockerOptions: [`--volume=${tree}:/home/app/work`, '--publish=127.0.0.1::8080', '--user=root'] });
+    const { url } = await run.ready('the server');
+    assert.equal((await get(`${url}page.txt`)).text, 'theirs');
+    assert.equal((await get(`${url}cache/result`)).text, 'tree=wrote cache=wrote');
+    assert.ok(existsSync(join(tree, 'tree-probe')));
+    const ports = docker(['port', `${run.prefix}-server-1`, '8080/tcp']).stdout.trim().split('\n');
+    assert.equal(new Set(ports).size, 2, ports.join());
+    run.stop();
+    assert.equal((await run.result).outcome, 'stopped');
+  });
+  await t.test('on the host\'s network the server answers on its own port', { skip: process.platform !== 'linux' }, async (t) => {
+    const run = serveReal(t, repo, { dockerOptions: ['--network=host'] });
+    const { url } = await run.ready('the server');
+    assert.equal(url, 'http://127.0.0.1:8080/');
+    assert.equal((await get(`${url}page.txt`)).text, 'v1');
+  });
+});
+
 test('E12 After the caller dies: a hard-killed serve leaves nothing after the next serve has started', { skip: process.platform !== 'linux' }, async (t) => {
   const home = isolate(t);
   const repo = serveRepo(t);

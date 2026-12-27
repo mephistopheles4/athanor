@@ -51,3 +51,5 @@ changed one gets a new record that names the one it replaces.
 | [0048](0048-the-snapshot-is-written-from-the-index.md) | The snapshot is written from the index (amends 0007 and 0042) |
 | [0049](0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md) | athanor cleans up its own old images and stopped containers after a run (extends 0011) |
 | [0050](0050-what-a-copy-of-outputs-keeps-counts-and-refuses.md) | What a copy of outputs keeps, counts and refuses (amends 0023) |
+| [0051](0051-a-run-takes-any-docker-option-but-seven.md) | A run takes any Docker option but seven (supersedes 0016 and 0046 in part; superseded in part by 0052) |
+| [0052](0052-a-server-takes-any-docker-option-but-those-that-break-it.md) | A server takes any Docker option but those that break it (supersedes 0034 and 0051 in part) |

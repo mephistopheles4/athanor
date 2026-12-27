@@ -451,13 +451,11 @@ export async function runWritableCheck(docker: DockerCommand, args: string[], en
   return r.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
-// The address Docker published a container's port on, as "host:port", or null
-// when it has not answered.
-export async function publishedAddress(docker: DockerCommand, name: string, port: number, env?: NodeJS.ProcessEnv): Promise<string | null> {
+// The addresses Docker published a container's port on, each as "host:port";
+// none when it has not answered.
+export async function publishedAddresses(docker: DockerCommand, name: string, port: number, env?: NodeJS.ProcessEnv): Promise<string[]> {
   const r = await call([...docker, 'port', name, `${port}/tcp`], { env });
-  if (r.code !== 0) return null;
-  const line = r.stdout.split('\n')[0]?.trim() ?? '';
-  return line === '' ? null : line;
+  return r.code === 0 ? r.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : [];
 }
 
 // Remove server n's leftover container, if it is athanor's (label athanor.server),

@@ -21,7 +21,7 @@ test('RN3 --help lists every command, and a command\'s --help lists each of its 
     run: ['--json', '--untracked', '--ignored', '--output', '--base', '--config', '--max-wait', '--docker-option'],
     status: ['--json'],
     prune: ['--json', '--dry-run', '--days'],
-    serve: ['--json', '--port', '--config'],
+    serve: ['--json', '--port', '--config', '--docker-option'],
   });
   const all = await cli(['--help']);
   assert.equal(all.code, 0, all.stderr);
@@ -51,6 +51,13 @@ test('RN4 --ignored takes one path each time it is given, and the run gets it', 
   const missing = await cli(['run', '--ignored', 'none.local'], { cwd: repo, env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
   assert.equal(missing.code, 125);
   assert.match(missing.stderr, /none\.local.*doesn't exist.*\nNEXT: \S/);
+});
+
+test('E13 athanor serve takes --docker-option too, and the server gets it', async (t) => {
+  const cwd = makeRepo(t, { athanor: { ...baseConfig, servers: { dev: { argv: ['x'], port: 3000 } } } });
+  const refused = await cli(['serve', '--docker-option', '--tty', 'dev'], { cwd, env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+  assert.equal(refused.code, 125);
+  assert.match(refused.stderr, /--tty in the command line would break the server/);
 });
 
 test('RN6 --docker-option takes one Docker option each time it is given, and the run gets it', async (t) => {

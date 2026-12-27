@@ -13,7 +13,7 @@ import { repoRoot, makeScratch, clearStale, buildContext } from './git.js';
 import { stateFolder, markUse, settleImage } from './image.js';
 import type { ImageBuild } from './image.js';
 import {
-  prepareDocker, readWorkdir, runWritableCheck, publishedAddress, clearServerContainer,
+  prepareDocker, readWorkdir, runWritableCheck, publishedAddresses, clearServerContainer,
   removeServerContainer, readExit,
 } from './docker.js';
 import type { DockerCommand } from './docker.js';
@@ -22,7 +22,9 @@ import type { ServerLock } from './slots.js';
 import { start } from './proc.js';
 import { markerFilter } from './container-run.js';
 import type { Sink } from './container-run.js';
-import { serveSettings, checkSettings, serverContainerName } from './serve-settings.js';
+import { serveSettings, checkSettings, serverContainerName, mountedFolders, onHostNetwork } from './serve-settings.js';
+import type { ServerContainer } from './serve-settings.js';
+import { optionHint, optionName } from './container-settings.js';
 import { hasControl, showName } from './copy-out.js';
 
 export type ServeOutcome = 'stopped' | 'exited' | 'memory' | 'error';
@@ -36,9 +38,11 @@ export interface ServeOptions {
   config?: ConfigFile;
   // The host port to publish on, instead of one Docker picks.
   port?: number;
+  // Docker options for this server, each in long form, over the configuration's (ADR 0052).
+  dockerOptions?: string[];
   signal?: AbortSignal;
   onProgress?: (line: string) => void;
-  // Called once, when the port is published on 127.0.0.1.
+  // Called once, when the server's port is known.
   onServing?: (s: Serving) => void;
   // The server's stdout and stderr.
   stdout?: Sink | null;
@@ -144,7 +148,7 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
   const configuration = loadConfiguration(root, options.config);
   const { outside } = configuration;
   if (outside !== undefined) onProgress(sourceLine(outside));
-  const config = resolveServerConfig(root, machine, name, configuration);
+  const config = resolveServerConfig(root, machine, name, configuration, options.dockerOptions);
 
   const { notices, driver, pinned } = await prepareDocker(docker, env, config.docker, { localOnly: true });
   for (const notice of notices) onProgress(notice);
@@ -186,13 +190,15 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
     }
 
     // And in the image, a folder its own user can write: a volume on a folder
-    // the image lacks starts owned by root.
-    if (config.writable.length > 0) {
+    // the image lacks starts owned by root. A folder the user mounts on is theirs.
+    const taken = mountedFolders(config.dockerOptions);
+    const volumes = config.writable.filter((p) => !taken.has(`${workdir}/${p}`));
+    if (volumes.length > 0) {
       const check = checkSettings({
-        prefix, hex: randomBytes(6).toString('hex'), tag: ctx.tag, workdir, writable: config.writable, limits: config.limits,
+        prefix, hex: randomBytes(6).toString('hex'), tag: ctx.tag, workdir, writable: volumes, limits: config.limits, dockerOptions: config.dockerOptions,
       });
       const bad = await runWritableCheck(docker, check.args, pinned);
-      const unwritable = config.writable.filter((p) => bad.includes(`${workdir}/${p}`));
+      const unwritable = volumes.filter((p) => bad.includes(`${workdir}/${p}`));
       if (unwritable.length > 0) {
         throw new AthanorError(`The image has no folder its user can write at ${unwritable.map((p) => `${workdir}/${showName(p)}`).join(', ')}, and a volume there would belong to root.`, `In the Dockerfile, after USER and WORKDIR, add RUN mkdir -p ${unwritable.map(showName).join(' ')} (or COPY --chown); if an earlier line made the folder as root, move that line after USER or chown it. Then run again.`);
       }
@@ -219,10 +225,11 @@ async function serveInner(options: ServeOptions, partial: ServeResult): Promise<
     const container = serveSettings({
       prefix, lock: lock.server, tag: ctx.tag, argv: config.argv, port: config.port,
       ...(options.port !== undefined ? { hostPort: options.port } : {}),
-      root, workdir, writable: config.writable, limits: config.limits,
+      root, workdir, writable: config.writable, limits: config.limits, dockerOptions: config.dockerOptions,
     });
     return await runServer({
-      docker, env: pinned, container, containerPort: config.port, name, lock, signal, stdout, stderr, onServing, outside,
+      docker, env: pinned, container, containerPort: config.port, hostNetwork: onHostNetwork(config.dockerOptions),
+      ownPort: config.dockerOptions.some((o) => ['--publish', '--publish-all'].includes(optionName(o))), name, lock, signal, stdout, stderr, onServing, outside,
       portWaitMs: options.portWaitMs ?? PORT_WAIT_MS, portPollMs: options.portPollMs ?? 500,
       started: () => { removeContainer = true; },
     }, partial);
@@ -292,8 +299,12 @@ async function anySweep(prefix: string, limit: number): Promise<boolean> {
 interface RunServer {
   docker: DockerCommand;
   env: NodeJS.ProcessEnv;
-  container: { name: string; args: string[] };
+  container: ServerContainer;
   containerPort: number;
+  // On the host's network the container's port is the host's, and Docker publishes none.
+  hostNetwork: boolean;
+  // The user publishes a port too, so Docker may name addresses that are not athanor's.
+  ownPort: boolean;
   name: string;
   lock: ServerLock;
   signal?: AbortSignal;
@@ -341,10 +352,11 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
     while (!aborted && exited === null) {
       if (filter.seen && markerAt === null) markerAt = Date.now();
       if (markerAt !== null) {
-        address = await publishedAddress(o.docker, o.container.name, o.containerPort, o.env);
+        const all = o.hostNetwork ? [`127.0.0.1:${o.containerPort}`] : await publishedAddresses(o.docker, o.container.name, o.containerPort, o.env);
+        address = (o.ownPort ? all.find((a) => a.startsWith('127.0.0.1:')) : undefined) ?? all[0] ?? null;
         if (address !== null) break;
         if (Date.now() - markerAt >= o.portWaitMs) {
-          throw new AthanorError('Docker did not report the published port within 30 seconds.', 'Check that Docker is running, then run again.');
+          throw new AthanorError(`Docker did not report the published port within 30 seconds.${optionHint(o.container.optionNames)}`, 'Check that Docker is running, then run again.');
         }
       }
       await sleep(o.portPollMs);
@@ -370,7 +382,7 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
       const [why, next] = ended.code === 125
         ? ['docker run failed before the server started. Its message is above.', 'Fix what docker run\'s message names, then run again.']
         : ['the container did not print athanor\'s start marker. The image breaks athanor\'s image contract: it needs sh, and an ENTRYPOINT must run the arguments it is given.', 'Fix the image: give it sh, and an ENTRYPOINT that runs the arguments it is given (or none). Then run again.'];
-      return { ...partial, outcome: 'error', exitCode: EXIT.setup, message: `The server never started: ${why}`, next };
+      return { ...partial, outcome: 'error', exitCode: EXIT.setup, message: `The server never started: ${why}${optionHint(o.container.optionNames)}`, next };
     }
     const state = await readExit(o.docker, o.container.name, o.env);
     if (state?.oom) return { ...partial, outcome: 'memory', exitCode: EXIT.memory, ranMs };

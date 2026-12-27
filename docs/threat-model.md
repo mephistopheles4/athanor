@@ -106,15 +106,10 @@ likewise, and a local address that leads elsewhere.
   Windows junction files outside the repo. No
   configuration key or environment variable sets `--ignored`; a script or an
   agent can pass it, as it can any flag (ADR 0047).
-- **athanor** gives a run's container nothing from the host but the snapshot
-  and `ATHANOR_GRACE_LIMIT`: no mount, no socket, and no engine log of the
-  output (ADR 0016). It does not hold when Docker options add more: the repo's
-  or the machine's `dockerOptions`, or `--docker-option` (ADR 0051). Nor does it hold on an engine whose operator decides what
-  is enforced, nor for the Docker client's own proxy settings: the client adds
-  them to a run's container, where they also sit in the engine's record, and
-  the build gets them as build arguments. `serve` sets the ten proxy names
-  empty, which does not hold for a name a later Docker client adds before the
-  list is updated. The network is no control: a run and an image build both
+- **The Docker client** adds its own proxy settings to a run's and a server's
+  container, where they also sit in the engine's record, and the build gets them
+  as build arguments. Nothing holds that, nor what Docker options add (ADR 0051,
+  ADR 0052). The network is no control: a run, a server and an image build all
   have it (ADR 0046), so what the snapshot and a base's history hold can leave
   that way, by the repo's own code (see Scope).
 - **athanor** checks what `--output` copies back: names as text for all it
@@ -129,29 +124,28 @@ likewise, and a local address that leads elsewhere.
   `safe.bareRepository=explicit`.
 
 **Residual:** the class "A shared or remote engine, and the network". It rests
-on AGENTS.md's rules for the run container (ADR 0016), and on the README's
-advice not to share an engine with people you don't trust.
+on the README's advice not to share an engine with people you don't trust.
 
 ### What athanor exposes on the network
 
 **Crosses:** out, a slot holder's report (pid, start time, repo folder name,
 limit, a random run id, and a server's name and host port) on the Windows slot pipe and on
-macOS's loopback lock ports, a server's published port, and a run's port when a
-Docker option publishes one.
+macOS's loopback lock ports, a server's published port, and any port a
+Docker option publishes.
 
 **Controls:**
 
 - **Windows** signs a user in before the pipe. It does not hold: the pipe does
   not refuse remote clients.
 - **athanor** publishes a server's port on 127.0.0.1 only, and if Docker
-  reports another address it removes the container and exits 125 (ADR 0034). It
+  reports another address, and no Docker option publishes one, it removes the container and exits 125 (ADR 0034). It
   does not hold on a Linux engine before 28.0, where hosts on the same segment
   can reach a loopback port, and athanor does not check the version; nor
   against another container on Docker's default bridge network, a test run's
   included, which can reach the port at the container's own address.
-- **athanor** passes a run's `--publish`, `--publish-all` or `--network=host` on
-  as given, and holds nothing there: with no address in it, Docker opens the
-  port to the local network (ADR 0051).
+- **athanor** passes a `--publish`, `--publish-all` or `--network=host` on
+  as given, for a run or a server, and holds nothing there: with no address in
+  it, Docker opens the port to the local network (ADR 0051, ADR 0052).
 - **athanor** listens for a macOS lock on 127.0.0.1 only (ADR 0037). It does
   not hold against a Mac engine's containers on a bridge network, which can
   reach the host's loopback (Docker Desktop and OrbStack by
@@ -314,19 +308,18 @@ not modelled.
   sensitive-work list (a change to an access rule or credential that list names
   is still a finding); what athanor sends to an engine is the Engine boundary's.
 - **A repo's own code.** athanor is a queue that keeps parallel runs from
-  colliding, not a sandbox for a repo you don't trust (ADR 0033). The build and
-  the test run both have the network and the Docker client's proxy settings
+  colliding, not a sandbox for a repo you don't trust (ADR 0033). The build, the
+  test run and a server all have the network and the Docker client's proxy settings
   (ADR 0046). A test that forgets to fake a service can reach the real one, as
   it can on the host. A test can also reach this machine, its local network and
   other containers on Docker's default bridge. A hijacked package can send
   out what the container holds: in a build, the files the build gets; in a test,
-  the whole snapshot; in both, a proxy password. A build step can
+  the whole snapshot; in a server, the working tree; in all, a proxy password. A build step can
   leave that password in the image or the build cache (which `prune` does not
   clear), and a `FROM` line can pull
-  the owner's private images with their registry login. The test runs as the
-  image's user with six capabilities. A repo's `dockerOptions` can give it more:
-  a folder of the machine, a value from your environment, or every privilege
-  (ADR 0051). A copied report lands as written, and
+  the owner's private images with their registry login. A repo's
+  `dockerOptions` can give a test or a server a folder of the machine, a value
+  from your environment, or every privilege (ADR 0051, ADR 0052). A copied report lands as written, and
   git's error text, printed as written, can carry terminal escape codes. On
   Windows, and on any system when PATH holds a relative entry such as `.`, a
   program file in the repo or the working folder can be started in place of git
@@ -345,10 +338,8 @@ one (ADR 0038). Among those that stay: no shell (ADR 0002); the archive step's
 attributes file (ADR 0020); the repo's own configuration
 and its paths kept in the repo (tests C17, J6), and an outside configuration's
 paths kept in the repo or its own folder (ADR 0039); holder answers shown, not
-trusted (ADR 0004); a named base's git calls kept from the host's git settings,
-and the stale-run sweep (ADR 0032); serve's container guards (ADR 0034); and the
-run container's capability flags, `no-new-privileges` and limits (ADR 0016,
-ADR 0009), as defaults that Docker options win over (ADR 0051). The agent
+trusted (ADR 0004); and a named base's git calls kept from the host's git settings,
+and the stale-run sweep (ADR 0032). The agent
 test hook (`.claude/settings.json`, ADR 0024) is a nudge, not a control: it
 fails open and reads only a command's plain forms.
 
@@ -384,8 +375,8 @@ Positions are judgement, after the controls.
 - **A server's or a run's port on the network.** On a Linux engine before 28.0, hosts on
   the same segment can reach a server's loopback port, and any other container
   on Docker's default bridge network can, a test run's included; the server is the repo's own dev
-  server. A port a run's Docker options publish with no address is open to the
-  local network while the test runs; whoever sets the option chooses that.
+  server. A port that Docker options publish with no address is open to the
+  local network while the test or the server runs; whoever sets the option chooses that.
 - **A shared or remote engine, and the network.** A shared, remote or forwarded
   engine or builder, or plain tcp, receives your work, any ignored files you name, history, arguments,
   Docker options and any environment value they copy, and Docker client's proxy settings, can ask for your registry login and decides the result and what comes back;

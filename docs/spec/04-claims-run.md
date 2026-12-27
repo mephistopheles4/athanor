@@ -59,7 +59,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **N6.** A command's own `processes` value, under a raised `maxProcesses`, reaches the real container as its process limit. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**RN6.** `dockerOptions` in the repo's configuration, then in the machine's, then each `--docker-option` follow athanor's defaults, in that order, and come before the image. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`cli.test.ts`](../../test/fast/cli.test.ts).
+**RN6.** `dockerOptions` in the repo's configuration, then on the command's own entry, then in the machine's, then each `--docker-option` follow athanor's defaults, in that order, and come before the image. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`cli.test.ts`](../../test/fast/cli.test.ts).
 
 **RN7.** A network, a memory or a dropped capability given as a Docker option takes the place of athanor's own: only the last place that names a network keeps it, the swap follows the memory, and a dropped capability is not added back. On a real engine each takes effect. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
 
@@ -209,19 +209,29 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 ### Configuration
 
-**E1.** athanor reads and checks `servers` and `maxServers` on every run and every serve, before any Docker call: a server needs `argv` and `port`, may set `writable`, `memory`, `cpus` and `processes` and nothing else, and no name is both a command and a server, while `maxServers` is set only in the machine configuration, is a positive whole number, and defaults to 2. An unknown server name lists the servers there are, and `athanor run` of a server's name exits 125 and says to start it with `athanor serve`. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+**E1.** athanor reads and checks `servers` and `maxServers` on every run and every serve, before any Docker call: a server needs `argv` and `port`, may set `writable`, `memory`, `cpus`, `processes` and `dockerOptions` and nothing else, and no name is both a command and a server, while `maxServers` is set only in the machine configuration, is a positive whole number, and defaults to 2. An unknown server name lists the servers there are, and `athanor run` of a server's name exits 125 and says to start it with `athanor serve`. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 **E3.** Adding `servers` to the repo configuration, or `maxServers` to the machine configuration, changes nothing in the `docker run` call of `athanor run`. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 ### The container
 
-**E2.** A server's `docker run` gets exactly this: the working tree bind-mounted read-only at the image's `WORKDIR`, one anonymous volume per writable folder, the bridge network, one port published on 127.0.0.1 (a free one Docker picks, or the one `--port` names), the limits, `--cap-drop ALL` with the six `--cap-add`, `no-new-privileges`, the ten proxy names set empty, and no other `-e`, `-v` or mount. The boot script is the fixed text `SERVE_BOOT`, and a writable folder that is a link goes to Docker under its own path. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+**E2.** With no Docker options, a server's `docker run` gets exactly this: the working tree bind-mounted read-only at the image's `WORKDIR`, one anonymous volume per writable folder, the bridge network, one port published on 127.0.0.1 (a free one Docker picks, or the one `--port` names), the limits, `--cap-drop ALL` with the six `--cap-add`, `no-new-privileges`, and no `-e`, `-v` or other mount. The boot script is the fixed text `SERVE_BOOT`, and a writable folder that is a link goes to Docker under its own path. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+
+**E13.** A server's Docker options follow athanor's defaults in the order repo, the server's own entry, machine, `--docker-option`, and come before athanor's label. The network, memory and dropped capabilities behave as in RN7. Test: [`serve.test.ts`](../../test/fast/serve.test.ts), [`cli.test.ts`](../../test/fast/cli.test.ts).
+
+**E14.** `--name`, `--detach`, `--attach`, `--interactive`, `--tty`, `--rm`, `--restart`, `--pid`, an entry not in long form, and a `none` or `container:` network in force end a serve with exit 125 before any Docker call, naming the option and what to do. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+
+**E15.** A user's mount on `WORKDIR` or on a writable folder takes the place of athanor's; a user's published port joins athanor's, and the 127.0.0.1 address is reported; on the host's network nothing is published and the server's own port is reported; the writable check runs as the user `--user` names. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+
+**E16.** A server that never starts, or whose port Docker never reports, names the Docker options in use without their values. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+
+**E17.** On a real Docker engine a server runs on a user's writable folder in place of the tree, with a second published port and another user, and one on the host's network answers on its own port. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
 **E4.** Before it starts a server, `serve` exits 125 with outcome `error` and a next step, and makes no server container, for a `WORKDIR` that is empty, `/`, relative or holds a comma, a writable folder missing from the repo or a file there, a writable folder the image's user cannot write, a repo path with a comma, a `--port` outside 1 to 65535, and an engine off this machine, even with `allowRemoteDocker`. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 ### Serving and ending
 
-**E5.** Once the container prints its start marker and Docker reports the port on 127.0.0.1, `serve` reports `serving` with the URL `http://127.0.0.1:<port>/`; a port on any other address, or none within 30 seconds, ends it as `error` 125 with the container removed, and a signal at any point, before Docker has made the container included, ends it as `stopped` 130. With `--json`, stdout holds one `serving` line and then one `ended` line while the server's output goes to stderr, and every failure, a bad flag included, writes only an `ended` line with `message` and `next`. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+**E5.** Once the container prints its start marker and Docker reports the port on 127.0.0.1, `serve` reports `serving` with the URL `http://127.0.0.1:<port>/`; a port on any other address, with no Docker option that publishes one, or none within 30 seconds, ends it as `error` 125 with the container removed, and a signal at any point, before Docker has made the container included, ends it as `stopped` 130. With `--json`, stdout holds one `serving` line and then one `ended` line while the server's output goes to stderr, and every failure, a bad flag included, writes only an `ended` line with `message` and `next`. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
 **E6.** A server that exits by itself ends `exited` with its own code, 0 included, a memory kill ends `memory` 137, and a `docker run` that fails before the marker ends `error` 125 with no `ranMs`; every end removes the container with `docker rm -f -v` and frees the server lock. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
 
