@@ -42,7 +42,7 @@
   too, so a secret in one the ignore list misses goes with them; they never
   reach the build unless a configuration-side path takes them. With
   `--ignored`, the files the person names go into the container, secrets
-  included, and never into the build (ADR 0047). With a remote
+  included; the flag adds nothing to the build (ADR 0047). With a remote
   engine or builder, those copies go to that
   machine when the machine configuration allows it (accepted class "A shared or remote engine, and the network"), and a
   remote builder can ask this machine for the

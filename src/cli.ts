@@ -34,7 +34,7 @@ const COMMANDS = {
     flags: [
       JSON_FLAG,
       { flag: '--untracked', does: 'Include untracked files that git doesn\'t ignore.' },
-      { flag: '--ignored', value: 'path', does: 'Include this file or folder even if git ignores it; the test code can read and send it. Repeatable.' },
+      { flag: '--ignored', value: 'path', does: 'Include this file or folder even if git ignores it; the test code can read it and send it out. Repeatable.' },
       { flag: '--output', value: 'folder', does: 'Copy the command\'s outputs into this new folder.' },
       { flag: '--base', value: 'branch', does: 'Carry this branch\'s history, for a check that compares with it.' },
       CONFIG_FLAG,

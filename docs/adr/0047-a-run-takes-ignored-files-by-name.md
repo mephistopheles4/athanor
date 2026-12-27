@@ -13,12 +13,13 @@ It takes paths, not every ignored file: a flag for all of them would send
 - **The person chooses.** An ignored file often holds a secret, and the test
   code can read it and send it out (ADR 0046). The help and the README say so.
   athanor doesn't prompt, scan for secrets or refuse a name.
-- **The build never gets them** (ADR 0006), so no image or build cache keeps
-  them.
+- **The flag adds nothing to the build** (ADR 0006), so no image or build cache
+  keeps a file because of it. A path on the configuration side can still take
+  the same file (ADR 0039).
 - **A named path goes whole or the run is refused.** git leaves out, with no
-  error, what is in `.git` or in another repository, so athanor reads back what
-  each path gave.
+  error, what is in `.git`, in another repository or in a submodule, so athanor
+  reads back what each path gave. A symbolic link goes as a link.
 - **A Windows junction is followed**, as with `--untracked`, so a folder that
   holds one can send files from outside the repo. Finding them would mean
-  walking every named folder, and nobody in the threat model's scope can plant
-  one.
+  walking every named folder. A repo can plant one, through an npm `file:`
+  dependency say, but a repo you don't trust is out of scope (ADR 0033).

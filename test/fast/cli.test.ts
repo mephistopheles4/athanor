@@ -45,9 +45,8 @@ test('RN3 --help after -- belongs to the test command', () => {
 
 test('RN4 --ignored takes one path each time it is given, and the run gets it', async (t) => {
   assert.deepEqual(parseArgs(['run', '--ignored', 'a.local', '--ignored', 'build', 'fast']).options.ignored, ['a.local', 'build']);
-  const bare = await cli(['run', '--ignored']);
-  assert.equal(bare.code, 125);
-  assert.match(bare.stderr, /--ignored needs .*\nNEXT: \S/);
+  assert.throws(() => parseArgs(['run', '--ignored']), /--ignored needs/);
+  assert.throws(() => parseArgs(['run', '--ignored', '--json']), /--ignored needs/);
   const repo = makeRepo(t, { athanor: baseConfig });
   const missing = await cli(['run', '--ignored', 'none.local'], { cwd: repo, env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
   assert.equal(missing.code, 125);

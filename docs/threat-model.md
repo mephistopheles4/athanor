@@ -101,7 +101,8 @@ likewise, and a local address that leads elsewhere.
   (ADR 0039), nor for the
   run's container: the snapshot carries uncommitted work, and `--untracked`
   adds untracked files git doesn't ignore, and `--ignored` the files the person
-  names, ignored ones and any secret in them included, a folder whole. No
+  names, ignored ones and any secret in them included, a folder whole, and through a
+  Windows junction files outside the repo. No
   configuration key or environment variable sets `--ignored`; a script or an
   agent can pass it, as it can any flag (ADR 0047).
 - **athanor** gives a run's container nothing from the host but the snapshot

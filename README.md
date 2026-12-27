@@ -258,10 +258,12 @@ list; it writes outside the state folder only into an `--output` folder.
 
 To test a file git ignores, name it with `--ignored <path>`, once for each file
 or folder. The path is taken from the current folder, and a folder goes whole,
-as it is on disk now. The image build never gets it. athanor refuses a path
-that doesn't exist, is outside the repo or has no file to send, and a folder
-that holds another git repository, whose files git would leave out. On Windows
-it follows a folder junction, even to a place outside the repo.
+with its content now. The test code can read it and send it out: see
+[Secrets](#secrets). `--ignored` adds nothing to the image build. athanor
+refuses a path that doesn't exist, is outside the repo or has no file to send,
+and a folder that holds another git repository or a submodule, whose files git
+would leave out. A symbolic link goes as a link, without what it points at. On
+Windows a folder junction is followed, even to a place outside the repo.
 
 <details>
 <summary><strong>Copying outputs out with <code>--output</code></strong></summary>
@@ -894,7 +896,7 @@ password does not reach the server. That also blanks a value the image's own `EN
 
 Keep secrets out of the files a run sends: everything tracked in the repo (a
 file added with `git add -N` included) goes into the container, and with
-`--untracked` so does every untracked file git doesn't ignore. With `--ignored`, so does every file you name, a folder whole, with any secret in it; it goes into no image or build cache and leaves with the container. The container has network access, so the test code can send any of it out. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
+`--untracked` so does every untracked file git doesn't ignore. With `--ignored`, so does every file you name, and everything in a folder you name, any secret included. `--ignored` never adds it to an image or the build cache, and the run removes its copies when it ends, unless it is [killed hard](#after-a-run-that-was-killed-hard). The container has network access, so the test code can send any of it out. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
 tracked under `context` plus each `inputs` file goes into the image build,
 which has network access; the repo's untracked files never do, unless a path
 on the configuration side takes them. With an

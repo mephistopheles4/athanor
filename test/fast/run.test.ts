@@ -185,11 +185,11 @@ test('C5 untracked files are left out and counted by default, included with --un
 test('RN4 --ignored sends the named files git ignores to the container, and only those', async (t) => {
   isolate(t);
   const repo = makeRepo(t, { athanor: baseConfig, files: { '.gitignore': '*.local\nbuild/\n', 'src/a.txt': 'a\n' } });
-  writeFiles(repo, { 'src/one.local': 'first\n', 'two.local': 'two\n', 'build/deep/out.js': 'out\n', 'test/three.local': 'three\n', 'new.txt': 'new\n' });
+  writeFiles(repo, { 'src/one.local': 'first\n', 'two.local': 'two\n', 'build/deep/out.js': 'out\n', 'test/three.local': 'three\n', 'new.txt': 'new\n', '[ab].local': 'literal\n', 'a.local': 'a\n' });
   const before = gitState(repo);
   const docker = fake(t);
   const sent = (names: string[]) => names.filter((n) => tarFile(lastRunTar(docker), n) !== undefined);
-  const watched = ['src/one.local', 'two.local', 'build/deep/out.js', 'test/three.local', 'new.txt'];
+  const watched = ['src/one.local', 'two.local', 'build/deep/out.js', 'test/three.local', 'new.txt', '[ab].local', 'a.local'];
 
   const plain = await runWith(t, repo, docker);
   assert.deepEqual(sent(watched), []);
@@ -205,9 +205,22 @@ test('RN4 --ignored sends the named files git ignores to the container, and only
   });
 
   await t.test('with --untracked, beside the untracked files', async (t) => {
-    const result = await runWith(t, repo, docker, { untracked: true, ignored: ['two.local'] });
+    const result = await runWith(t, repo, docker, { cwd: join(repo, 'src'), untracked: true, ignored: ['../two.local'] });
     assert.equal(result.outcome, 'pass', JSON.stringify(result));
     assert.deepEqual(sent(watched), ['two.local', 'new.txt']);
+  });
+
+  await t.test('a name that reads as a pattern is taken literally', async (t) => {
+    const result = await runWith(t, repo, docker, { ignored: ['[ab].local'] });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.deepEqual(sent(watched), ['[ab].local']);
+  });
+
+  await t.test('an untracked file git does not ignore goes too, and is not counted as left out', async (t) => {
+    const result = await runWith(t, repo, docker, { ignored: ['new.txt'] });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.deepEqual(sent(watched), ['new.txt']);
+    assert.equal(result.untrackedLeftOut, 0);
   });
 
   await t.test('a file under context never reaches the build, and the image tag stays the same', async (t) => {
@@ -227,19 +240,26 @@ test('RN4 a path --ignored cannot send whole exits 125 before any container', as
   const repo = makeRepo(t, { athanor: baseConfig, files: { '.gitignore': 'build/\nempty/\n' } });
   writeFiles(repo, { 'build/out.js': 'out\n', 'build/vendor/lib.js': 'lib\n' });
   mkdirSync(join(repo, 'empty'));
-  const nested = join(repo, 'build/vendor');
-  git(nested, ['init', '-q']);
-  git(nested, ['add', '.']);
-  git(nested, ['-c', 'user.name=test', '-c', 'user.email=test@localhost', 'commit', '-q', '-m', 'nested']);
-  const outside = tempDir(t, 'athanor-outside-');
-  writeFiles(outside, { 'file.txt': 'outside\n' });
+  writeFiles(repo, { 'libs/sub/lib.js': 'lib\n', 'libs/other.js': 'other\n' });
+  for (const nested of ['build/vendor', 'libs/sub']) {
+    git(join(repo, nested), ['init', '-q']);
+    git(join(repo, nested), ['add', '.']);
+    git(join(repo, nested), ['-c', 'user.name=test', '-c', 'user.email=test@localhost', '-c', 'maintenance.auto=false', 'commit', '-q', '-m', 'nested']);
+  }
+  // git tracks libs/sub as a submodule: an entry that names its commit.
+  git(repo, ['update-index', '--add', '--cacheinfo', `160000,${git(join(repo, 'libs/sub'), ['rev-parse', 'HEAD']).trim()},libs/sub`]);
+  git(repo, ['commit', '-q', '-m', 'submodule']);
+  const elsewhere = tempDir(t, 'athanor-elsewhere-');
+  writeFiles(elsewhere, { 'file.txt': 'elsewhere\n' });
   const rows: [string, string, RegExp][] = [
     ['a path that is not there', 'build/none.js', /build\/none\.js.*doesn't exist/],
-    ['a path outside the repo', join(outside, 'file.txt'), /outside/],
+    ['a path outside the repo', join(elsewhere, 'file.txt'), /outside/],
     ['an empty folder', 'empty', /empty.*no file/],
     ['git\'s own folder', '.git', /\.git.*no file/],
     ['a file inside another repository', 'build/vendor/lib.js', /lib\.js.*no file/],
     ['a folder that holds another repository', 'build', /build\/vendor.*repository of its own/],
+    ['a submodule', 'libs/sub', /libs\/sub.*repository of its own/],
+    ['a folder that holds a submodule', 'libs', /libs\/sub.*repository of its own/],
   ];
   for (const [name, path, says] of rows) {
     for (const untracked of [false, true]) {
