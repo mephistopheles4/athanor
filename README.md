@@ -287,17 +287,17 @@ makes only the last folder:
 - A folder is complete only when the run's result reports `outputs`: a run
   killed hard in the middle of a copy can leave a partial folder. With
   `--json`, the result's `outputs` field reports the copy: `dir`, `files`,
-  `bytes`, `skipped` (devices and the links
-  it did not copy) and
-  `missing` (declared paths the container did not have). A line on stderr names
-  each missing path too.
+  `bytes`, `skipped` (devices and the links it did not copy) and `missing`
+  (declared paths the container did not have). A line on stderr names each
+  missing path too.
 
 athanor copies regular files and folders under each output's declared path,
 checks every name it writes, and refuses the whole copy on a bad one. A hard
 link to a file in the same output is copied as a file, and counts as one; other
-links, devices and FIFOs are skipped. File modes and times are not kept. A copy holds at most
-`maxOutputMegabytes` of file content and 100 000 files, folders and skipped
-entries, and takes at most 10 minutes. A copy that fails
+links, devices and FIFOs are skipped. File modes and times are not kept.
+
+A copy holds at most `maxOutputMegabytes` of file content and 100 000 files,
+folders and skipped entries, and takes at most 10 minutes. A copy that fails
 ends the run with exit 125 and the test's own exit in `testExitCode`; after a
 memory run, `testExitCode` is athanor's 137, not the test's, and
 `containerExitCode` holds the container's own exit.
