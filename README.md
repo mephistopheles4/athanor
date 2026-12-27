@@ -772,7 +772,7 @@ for `prune`.
 | `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
 | `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
 | `maxOutputMegabytes` | 1024 | The most a copy to `--output` reads from the container. A repo cannot set it. |
-| `pruneDays` | 30 | The default age for `athanor prune`. |
+| `pruneDays` | 30 | The default age for `athanor prune` and daily post-run clean-up. |
 | `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
 
 On macOS, a run limit or `maxServers` above 64 is an error.
@@ -852,8 +852,15 @@ rc until a newer one is published.
 
 ## Disk
 
-`athanor prune` removes athanor's own images. It does not clear Docker's
-build cache, which can hold copies of build contexts. Clear it with:
+On a local Docker engine, `athanor run` cleans up its own stopped orphan
+containers and old `athanor:<hash>` images automatically after a finished run,
+at most once every 24 hours per state folder, using the same `pruneDays` age
+(default 30) and in-use rules as `athanor prune`. Clean-up runs after the slot
+is released, stops after 5 seconds if Docker is slow, skips remote engines, and
+never changes a run's exit code or `--json` output.
+
+`athanor prune` removes athanor's own old images on demand. Neither clears
+Docker's build cache, which can hold copies of build contexts. Clear it with:
 
 ```bash
 docker builder prune
@@ -871,8 +878,8 @@ A run ended by a crash, a power cut or `kill -9` can't clean up. It leaves:
 | --- | --- | --- | --- |
 | Its folder in `~/.athanor/runs/` | Copies of your files, uncommitted edits and files named with `--ignored` included, and with a base the history from the merge base onward | Until the first `run`, `serve` or `prune` that starts more than a day later | Delete the folder. Its name starts with the run's process id |
 | Its run file, `~/.athanor/runs/<id>.json` | The command with its arguments, the worktree path, the branch and `ATHANOR_OWNER` | Until the first `run` that starts more than 10 minutes later, or the first `serve` or `prune` more than a day later | Delete the file. Its `pid` is the run's process id |
-| Its container, `athanor-slot-<n>` | The snapshot | The test ends at its time limit plus a minute; the container stays until the next run on that slot | `docker rm -f -v athanor-slot-<n>` |
-| The built image, `athanor:<hash>` | What your Dockerfile put in it | Until an `athanor prune` that starts once it has gone unused for 30 days, or your `pruneDays` | Remove the container first, then `docker rmi athanor:<hash>` |
+| Its container, `athanor-slot-<n>` | The snapshot | The test ends at its time limit plus a minute; the stopped container stays until the next run on that slot or the next daily post-run clean-up | `docker rm -f -v athanor-slot-<n>` |
+| The built image, `athanor:<hash>` | What your Dockerfile put in it | Until the next daily post-run clean-up or `athanor prune` once it has gone unused for 30 days, or your `pruneDays` | Remove the container first, then `docker rmi athanor:<hash>` |
 
 `athanor status` lists the containers and who holds each slot: leave a slot
 that a live run holds alone. With `ATHANOR_HOME` set, look in that folder

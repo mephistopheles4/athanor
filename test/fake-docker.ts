@@ -253,9 +253,16 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       record();
       // A slow engine, as Docker Desktop can be: the sweep holds its locks this long.
       if (scenario.containerInspectMs) await sleep(scenario.containerInspectMs);
-      const path = fileFor(containersDir, args.at(-1));
+      if (scenario.containerInspectHoldUntil) while (!existsSync(scenario.containerInspectHoldUntil)) { if (killed()) return 137; await sleep(25); }
+      const path = fileFor(containersDir, nameOf(args.at(-1)));
       if (!existsSync(path)) { console.error(`Error response from daemon: No such container: ${args.at(-1)}`); return 1; }
-      console.log(JSON.stringify(readJson(path).labels ?? {}));
+      const state = readJson(path);
+      const format = option('--format') ?? '{{json .Config.Labels}}';
+      if (format.includes('{{.State.Running}}')) {
+        console.log(`${state.running === true ? 'true' : 'false'}\t${JSON.stringify(state.labels ?? {})}`);
+      } else {
+        console.log(JSON.stringify(state.labels ?? {}));
+      }
       return 0;
     }
     if (a === 'rm') {
@@ -263,6 +270,10 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
       const path = fileFor(containersDir, nameOf(args.at(-1)));
       if (scenario.rmFails) { console.error('Error response from daemon: cannot remove container: permission denied'); return 1; }
       if (!existsSync(path)) { console.error(`Error response from daemon: No such container: ${args.at(-1)}`); return 1; }
+      if (!args.includes('-f') && readJson(path).running === true) {
+        console.error(`Error response from daemon: cannot remove a running container: ${args.at(-1)}`);
+        return 1;
+      }
       rmSync(path, { force: true });
       console.log(args.at(-1));
       return 0;
@@ -303,14 +314,20 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     }
     if (a === 'ps') {
       record();
+      if (scenario.psHoldUntil) while (!existsSync(scenario.psHoldUntil)) { if (killed()) return 137; await sleep(25); }
+      if (scenario.psFails) { console.error(scenario.psFailText ?? 'Cannot connect to the Docker daemon.'); return 1; }
       // The label filter names the label to list by: athanor.slot, or athanor.server.
       const key = (args[args.indexOf('--filter') + 1] ?? 'label=athanor.slot').replace(/^label=/, '');
       // The --format template, filled as Docker fills it: a missing label is empty.
+      // Without --no-trunc, real Docker truncates {{.ID}} to 12 hex digits.
       const format = args[args.indexOf('--format') + 1] ?? '{{.Names}}\t{{.Label "athanor.slot"}}\t{{.Image}}';
+      const noTrunc = args.includes('--no-trunc');
       for (const f of readdirSync(containersDir)) {
         const c = readJson(join(containersDir, f));
         if (c.labels?.[key] === undefined) continue;
+        const fullId = idOf(c.name);
         console.log(format
+          .replace(/\{\{\.ID\}\}/g, noTrunc ? fullId : fullId.slice(0, 12))
           .replace(/\{\{\.Names\}\}/g, c.name).replace(/\{\{\.Image\}\}/g, c.image)
           .replace(/\{\{\.State\}\}/g, c.running ? 'running' : 'exited')
           .replace(/\{\{\.Label "([^"]+)"\}\}/g, (_m: string, k: string) => c.labels?.[k] ?? ''));
@@ -319,11 +336,15 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     }
     if (a === 'images') {
       record();
+      if (scenario.imagesHoldUntil) while (!existsSync(scenario.imagesHoldUntil)) { if (killed()) return 137; await sleep(25); }
+      if (scenario.imagesFails) { console.error(scenario.imagesFailText ?? 'Cannot connect to the Docker daemon.'); return 1; }
       for (const f of readdirSync(imagesDir)) console.log(readJson(join(imagesDir, f)).tag);
       return 0;
     }
     if (a === 'rmi') {
       record();
+      if (scenario.rmiHoldUntil) while (!existsSync(scenario.rmiHoldUntil)) { if (killed()) return 137; await sleep(25); }
+      if (scenario.rmiFails) { console.error(scenario.rmiFailText ?? 'Error response from daemon: conflict'); return 1; }
       rmSync(fileFor(imagesDir, args.at(-1)), { force: true });
       console.log(`Untagged: ${args.at(-1)}`);
       return 0;

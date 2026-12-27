@@ -26,6 +26,8 @@ export interface RunFile {
   args: string[];
   phase: Phase;
   phaseSince: number;
+  // The image tag this run uses, once its build context is known (ATH-50).
+  image?: string;
   waitingSince?: number;
   slot?: number;
   slotSince?: number;
@@ -153,6 +155,7 @@ const isRunFile = (v: any): v is RunFile =>
   Number.isFinite(v.timeLimitSeconds) && v.output !== null && typeof v.output === 'object' &&
   Number.isInteger(v.output.lines) && Number.isInteger(v.output.bytes) &&
   (v.owner === undefined || typeof v.owner === 'string') &&
+  (v.image === undefined || typeof v.image === 'string') &&
   (v.waitingSince === undefined || Number.isFinite(v.waitingSince)) &&
   (v.slot === undefined || Number.isInteger(v.slot));
 

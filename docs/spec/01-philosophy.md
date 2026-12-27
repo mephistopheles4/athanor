@@ -77,9 +77,12 @@ The owner relies on these limits:
   [ADR 0043](../adr/0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md)
 - **Details stay where their reach allows.** The lock's answer holds a random
   run id, labels hold no path, branch or argument, and the run file holds the
-  rest. `status` flags a dead caller or a leftover container; athanor removes
-  nothing on the user's behalf.
-  [ADR 0043](../adr/0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md)
+  rest. `status` flags a dead caller or a leftover container and removes
+  nothing; after a finished run on a local engine, at most once a day, athanor
+  cleans up its own stopped orphan containers and old images past `pruneDays`
+  within a 5-second ceiling.
+  [ADR 0043](../adr/0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) ·
+  [ADR 0049](../adr/0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md)
 - **Docker on this machine, unless the machine says otherwise.** A run refuses
   an engine or builder off this machine, and plain tcp, unless the machine
   configuration allows it. `serve` refuses an engine off this machine even

@@ -19,13 +19,22 @@ export function stateFolder(): string {
   return home;
 }
 
-export function markUse(home: string, hash: string): void {
+export function markUse(home: string, hash: string, now: number = Date.now()): void {
   const dir = join(home, 'images');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, hash);
-  const now = new Date();
-  if (existsSync(file)) utimesSync(file, now, now);
-  else writeFileSync(file, '');
+  const when = new Date(now);
+  if (!existsSync(file)) writeFileSync(file, '');
+  utimesSync(file, when, when);
+}
+
+// Refresh an existing mark before settleImage, so a concurrent post-run
+// clean-up keeps the image while this run prepares to use it (ATH-50).
+export function refreshMark(home: string, hash: string, now: number = Date.now()): void {
+  const file = join(home, 'images', hash);
+  if (!existsSync(file)) return;
+  const when = new Date(now);
+  utimesSync(file, when, when);
 }
 
 // What building the run's image needs.

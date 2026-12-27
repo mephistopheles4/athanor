@@ -374,9 +374,10 @@ export async function readExit(docker: DockerCommand, name: string, env?: NodeJS
   return { exitCode, oom: oom === 'true', ...(id !== undefined && /^[0-9a-f]{64}$/.test(id) ? { id } : {}) };
 }
 
-// Every container with an athanor slot label: its name, slot, image, whether
-// it runs, and the labels a run gives it (docs/spec/04-claims-machine.md), when present.
+// Every container with an athanor slot label: its full ID, name, slot, image,
+// whether it runs, and the labels a run gives it (docs/spec/04-claims-machine.md), when present.
 export interface SlotContainer {
+  id: string;
   name: string;
   slot: number;
   image: string;
@@ -390,30 +391,57 @@ export interface SlotContainer {
 
 const RUN_LABELS = ['run', 'owner', 'repo', 'command', 'started'] as const;
 
-export async function listSlotContainers(docker: DockerCommand): Promise<SlotContainer[]> {
-  const format = ['{{.Names}}', '{{.Label "athanor.slot"}}', '{{.Image}}', '{{.State}}', ...RUN_LABELS.map((k) => `{{.Label "athanor.${k}"}}`)].join('\t');
-  const r = await call([...docker, 'ps', '-a', '--filter', 'label=athanor.slot', '--format', format]);
+export async function listSlotContainers(docker: DockerCommand, env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<SlotContainer[]> {
+  const format = ['{{.ID}}', '{{.Names}}', '{{.Label "athanor.slot"}}', '{{.Image}}', '{{.State}}', ...RUN_LABELS.map((k) => `{{.Label "athanor.${k}"}}`)].join('\t');
+  const r = await call([...docker, 'ps', '-a', '--no-trunc', '--filter', 'label=athanor.slot', '--format', format], { env, signal });
   if (r.code !== 0) {
     throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
   return r.stdout.split('\n').map((l: string) => l.replace(/\r$/, '')).filter((l: string) => l.trim() !== '').map((line: string) => {
-    const [name = '', slot, image = '', state, ...labels] = line.split('\t');
-    const c: SlotContainer = { name: name.trim(), slot: Number(slot), image, running: state === 'running' };
+    const [id = '', name = '', slot, image = '', state, ...labels] = line.split('\t');
+    const c: SlotContainer = { id: id.trim(), name: name.trim(), slot: Number(slot), image, running: state === 'running' };
     RUN_LABELS.forEach((k, i) => { const v = labels[i]; if (v !== undefined && v !== '') c[k] = v; });
     return c;
   });
 }
 
-export async function listAthanorImages(docker: DockerCommand): Promise<string[]> {
-  const r = await call([...docker, 'images', '--format', '{{.Repository}}:{{.Tag}}', 'athanor']);
+export async function listAthanorImages(docker: DockerCommand, env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<string[]> {
+  const r = await call([...docker, 'images', '--format', '{{.Repository}}:{{.Tag}}', 'athanor'], { env, signal });
   if (r.code !== 0) {
     throw new AthanorError(`Docker is not reachable: docker images failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
   return r.stdout.split('\n').map((l: string) => l.trim()).filter(Boolean);
 }
 
-export async function removeImage(docker: DockerCommand, tag: string): Promise<boolean> {
-  const r = await call([...docker, 'rmi', tag]);
+export async function removeImage(docker: DockerCommand, tag: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<boolean> {
+  const r = await call([...docker, 'rmi', tag], { env, signal });
+  return r.code === 0;
+}
+
+// Re-check a container by full ID right before post-run clean-up removes it:
+// still stopped, and still carrying the expected athanor label value.
+export async function isStoppedWithLabel(
+  docker: DockerCommand, id: string, label: 'athanor.slot' | 'athanor.server', value: string,
+  env?: NodeJS.ProcessEnv, signal?: AbortSignal,
+): Promise<boolean> {
+  const r = await call([...docker, 'container', 'inspect', '--format', '{{.State.Running}}\t{{json .Config.Labels}}', id], { env, signal });
+  if (r.code !== 0) return false;
+  const [running, raw] = r.stdout.trim().split('\t');
+  if (running !== 'false' || raw === undefined) return false;
+  try {
+    const labels: Record<string, unknown> = JSON.parse(raw) ?? {};
+    return labels[label] === value;
+  } catch {
+    return false;
+  }
+}
+
+// Remove a stopped container by full ID without -f (with -v for a server's
+// anonymous volumes), so Docker itself refuses a running container.
+export async function removeStoppedContainer(
+  docker: DockerCommand, id: string, volumes: boolean, env?: NodeJS.ProcessEnv, signal?: AbortSignal,
+): Promise<boolean> {
+  const r = await call([...docker, 'rm', ...(volumes ? ['-v'] : []), id], { env, signal });
   return r.code === 0;
 }
 
@@ -480,14 +508,14 @@ export async function removeServerContainer(docker: DockerCommand, name: string,
   }
 }
 
-// Every container with an athanor server label: [{ name, server, image }].
-export async function listServerContainers(docker: DockerCommand): Promise<{ name: string; server: number; image: string }[]> {
-  const r = await call([...docker, 'ps', '-a', '--filter', 'label=athanor.server', '--format', '{{.Names}}\t{{.Label "athanor.server"}}\t{{.Image}}']);
+// Every container with an athanor server label: [{ id, name, server, image, running }].
+export async function listServerContainers(docker: DockerCommand, env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<{ id: string; name: string; server: number; image: string; running: boolean }[]> {
+  const r = await call([...docker, 'ps', '-a', '--no-trunc', '--filter', 'label=athanor.server', '--format', '{{.ID}}\t{{.Names}}\t{{.Label "athanor.server"}}\t{{.Image}}\t{{.State}}'], { env, signal });
   if (r.code !== 0) {
     throw new AthanorError(`Docker is not reachable: docker ps failed (${firstLine(r.stderr) || `exit ${r.code}`}).`, 'Start Docker, then run again.');
   }
-  return r.stdout.split('\n').map((l: string) => l.trim()).filter(Boolean).map((line: string) => {
-    const [name, server, image] = line.split('\t');
-    return { name: name as string, server: Number(server), image: image as string };
+  return r.stdout.split('\n').map((l: string) => l.replace(/\r$/, '')).filter((l: string) => l.trim() !== '').map((line: string) => {
+    const [id = '', name = '', server, image = '', state] = line.split('\t');
+    return { id: id.trim(), name: name.trim(), server: Number(server), image, running: state === 'running' };
   });
 }

@@ -49,3 +49,4 @@ changed one gets a new record that names the one it replaces.
 | [0046](0046-a-test-run-has-the-network.md) | A test run has the network (supersedes parts of 0016 and 0038) |
 | [0047](0047-a-run-takes-ignored-files-by-name.md) | A run takes ignored files by name (extends 0007) |
 | [0048](0048-the-snapshot-is-written-from-the-index.md) | The snapshot is written from the index (amends 0007 and 0042) |
+| [0049](0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md) | athanor cleans up its own old images and stopped containers after a run (extends 0004, 0011 and 0037) |

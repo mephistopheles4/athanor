@@ -5,6 +5,7 @@ import { test, after } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import net from 'node:net';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -717,4 +718,50 @@ test('OC9 a real build takes configuration-side files, and changing one changes 
   const changed = await runReal(t, repo, { config: { file, from: 'flag' } });
   assert.notEqual(changed.result.image!.tag, first.result.image!.tag);
   assert.equal(changed.stdout, 'second\n644\n');
+});
+
+test('MA3 on a real engine post-run clean-up removes stopped orphan athanor containers and old images while leaving non-athanor resources alone', async (t) => {
+  const home = isolate(t);
+  const repo = fixtureRepo(t);
+  const prefix = uniquePrefix();
+  const oldHash = randomBytes(16).toString('hex');
+  const oldTag = `athanor:${oldHash}`;
+  const orphanSlot = `${prefix}-slot-2`;
+  const orphanServer = `${prefix}-server-2`;
+  const foreign = `${prefix}-foreign`;
+  // Ensure alpine:3.20 is available by building the fixture first on a run with last-prune fresh.
+  writeFileSync(join(home, 'last-prune'), '');
+  const warm = await runReal(t, repo, { prefix });
+  assert.equal(warm.result.outcome, 'pass', warm.stderr);
+  const baseTag = warm.result.image!.tag;
+
+  // Create an old athanor image tag with a 40-day-old mark.
+  assert.equal(docker(['tag', baseTag, oldTag]).status, 0);
+  builtTags.add(oldTag);
+  mkdirSync(join(home, 'images'), { recursive: true });
+  const mark = join(home, 'images', oldHash);
+  writeFileSync(mark, '');
+  const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+  utimesSync(mark, oldDate, oldDate);
+
+  // Create stopped orphan slot container, stopped orphan server container (with a volume), and a stopped non-athanor container.
+  assert.equal(docker(['create', '--name', orphanSlot, '--label', 'athanor.slot=2', oldTag, 'true']).status, 0);
+  assert.equal(docker(['create', '--name', orphanServer, '--label', 'athanor.server=2', '-v', '/tmp/athanor-vol', oldTag, 'true']).status, 0);
+  assert.equal(docker(['create', '--name', foreign, baseTag, 'true']).status, 0);
+  t.after(() => {
+    for (const name of [orphanSlot, orphanServer, foreign]) docker(['rm', '-f', '-v', name]);
+  });
+
+  // Backdate last-prune so the next run triggers automatic post-run clean-up.
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  utimesSync(join(home, 'last-prune'), twoDaysAgo, twoDaysAgo);
+
+  const progress: string[] = [];
+  const res = await runReal(t, repo, { prefix, onProgress: (l) => progress.push(l) });
+  assert.equal(res.result.outcome, 'pass', res.stderr);
+  assert.notEqual(docker(['container', 'inspect', orphanSlot]).status, 0, 'stopped orphan slot container was removed');
+  assert.notEqual(docker(['container', 'inspect', orphanServer]).status, 0, 'stopped orphan server container was removed');
+  assert.equal(docker(['container', 'inspect', foreign]).status, 0, 'non-athanor container stayed');
+  assert.notEqual(docker(['image', 'inspect', oldTag]).status, 0, 'old athanor image was removed');
+  assert.ok(progress.some((l) => /cleaned up 2 stopped containers and 1 old image\./.test(l)), progress.join('\n'));
 });

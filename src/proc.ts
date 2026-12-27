@@ -137,11 +137,35 @@ export function start(argv: string[], { cwd, env, stdin = 'ignore', capture = tr
 
 // Run argv to the end and return how it ended. A program named without a
 // folder that PATH does not hold ends in a plain message. A missing working
-// folder fails to spawn the same way, and is left to the caller.
-export async function call(argv: string[], options: StartOptions & { input?: string } = {}): Promise<Ended> {
+// folder fails to spawn the same way, and is left to the caller. With `signal`,
+// an abort ends the child and stops waiting once it exits, so a grandchild
+// holding stdio open cannot hang the caller.
+export async function call(argv: string[], options: StartOptions & { input?: string; signal?: AbortSignal } = {}): Promise<Ended> {
+  if (options.signal?.aborted) return { code: null, stdout: '', stderr: '' };
   const { child, done } = start(argv, options);
   if (options.input !== undefined) child.stdin?.end(options.input);
-  const ended = await done;
+  let onAbort = () => {};
+  const aborted = options.signal === undefined ? null : new Promise<Ended>((resolve) => {
+    onAbort = () => {
+      child.kill();
+      const settle = () => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ code: null, stdout: '', stderr: '' });
+      };
+      if (child.exitCode !== null || child.signalCode !== null) settle();
+      else child.once('exit', settle);
+    };
+  });
+  if (options.signal?.aborted) onAbort();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
+  let ended: Ended;
+  try {
+    ended = aborted === null ? await done : await Promise.race([done, aborted]);
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort);
+  }
+  if (options.signal?.aborted) return ended;
   const missing = (ended.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
   if (missing && !/[\\/]/.test(argv[0]) && existsSync(options.cwd ?? '.')) {
     throw new AthanorError(`${argv[0]} was not found on PATH.`, 'Install it, or add its folder to PATH, then run again.');
