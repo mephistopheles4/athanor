@@ -41,9 +41,9 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 ### What reaches the container
 
-**C19.** The test's `docker run` options are one fixed list: `-i --init --pull never --log-driver none`, the slot's container name and labels, `--network bridge`, the limits, `no-new-privileges`, the capability options and one `-e` value. athanor passes no host environment value, host folder or socket to the container. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+**C19.** With no Docker options given, the test's `docker run` options are one fixed list: `-i --init --pull never --log-driver none`, the slot's container name, `--network bridge`, the limits, `no-new-privileges`, the capability options, one `-e` value and athanor's labels. athanor passes no host environment value, host folder or socket to the container. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
-**P2.** The only `-e` value is `ATHANOR_GRACE_LIMIT`, and no `-e` is the bare `-e NAME`, which would copy the host's value in. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+**P2.** The only `-e` value athanor gives is `ATHANOR_GRACE_LIMIT`, and no `-e` is the bare `-e NAME`, which would copy the host's value in. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 **U1.** With no `cpus` in the configuration and no `maxCpus` on the machine, `docker run` gets no `--cpus` option. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
@@ -53,11 +53,21 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **RN2.** Two runs at once can listen on the same port: each container has its own ports, and neither takes the other's. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**K1.** `docker run` gets `--cap-drop ALL` and then `--cap-add` for exactly `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETUID` and `SETGID`, right after `no-new-privileges` and before the first `-e`, with no other capability option and no `--privileged`. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+**K1.** With no Docker options given, `docker run` gets `--cap-drop ALL` and then `--cap-add` for exactly `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETUID` and `SETGID`, right after `no-new-privileges` and before the first `-e`, with no other capability option and no `--privileged`. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 **K2.** In a real container the test's bounding and effective capability sets are exactly those six. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
 **N6.** A command's own `processes` value, under a raised `maxProcesses`, reaches the real container as its process limit. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
+
+**RN6.** `dockerOptions` in the repo's configuration, then in the machine's, then each `--docker-option` follow athanor's defaults, in that order, and come before the image. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`cli.test.ts`](../../test/fast/cli.test.ts).
+
+**RN7.** A network, a memory or a dropped capability given as a Docker option takes the place of athanor's own: only the last place that names a network keeps it, the swap follows the memory, and a dropped capability is not added back. On a real engine each takes effect. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
+
+**RN8.** The labels athanor gives and `ATHANOR_GRACE_LIMIT` come after every Docker option, so on a real engine they hold when an option sets the same name. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
+
+**RN9.** `--name`, `--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`, and an entry that is not one option in long form, exit 125 before any Docker call; the message names the place that set it and what to do. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+
+**RN10.** When the test never starts, the message says whether `docker run` itself failed, and names the Docker options in use as a possible cause, without their values. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 ### The time limit, interrupts and cleanup
 

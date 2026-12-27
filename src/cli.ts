@@ -39,6 +39,7 @@ const COMMANDS = {
       { flag: '--base', value: 'branch', does: 'Carry this branch\'s history, for a check that compares with it.' },
       CONFIG_FLAG,
       { flag: '--max-wait', value: 'minutes', does: 'Give up after this long without a slot (or set ATHANOR_MAX_WAIT).' },
+      { flag: '--docker-option', value: 'option', does: 'Pass this docker run option, such as --gpus=all. Repeatable.' },
     ],
   },
   status: {
@@ -83,6 +84,8 @@ interface CliOptions {
   untracked?: boolean;
   // The --ignored paths, as given.
   ignored?: string[];
+  // The --docker-option values, as given (ADR 0051).
+  dockerOptions?: string[];
   output?: string;
   // The base to carry into the snapshot (ADR 0032).
   base?: string;
@@ -162,7 +165,8 @@ export function parseArgs(argv: string[]): Parsed {
     if (arg === '--help') return { command: 'help', options: { json: false, about: command } };
     if (arg.startsWith('-')) {
       if (!allowed.includes(arg)) {
-        throw new AthanorError(`unknown flag "${arg}" for athanor ${command}.`, `Use one of its flags: ${allowed.join(', ')}.`);
+        // Without its value, which can be a secret in --docker-option=--env=NAME=value.
+        throw new AthanorError(`unknown flag "${arg.split('=', 1)[0]}" for athanor ${command}.`, `Use one of its flags: ${allowed.join(', ')}.`);
       }
       if (arg === '--json') options.json = true;
       else if (arg === '--untracked') options.untracked = true;
@@ -172,6 +176,13 @@ export function parseArgs(argv: string[]): Parsed {
           throw new AthanorError('--ignored needs the path of a file or folder right after it.', 'Put one path right after each --ignored, such as --ignored notes.local.');
         }
         (options.ignored ??= []).push(value);
+      }
+      else if (arg === '--docker-option') {
+        const value = rest[++i];
+        if (value === undefined) {
+          throw new AthanorError('--docker-option needs a docker run option right after it.', 'Put one option right after each --docker-option, such as --docker-option --gpus=all.');
+        }
+        (options.dockerOptions ??= []).push(value);
       }
       else if (arg === '--dry-run') options.dryRun = true;
       else if (arg === '--output') {
@@ -330,6 +341,7 @@ async function runCommand(options: CliOptions, onProgress: (line: string) => voi
       output: options.output,
       untracked: options.untracked === true,
       ignored: options.ignored,
+      dockerOptions: options.dockerOptions,
       ...(options.base !== undefined ? { base: options.base } : {}),
       signal: controller.signal,
       onProgress,
@@ -436,6 +448,9 @@ export function serveLine(result: ServeResult, outside = false): string {
 // Which configuration a message sends the user to.
 const configurationWords = (outside: boolean): string => `the ${outside ? 'outside' : 'repo'} configuration`;
 
+// A --memory Docker option wins over the configuration's memory (ADR 0051).
+const raiseMemory = (outside: boolean): string => `Raise memory in ${configurationWords(outside)}, or the --memory Docker option if one is set, or use less.`;
+
 /** @internal The line printed for a run's result, exported for tests (ADR 0030). */
 export function resultLine(result: RunResult): string {
   // The test ran and exited, but its outputs could not be copied: the message says both.
@@ -446,9 +461,9 @@ export function resultLine(result: RunResult): string {
     case 'timeout': return `the time limit ended the run (exit ${result.exitCode}). Raise timeoutMinutes, or find what hangs.`;
     case 'memory':
       if (result.containerExitCode !== undefined && result.containerExitCode !== EXIT.memory) {
-        return `the test exited ${result.containerExitCode}, but the memory limit killed a process in the container during the run (exit ${result.exitCode}). The test's result may be incomplete. Raise memory in ${configurationWords(result.config !== undefined)}, or use less.`;
+        return `the test exited ${result.containerExitCode}, but the memory limit killed a process in the container during the run (exit ${result.exitCode}). The test's result may be incomplete. ${raiseMemory(result.config !== undefined)}`;
       }
-      return `the memory limit ended the run (exit ${result.exitCode}). Raise memory in ${configurationWords(result.config !== undefined)}, or use less.`;
+      return `the memory limit ended the run (exit ${result.exitCode}). ${raiseMemory(result.config !== undefined)}`;
     case 'interrupted': return `the run was interrupted and cleaned up (exit ${result.exitCode}).`;
     case 'busy': return `${result.message} (exit ${result.exitCode}).`;
     default: return `athanor could not run the test (exit ${result.exitCode}): ${result.message}`;

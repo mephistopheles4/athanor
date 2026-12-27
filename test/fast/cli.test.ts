@@ -18,7 +18,7 @@ test('C20 --version prints the package version', async () => {
 test('RN3 --help lists every command, and a command\'s --help lists each of its flags; both exit 0', async () => {
   // Written out, not read from the CLI's own table: an entry lost there must fail here.
   const commands = Object.entries({
-    run: ['--json', '--untracked', '--ignored', '--output', '--base', '--config', '--max-wait'],
+    run: ['--json', '--untracked', '--ignored', '--output', '--base', '--config', '--max-wait', '--docker-option'],
     status: ['--json'],
     prune: ['--json', '--dry-run', '--days'],
     serve: ['--json', '--port', '--config'],
@@ -53,19 +53,34 @@ test('RN4 --ignored takes one path each time it is given, and the run gets it', 
   assert.match(missing.stderr, /none\.local.*doesn't exist.*\nNEXT: \S/);
 });
 
+test('RN6 --docker-option takes one Docker option each time it is given, and the run gets it', async (t) => {
+  assert.deepEqual(parseArgs(['run', '--docker-option', '--network=none', '--docker-option', '--privileged', 'fast']).options, { json: false, dockerOptions: ['--network=none', '--privileged'], name: 'fast' });
+  assert.throws(() => parseArgs(['run', '--docker-option']), /--docker-option needs/);
+  assert.throws(() => parseArgs(['run', '--docker-option=--env=TOKEN=hush']), (e: Error) => /unknown flag "--docker-option"/.test(e.message) && !e.message.includes('hush'));
+  const refused = await cli(['run', '--docker-option', '--tty'], { cwd: makeRepo(t, { athanor: baseConfig }), env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+  assert.equal(refused.code, 125);
+  assert.match(refused.stderr, /--tty in the command line would break the run/);
+  for (const after of [[], ['test']]) {
+    const slip = await cli(['run', '--docker-option', '--env', 'TOKEN=hush', ...after], { cwd: makeRepo(t, { athanor: baseConfig }), env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+    assert.equal(slip.code, 125);
+    assert.match(slip.stderr, /TOKEN=\.\.\./);
+    assert.doesNotMatch(slip.stderr, /hush/);
+  }
+});
+
 // NX1: every exit-125 path prints the message line, then a NEXT: line with
 // the way out, on stderr; with --json the error result carries the same next.
 test('NX1 a refusal prints its message, then a NEXT: line, and --json carries next', async (t) => {
   await t.test('a line the parser refuses', async () => {
     const r = await cli(['run', '--bogus']);
     assert.equal(r.code, 125);
-    assert.equal(r.stderr, 'athanor: unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.\n');
+    assert.equal(r.stderr, 'athanor: unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait, --docker-option.\n');
     const json = await cli(['run', '--bogus', '--json']);
     assert.equal(json.code, 125);
     assert.deepEqual(JSON.parse(json.stdout), {
       schema: 1, outcome: 'error', exitCode: 125,
       message: 'unknown flag "--bogus" for athanor run.',
-      next: 'Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.',
+      next: 'Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait, --docker-option.',
     });
     assert.equal(json.stderr, r.stderr);
   });

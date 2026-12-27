@@ -24,8 +24,9 @@ decisions are in [docs/adr/](docs/adr/).
   are the owner's decision and sit in ADRs (0017, 0021, 0023, 0038, 0050). Among them, a
   form that ran something other than what it named may be fixed without a
   bump (ADR 0023).
-- **athanor gives `athanor run`'s test container the snapshot, `ATHANOR_GRACE_LIMIT` and the network, and nothing else from the host.**
-  `--network bridge`, with no switch (ADR 0046), and no `-v`, `--mount` or `--privileged` (ADR 0016). The container drops every capability
+- **athanor gives `athanor run`'s test container the snapshot, `ATHANOR_GRACE_LIMIT` and the network, and nothing else from the host, unless Docker options say otherwise.**
+  `dockerOptions` in the repo's or the machine's configuration and `--docker-option` win over these defaults, all but seven that break a run (ADR 0051). The defaults:
+  `--network bridge` (ADR 0046), and no `-v`, `--mount` or `--privileged` (ADR 0016). The container drops every capability
   with `--cap-drop ALL` and gets six back with `--cap-add`: `CHOWN`,
   `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETUID` and `SETGID`. The only
   `-e` is `ATHANOR_GRACE_LIMIT`, and never a bare `-e NAME`, which would copy the host's value in. The boot script also prints one line,

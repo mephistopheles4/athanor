@@ -54,6 +54,9 @@ export interface RunOptions {
   base?: string;
   // A configuration file to read instead of the repo's own (ADR 0039).
   config?: ConfigFile;
+  // docker run options in long form, such as --gpus=all, which win over the
+  // configuration's and athanor's defaults (ADR 0051).
+  dockerOptions?: string[];
   signal?: AbortSignal;
   onProgress?: (line: string) => void;
   stdout?: Sink | null;
@@ -283,7 +286,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     partial.config = configuration.outside;
     onProgress(sourceLine(configuration.outside));
   }
-  const config = resolveRunConfig(root, machine, { name, command: override, args, extraNames, base: options.base }, configuration);
+  const config = resolveRunConfig(root, machine, { name, command: override, args, extraNames, base: options.base, dockerOptions: options.dockerOptions }, configuration);
   const { limits, command } = config;
   // The --output checks, before any Docker call (ADR 0023).
   let target: OutputTarget | undefined;
@@ -416,7 +419,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
       if (signal?.aborted) return interruptedResult(partial);
     }
     const container = containerSettings({
-      limits, timeLimitSeconds, graceSeconds, prefix, slot: slot.slot, tag: ctx.tag, command,
+      limits, timeLimitSeconds, graceSeconds, prefix, slot: slot.slot, tag: ctx.tag, command, dockerOptions: config.dockerOptions,
       ...(base !== undefined ? { baseFormat: scratch.format } : {}),
       labels: {
         run: record.id, repo: basename(root), started: new Date(record.data.started).toISOString(),

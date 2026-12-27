@@ -107,6 +107,8 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
   // The `run` options athanor uses. Any other option is a typo in the container's
   // options, so the fake refuses it. The image is the first argument after them.
   const RUN_FLAGS = new Set(['-i', '--init']);
+  // The Docker options without a value that the tests give a run themselves.
+  const OWN_FLAGS = new Set(['--privileged', '--read-only']);
   // A repeated option (`-e`, `--cap-add`) keeps only its last value in the parsed
   // options; a check on one reads the raw arguments.
   const RUN_VALUED = new Set([
@@ -126,6 +128,8 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     let i = 0;
     for (; i < runArgs.length && (runArgs[i] as string).startsWith('-'); i++) {
       const name = runArgs[i] as string;
+      // A Docker option of the user's, in one word, which no option of athanor's is (ADR 0051).
+      if (/^--[a-z-]+=/.test(name) || OWN_FLAGS.has(name)) continue;
       if (RUN_FLAGS.has(name) || (serveForm && SERVE_FLAGS.has(name))) continue;
       if (!RUN_VALUED.has(name) && !(serveForm && SERVE_VALUED.has(name))) return { error: `fake docker: unknown run option ${name}` };
       if (i + 1 >= runArgs.length || (runArgs[i + 1] as string).startsWith('-')) return { error: `fake docker: run option ${name} needs a value` };

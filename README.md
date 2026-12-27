@@ -238,7 +238,7 @@ an `athanor:` line, then what to do instead on a `NEXT:` line:
 
 ```text
 athanor: unknown flag "--bogus" for athanor run.
-NEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.
+NEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait, --docker-option.
 ```
 
 With `--json`, the result, with `outcome` `error`, carries both, as `message`
@@ -539,14 +539,13 @@ own equivalent such as a wrapper script that adds it. Docker's default seccomp
 profile, which athanor leaves in place, stops the browser starting its own
 sandbox, so without the flag it fails with "No usable sandbox!" (or, run as
 root, "Running as root without --no-sandbox is not supported"); Puppeteer
-reports either as a failed launch. The browser then runs with only the
-container around it.
+reports either as a failed launch. The browser then runs without a sandbox.
 
 A test keeps six Linux capabilities (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`,
 `SETUID` and `SETGID`) and loses the other eight of Docker's defaults. A test
 that needs one of the eight, such as `MKNOD` or `NET_RAW`, fails with a
-permission error, and no configuration gives one back yet. If your tests need one of them, open
-an issue naming the capability.
+permission error. Give it back with a [Docker option](#docker-options), such as
+`--cap-add=NET_RAW`.
 
 </details>
 
@@ -750,6 +749,46 @@ runs nothing.
 
 </details>
 
+## Docker options
+
+athanor starts the test container with its own defaults: 2g of memory, 1024
+processes, Docker's default network, no folder of your machine and six Linux
+capabilities. Any other `docker run` option goes in `dockerOptions`, in the
+repo's configuration or the machine's:
+
+```json
+{ "dockerOptions": ["--gpus=all", "--shm-size=1g", "--volume=npm-cache:/root/.npm"] }
+```
+
+For one run, give it on the command line, once for each option:
+
+```sh
+athanor run --docker-option --network=none --docker-option --memory=4g test
+```
+
+Write each option in its long form, with `=` before the value. The order is
+athanor's defaults, the repo, the machine, then the command line, and the last
+one wins. Options that Docker lets you repeat, such as `--volume` and `--env`,
+add up. `athanor serve` and the image build take none of them.
+athanor 0.5.0 and older refuse the `dockerOptions` key.
+
+The machine's ceilings, such as `maxMemory`, don't hold a repo's `--memory`,
+`--cpus` or `--pids-limit`. To give every run one value, set that option in
+the machine's `dockerOptions`. Where `--memory-swap` is set too, give both:
+Docker refuses a memory above it.
+
+- **Ports.** `--publish=5432:5432` opens the port to your local network, and two
+  runs at once can't both have it. `--publish=127.0.0.1::5432` keeps it on this
+  machine, on a free port Docker picks.
+- **Folders.** Don't mount one over `$HOME/work` in the container: athanor
+  unpacks the snapshot there and commits it with git.
+- **Secrets.** Write `--env=NAME` with no value, and Docker takes it from your
+  shell, so it stays out of the file and the command line. The test and the
+  engine's record of the container still get it.
+
+Seven options break a run or its result, so athanor refuses them: `--name`,
+`--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`.
+
 ## Machine configuration
 
 An optional `~/.athanor/config.json` (or `$ATHANOR_HOME/config.json`):
@@ -758,7 +797,8 @@ An optional `~/.athanor/config.json` (or `$ATHANOR_HOME/config.json`):
 { "maxRuns": 2, "memory": "2g", "timeoutMinutes": 30, "pruneDays": 30,
   "maxMemory": "8g", "maxTimeoutMinutes": 120, "allowPlainTcp": false,
   "allowRemoteDocker": false, "maxOutputMegabytes": 1024,
-  "processes": 1024, "maxProcesses": 1024, "maxServers": 2 }
+  "processes": 1024, "maxProcesses": 1024, "maxServers": 2,
+  "dockerOptions": [] }
 ```
 
 It holds the run limit, the default limits of a run, the ceilings a repo's
@@ -777,6 +817,7 @@ for `prune`.
 | `maxCpus` | none | The ceiling for `cpus`. When you set it, it also gives a run with no `cpus` that many CPUs. |
 | `maxProcesses` | 1024 | The ceiling for `processes`. Raising it never raises the default, and lowering it below 1024 lowers the default. |
 | `maxOutputMegabytes` | 1024 | The most file content a copy to `--output` writes. A repo cannot set it. |
+| `dockerOptions` | none | Docker options for every run on this machine: see [Docker options](#docker-options). |
 | `pruneDays` | 30 | The default age for `athanor prune` and daily post-run clean-up. |
 | `allowRemoteDocker`, `allowPlainTcp` | `false` | Let runs use an engine or builder on another machine, or plain tcp: see [Platforms and the Docker engine](#platforms-and-the-docker-engine). |
 
@@ -787,7 +828,8 @@ with exit 125 and Docker's message. On Docker Desktop the engine's CPUs are the
 VM's, which can be fewer than the host's, so keep `maxCpus` at or below the
 engine's CPUs.
 
-Every athanor on the machine reads this file, so once it holds `processes`,
+Every athanor on the machine reads this file. Once it holds `dockerOptions`,
+athanor 0.5.0 and older refuse it, and every run with it. Once it holds `processes`,
 `maxProcesses` or `maxServers`, athanor 0.1.1 and older refuse it, and every
 run with them.
 
@@ -933,7 +975,9 @@ full class.
   reach the real one, as it can on your machine, and a hijacked package can
   send your snapshot out. A test can also reach services on your machine and
   your local network. The tests run as root unless the
-  Dockerfile names another user, and keep six Linux capabilities. Everything
+  Dockerfile names another user, and keep six Linux capabilities. The repo's
+  `dockerOptions` can give them more: a folder of your machine, or a value from
+  your environment. Everything
   tracked under `context`, a file added with `git add -N` included, reaches
   that build. On Windows, and on any system when your PATH holds a relative
   entry such as `.`, a program file in the repo, or in the folder you run
@@ -952,8 +996,8 @@ full class.
   files on your machine are the machine's, in the threat model's
   [Scope](docs/threat-model.md#scope).
 - **A shared or remote engine.** Anyone who can use the engine can read your
-  runs, any file you name with `--ignored` and a password in your Docker
-  client's proxy settings included, and change
+  runs, any file you name with `--ignored`, any value in a Docker option and a
+  password in your Docker client's proxy settings included, and change
   their results. With `allowRemoteDocker`, the engine's or
   builder's operator receives your work, decides the result and chooses the
   files an `--output` copy brings back, and a builder
@@ -991,7 +1035,7 @@ full class.
   athanor listens beside it, and that program's clients on 127.0.0.1 reach
   athanor instead. Stop or move such a program. Out of scope: the machine, in
   the threat model's [Scope](docs/threat-model.md#scope).
-- **A server's port.** `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's port on the network"; a program or account on this machine is the machine's, out of scope.
+- **A server's or a run's port.** A port that `--publish` opens with no address is open to your local network while the test runs. `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's or a run's port on the network"; a program or account on this machine is the machine's, out of scope.
 - **Other programs on your machine.** Any program on the machine can block
   runs, read or fake what `status` shows about slot holders, and, with the
   privilege to impersonate clients, act as you on a slot connection. Don't
@@ -1008,8 +1052,8 @@ full class.
   the slot is next used, and it keeps the run's snapshot, uncommitted files
   included, until it is removed. A server killed hard on Windows keeps running until the next `athanor serve`; `athanor status` shows it, and `docker rm -f -v <name>` removes it. Set `maxCpus` for a bound. Out of scope: machine load is the
   machine's.
-- **Processes.** If you raise `maxProcesses`, a repo can let a run's test code
-  start up to that many processes. All runs share the engine's process table,
+- **Processes.** If you raise `maxProcesses`, or a repo sets `--pids-limit` in
+  its `dockerOptions`, a run's test code can start up to that many processes. All runs share the engine's process table,
   the whole host's on Linux. Filling it stops the engine and other programs
   from starting processes, and can keep athanor from stopping a run at its
   time limit. A container left running then may not be removable until you

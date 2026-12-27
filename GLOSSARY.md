@@ -99,7 +99,8 @@
   image build: Docker's default bridge network, no new privileges, no mounts,
   only six capabilities (`--cap-drop ALL`, then six `--cap-add`).
   athanor sets no environment variable but `ATHANOR_GRACE_LIMIT`; the Docker
-  client adds its own proxy settings.
+  client adds its own proxy settings. The user's Docker options come after
+  these defaults and win over them (ADR 0051).
 - **Container run.** Starting the container from its settings, piping the
   snapshot in, ending it on an interrupt or at the time limit, finding the
   boot marker, and reading how it ended into the run's outcome.

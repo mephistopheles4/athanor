@@ -8,6 +8,7 @@ import { AthanorError } from './errors.js';
 import { insideRepo, insideConfigFolder, isUnder } from './paths.js';
 import { checkOutputs, showName } from './copy-out.js';
 import { MAC_MOST_LOCKS } from './slots.js';
+import { checkDockerOptions, joinDockerOptions } from './container-settings.js';
 
 export const DEFAULTS = Object.freeze({
   maxRuns: 2,
@@ -98,6 +99,7 @@ const KEYS = {
   allowPlainTcp: { repo: false, machine: true, check: { ok: (v) => typeof v === 'boolean', rule: 'must be true or false' } },
   allowRemoteDocker: { repo: false, machine: true, check: { ok: (v) => typeof v === 'boolean', rule: 'must be true or false' } },
   maxOutputMegabytes: { repo: false, machine: true, check: positiveInteger },
+  dockerOptions: { repo: true, machine: true, check: { ok: (v) => Array.isArray(v) && v.every((o) => typeof o === 'string'), rule: 'must be a list of strings, such as ["--gpus=all"]' } },
 } satisfies Record<string, KeyRule>;
 
 interface KeyRule {
@@ -128,6 +130,7 @@ export interface MachineValues {
   allowPlainTcp: boolean;
   allowRemoteDocker: boolean;
   maxOutputMegabytes: number;
+  dockerOptions: string[];
 }
 
 // The machine configuration: its file, which may not exist, and its checked values.
@@ -194,6 +197,7 @@ interface RepoValues {
   cpus?: number;
   timeoutMinutes?: number;
   processes?: number;
+  dockerOptions?: string[];
 }
 
 // cpus is unset when neither file sets it and the machine sets no maxCpus: the
@@ -216,6 +220,8 @@ export interface RunConfig {
   dockerfileAsSet: string;
   // The argument array that runs: the command's argv, then the caller's arguments.
   command: string[];
+  // The Docker options of the repo, the machine and the command line, joined (ADR 0051).
+  dockerOptions: string[];
   limits: Limits;
   timeLimitSeconds: number;
   docker: { allowPlainTcp: boolean; allowRemoteDocker: boolean; machineFile: string };
@@ -241,6 +247,8 @@ export interface RunRequest {
   extraNames?: string[];
   // The --base flag's name, which overrides the command's base key.
   base?: string;
+  // The --docker-option flags' values.
+  dockerOptions?: string[];
 }
 
 // The lead of every message about more than one name given without --.
@@ -735,15 +743,18 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   const build = resolveBuild(root, configuration);
 
+  // A word that is no known name, without what follows its "=": after a mistyped
+  // --docker-option --env NAME=value, that can be a secret.
+  const showTyped = (word: string): string => showName(word.includes('=') ? `${word.split('=', 1)[0]}=...` : word);
   const commandName = request.name ?? 'test';
   // Own keys only, so a name such as "constructor" is not found on the prototype.
   const entry = request.command === undefined && Object.hasOwn(repo.commands, commandName) ? repo.commands[commandName] : undefined;
   if (request.command === undefined && entry === undefined) {
-    if (request.extraNames?.length) throw new AthanorError(oneNameLead(showName(commandName), request.extraNames.map(showName)), 'To run a command of your own, put it after -- with no name before it: athanor run -- <command>.');
+    if (request.extraNames?.length) throw new AthanorError(oneNameLead(showTyped(commandName), request.extraNames.map(showTyped)), 'To run a command of your own, put it after -- with no name before it: athanor run -- <command>.');
     if (repo.servers !== undefined && Object.hasOwn(repo.servers, commandName)) {
       throw new AthanorError(`"${showName(commandName)}" in ${where} is a server, not a command.`, `Start it with athanor serve ${showName(commandName)}.`);
     }
-    throw new AthanorError(`There is no command named "${showName(commandName)}" in ${where}. Its commands are: ${Object.keys(repo.commands).map(showName).join(', ')}.`, `Give one of those names, or add the command to ${where}.`);
+    throw new AthanorError(`There is no command named "${showTyped(commandName)}" in ${where}. Its commands are: ${Object.keys(repo.commands).map(showName).join(', ')}.`, `Give one of those names, or add the command to ${where}.`);
   }
   const own: CommandObject | undefined = entry !== undefined && !Array.isArray(entry) ? entry : undefined;
   const argv = request.command ?? (Array.isArray(entry) ? entry : own!.argv);
@@ -756,7 +767,7 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
   const shownName = showName(commandName);
   const optIn = `Set "args": true on commands.${shownName} in ${where} (the command then needs the object form, with "argv"), or give the whole command after -- with no name: athanor run -- <command>.`;
   if (request.extraNames?.length) {
-    const extra = request.extraNames.map(showName);
+    const extra = request.extraNames.map(showTyped);
     const lead = oneNameLead(shownName, extra);
     throw new AthanorError(lead, own?.args === true
       ? `To pass arguments to "${shownName}", put them after --, such as athanor run ${shownName} -- ${extra.join(' ')}.`
@@ -781,10 +792,17 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   const { limits, picked } = resolveLimits(['memory', 'cpus', 'timeoutMinutes', 'processes'], machine, repo, repoSource, own === undefined ? undefined : { values: own, label: `commands.${shownName}` }, where) as { limits: Limits; picked: Record<LimitKey, Picked> };
 
+  const dockerOptions = joinDockerOptions([
+    checkDockerOptions(repo.dockerOptions ?? [], where),
+    checkDockerOptions(machine.values.dockerOptions ?? [], placeOf(machineSource)),
+    checkDockerOptions(request.dockerOptions ?? [], 'the command line'),
+  ]);
+
   return {
     build,
     dockerfileAsSet: shownDockerfile(repo.dockerfile),
     command,
+    dockerOptions,
     limits,
     timeLimitSeconds: limits.timeoutMinutes * 60,
     outputs: own?.outputs ?? [],

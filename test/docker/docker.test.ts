@@ -206,6 +206,31 @@ test('K2 the container bounding and effective capability sets are exactly the si
   assert.equal(mask('CapEff'), 0xebn);
 });
 
+test('RN7 RN8 a network, memory and dropped capability given as Docker options take effect, and athanor\'s own label and grace limit hold', async (t) => {
+  isolate(t);
+  const prefix = uniquePrefix();
+  // Prints what the container got, then waits, so its labels can be read; the test then stops the run.
+  const script = 'echo "grace $ATHANOR_GRACE_LIMIT"; grep ^CapEff /proc/self/status; echo ready; sleep 600';
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const stdout = collector();
+  const pending = runReal(t, fixtureRepo(t), {
+    prefix, signal: stop.signal, stdout, command: ['sh', '-c', script],
+    dockerOptions: ['--network=none', '--memory=3g', '--cap-drop=CHOWN', '--env=ATHANOR_GRACE_LIMIT=1', '--label=athanor.slot=9', '--label=mine=1'],
+  });
+  await until('the test to print', () => stdout.text().includes('ready'));
+  const seen = JSON.parse(docker(['inspect', '--format', '{{json .}}', `${prefix}-slot-1`]).stdout);
+  stop.abort();
+  await pending;
+  assert.match(stdout.text(), /^grace 1860\n/);
+  assert.equal(seen.HostConfig.NetworkMode, 'none');
+  assert.equal(BigInt(`0x${/CapEff:\s*([0-9a-f]+)/.exec(stdout.text())![1]}`), 0xean, 'the six but CHOWN');
+  assert.equal(seen.HostConfig.Memory, 3 * 1024 ** 3);
+  assert.equal(seen.HostConfig.MemorySwap, 3 * 1024 ** 3);
+  assert.equal(seen.Config.Labels['athanor.slot'], '1');
+  assert.equal(seen.Config.Labels.mine, '1');
+});
+
 test('K4 a test that switches user is still ended by the in-container time limit after the caller is hard-killed', async (t) => {
   const home = isolate(t);
   const dockerfile = 'FROM alpine:3.20\nRUN apk add --no-cache git su-exec\n';
