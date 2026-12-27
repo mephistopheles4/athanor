@@ -94,6 +94,7 @@ function programChild(program: TestProgram, args: string[], env: NodeJS.ProcessE
       finish(null, signal);
       return true;
     },
+    unref: (): void => {},
   });
   setImmediate(() => {
     program(args, { env, stdin: input, stdout: guarded(stdout), stderr: guarded(stderr), signal: stop.signal })

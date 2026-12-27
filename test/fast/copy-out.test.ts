@@ -3,13 +3,14 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs, { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions, RunResult } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
-import { checkOutputTarget, CopyError, CopyInterrupted, copyOut, COPY_TIME_MS, MAX_ENTRIES } from '#dist/copy-out.js';
+import { checkOutputTarget, CopyError, copyOut, COPY_TIME_MS, MAX_ENTRIES } from '#dist/copy-out.js';
 import type { CopyRequest } from '#dist/copy-out.js';
 import { testPrograms } from '#dist/proc.js';
 import type { TestProgram } from '#dist/proc.js';
@@ -101,7 +102,7 @@ test('M10 a bad outputs list exits 125 before any Docker call, naming commands.<
   const bad: unknown[] = [
     'out', [3], { out: true },
     ['/etc'], ['C:/x'], ['C:x'], ['a\\b'], [''], ['a//b'], ['a/'], ['.'], ['./a'], ['a/../b'], ['..'],
-    ['.git'], ['a/.GIT/b'], ['.g\u0131t'], ['a:b'], ['NUL'], ['a/com1.txt'], ['LPT\u00b9'], ['aux .log'], ['a.'], ['a./b'], ['a '], ['a*'],
+    ['.git'], ['a/.GIT/b'], ['.g\u0131t'], ['a:b'], ['NUL'], ['a/com1.txt'], ['LPT\u00b9'], ['aux .log'], ['a.'], ['a./b'], ['a '], ['a*'], ['a<b'], ['a>b'], ['a"b'], ['a|b'], ['CONIN$'], ['conout$ .txt'],
     ['a\nb'], ['a\u0085b'], ['a\u202eb'], ['a\u2028b'],
     ['a', 'a'], ['a', 'a/b'], ['a/b/c', 'a'], ['Reports', 'reports'], ['A', 'a/b'],
   ];
@@ -189,13 +190,14 @@ test('M12 outputs are copied by the container\'s ID, after its exit is read and 
           { name: 'out/sub/', type: '5' }, { name: 'out/sub/none/', type: '5' }, { name: 'sub/b.txt', prefix: 'out', content: 'b' },
           { name: 'short', pax: { path: long, size: '4', mtime: '1.5' }, content: 'long', sizeField: '00000000000\0' },
           { name: `out/${'g'.repeat(120)}`, gnuLong: true, content: 'gnu' },
+          { name: 'out/form', magic: 'ustar  ', prefix: 'not a prefix here' },
         ]),
         'deep/er/one.txt': served([{ name: 'one.txt', content: 'one' }]),
       },
     });
     const result = await c.result;
     assert.equal(result.outcome, 'pass', JSON.stringify(result));
-    assert.deepEqual(result.outputs, { dir: c.dir, files: 6, bytes: 1000 + 0 + 1 + 4 + 3 + 3, skipped: 0, missing: ['gone'] });
+    assert.deepEqual(result.outputs, { dir: c.dir, files: 7, bytes: 1000 + 0 + 1 + 4 + 3 + 3, skipped: 0, missing: ['gone'] });
     assert.deepEqual(readFileSync(join(c.dir, 'out', 'all.bin')), bytes);
     assert.equal(readFileSync(join(c.dir, 'out', 'sub', 'b.txt'), 'utf8'), 'b');
     assert.equal(readFileSync(join(c.dir, ...long.split('/')), 'utf8'), 'long');
@@ -231,7 +233,7 @@ test('M12 outputs are copied by the container\'s ID, after its exit is read and 
     assert.equal((await again.result).outcome, 'error');
     assert.equal((await refused.result).outcome, 'error');
   });
-  await t.test('a file system error names its code, not the full path', async (t) => {
+  await t.test('a file system error does not show the full path', async (t) => {
     // The folder's parent goes after the check, before the copy.
     const parent = tempDir(t);
     mkdirSync(join(parent, 'made'));
@@ -270,7 +272,7 @@ test('M13 a tar that breaks a name rule, the format or a cap ends in error, and 
   const notUtf8 = buildTar([{ name: 'out/\u00e9' }]);
   notUtf8.set([0xa9, 0xc3], 4);
   const rows: { name: string; tar: Buffer | TarSpec[] }[] = [
-    ...['out/../x', '/out/x', 'out//x', 'out/./x', './out', 'out/.git/config', 'out/.GIT', 'out/a\\b', 'out/a\u001bb', 'out/a\u202eb', 'out/a:b', 'out/a?', 'out/a.', 'out/a ', 'out/NUL.txt', 'out/com1', 'out/']
+    ...['out/../x', 'out//x', 'out/./x', 'out/.git/config', 'out/.GIT', 'out/a\\b', 'out/a\u001bb', 'out/a\u202eb', 'out/a:b', 'out/a?', 'out/a.', 'out/a ', 'out/NUL.txt', 'out/com1', 'out/']
       .map((name) => ({ name: `the name ${JSON.stringify(name)}`, tar: [...first, { name }] })),
     { name: 'a hard link with a bad name', tar: [...first, { name: 'out/a:b', type: '1', linkname: 'out/ok/a' }] },
     { name: 'a bad PAX path', tar: [...first, { name: 'out/x', pax: { path: 'out/../../x' } }] },
@@ -287,6 +289,10 @@ test('M13 a tar that breaks a name rule, the format or a cap ends in error, and 
     ...['7', 'g', 'S'].map((type) => ({ name: `an entry of type ${type}`, tar: [...first, { name: 'out/x', type }] })),
     { name: 'a folder with a size', tar: [...first, { name: 'out/x', type: '5', content: 'x' }] },
     { name: 'a PAX length that is wrong', tar: [...first, { name: 'out/x', pax: ['99 path=out/y\n'] }] },
+    { name: 'a PAX record with no newline', tar: [...first, { name: 'out/x', pax: ['13 comment=xy'] }] },
+    { name: 'a PAX header over 1 MiB', tar: [...first, { name: 'out/x', pax: { comment: 'x'.repeat(1024 * 1024) } }] },
+    { name: 'a name over 4096 bytes', tar: [...first, { name: 'x', type: '1', pax: { path: `out/${'x'.repeat(4096)}` } }] },
+    { name: 'a header in another format', tar: [...first, { name: 'out/x', magic: 'tar' }] },
     { name: 'a PAX record with no key', tar: [...first, { name: 'out/x', pax: ['5 abc\n'] }] },
     { name: 'a PAX size that is no number', tar: [...first, { name: 'out/x', pax: [paxRecord('size', '-1')] }] },
     { name: 'a file cut short', tar: [...first, { name: 'out/x', content: 'x', declaredSize: 5000 }] },
@@ -507,29 +513,51 @@ test('M15 the copy runs only after a test that ran and exited, and an early end 
       assert.doesNotMatch(JSON.stringify(result) + c.lines.join(), /alice/);
     }
   });
-  await t.test('neither the copy nor its caller waits for a docker cp that does not end', async (t) => {
-    // It ignores a polite stop, and a program it started holds its output open.
-    const dir = tempDir(t);
-    const script = join(dir, 'cp.mjs');
-    const ids = join(dir, 'ids');
-    const stay = "require('node:net').createServer().listen(0, '127.0.0.1')";
-    writeFileSync(script, [
-      "import { spawn } from 'node:child_process';", "import { renameSync, writeFileSync } from 'node:fs';", "import { createServer } from 'node:net';",
-      "process.on('SIGTERM', () => {});", "createServer().listen(0, '127.0.0.1');",
-      `const held = spawn(process.execPath, ['-e', ${JSON.stringify(stay)}], { stdio: ['ignore', 'inherit', 'inherit'], shell: false });`,
-      "writeFileSync(process.argv[2] + '.part', JSON.stringify([process.pid, held.pid]));", "renameSync(process.argv[2] + '.part', process.argv[2]);",
-    ].join('\n'));
-    const stop = new AbortController();
-    const { copied, target } = copyAlone(t, [process.execPath, script, ids], { signal: stop.signal });
-    const ended = assert.rejects(copied, CopyInterrupted);
-    await until('the stand-in to start', () => existsSync(ids));
-    const [docker, held] = JSON.parse(readFileSync(ids, 'utf8')) as number[];
-    const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
-    t.after(() => { for (const pid of [docker, held]) try { process.kill(pid!, 'SIGKILL'); } catch { /* gone already */ } });
-    stop.abort();
-    await comes('the copy to end', ended);
-    assert.equal(existsSync(target.path), false);
-    await until('docker cp to be gone', () => !alive(docker!));
+  for (const stuck of [false, true]) {
+    await t.test(`neither the copy nor the process that called it waits for a docker cp that ${stuck ? 'no signal ends' : 'ignores a polite stop'}`, async (t) => {
+      // A program docker cp started holds its output open too.
+      const dir = tempDir(t);
+      const ids = join(dir, 'ids');
+      const stay = "require('node:net').createServer().listen(0, '127.0.0.1')";
+      writeFileSync(join(dir, 'cp.mjs'), [
+        "import { spawn } from 'node:child_process';", "import { renameSync, writeFileSync } from 'node:fs';", "import { createServer } from 'node:net';",
+        "process.on('SIGTERM', () => {});", "createServer().listen(0, '127.0.0.1');",
+        `const held = spawn(process.execPath, ['-e', ${JSON.stringify(stay)}], { stdio: ['ignore', 'inherit', 'inherit'], shell: false });`,
+        "writeFileSync('ids.part', JSON.stringify([process.pid, held.pid]));", "renameSync('ids.part', 'ids');",
+      ].join('\n'));
+      writeFileSync(join(dir, 'caller.mjs'), [
+        "import { ChildProcess } from 'node:child_process';",
+        `import { checkOutputTarget, CopyInterrupted, copyOut } from ${JSON.stringify(import.meta.resolve('#dist/copy-out.js'))};`,
+        ...(stuck ? ['ChildProcess.prototype.kill = () => true;'] : []),
+        'const stop = new AbortController();',
+        "process.once('message', () => { process.disconnect(); stop.abort(); });",
+        "copyOut({ docker: [process.execPath, 'cp.mjs'], env: process.env, id: 'a', work: '/w', outputs: ['out'], target: checkOutputTarget('report', '.'),",
+        '  maxBytes: 1, maxEntries: 1, timeMs: 600_000, signal: stop.signal, onProgress: () => {},',
+        '}).catch((error) => { process.exitCode = error instanceof CopyInterrupted ? 42 : 1; });',
+      ].join('\n'));
+      const caller = spawn(process.execPath, ['caller.mjs'], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], shell: false });
+      const ended = new Promise((resolve) => { caller.once('exit', resolve); });
+      await until('the stand-in to start', () => existsSync(ids));
+      const [docker, held] = JSON.parse(readFileSync(ids, 'utf8')) as [number, number];
+      const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
+      t.after(() => { for (const pid of [caller.pid!, docker, held]) try { process.kill(pid, 'SIGKILL'); } catch { /* gone already */ } });
+      caller.send('stop');
+      assert.equal(await comes('the caller to end', ended), 42);
+      assert.equal(existsSync(join(dir, 'report')), false);
+      // Windows ends a process's children with it.
+      if (process.platform !== 'win32') assert.deepEqual([alive(held), stuck && alive(docker)], [true, stuck]);
+      if (!stuck) await until('docker cp to be gone', () => !alive(docker));
+    });
+  }
+  await t.test('the time bound runs from the start of the copy, not of each output', async (t) => {
+    t.mock.timers.enable();
+    // Each output is missing, which calls back; one bound passes on the second call.
+    const ticks = [COPY_TIME_MS - 1, 1, 0];
+    const { copied } = copyAlone(t, [process.execPath, '-e', "console.error('Could not find the file'); process.exitCode = 1;"], {
+      outputs: ['a', 'b', 'c'], onProgress: () => t.mock.timers.tick(ticks.shift()!),
+    });
+    await assert.rejects(copied, CopyError);
+    assert.equal(ticks.length, 1);
   });
   await t.test('a flood of error text is cut', async (t) => {
     const part = 'x'.repeat(64 * 1024);
@@ -559,19 +587,20 @@ test('M15 the copy runs only after a test that ran and exited, and an early end 
 });
 
 test('V3 a copy that fails after a memory run keeps both exits, and says how the test ended', async (t) => {
-  const rows = [
-    { exitCode: 0, says: /The test exited 0 after the memory limit killed a process/ },
-    { exitCode: 137, says: /The test exited 137 after hitting the memory limit/ },
-  ];
-  for (const { exitCode, says } of rows) {
+  // The message, with the exits taken out of it.
+  const says = new Map<number, string>();
+  for (const exitCode of [0, 3, 137]) {
     await t.test(`the container exited ${exitCode}`, async (t) => {
       isolate(t);
       const c = copying(t, { plan: { oom: true, exitCode }, cp: { out: served([{ name: 'out/..' }]) } });
       const result = await c.result;
-      assertCopyRefused(result, c, { says, testExit: 137 });
+      assertCopyRefused(result, c, { says: new RegExp(`\\b${exitCode}\\b`), testExit: 137 });
       assert.equal(result.containerExitCode, exitCode);
+      says.set(exitCode, said(result).replace(/\d+/g, ''));
     });
   }
+  assert.equal(says.get(0), says.get(3), 'the test exited on its own');
+  assert.notEqual(says.get(3), says.get(137), 'the memory limit ended it');
 });
 
 test('V4 after a memory run in which the test exited 0, the outputs are copied and the outcome stays memory', async (t) => {

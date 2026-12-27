@@ -119,8 +119,7 @@ export function checkOutputTarget(output: string, cwd: string): OutputTarget {
 export function workFolder(lines: string[]): string {
   const [work] = lines;
   if (work === undefined || lines.length > 1 || !work.startsWith('/') || hasControl(work)) {
-    const got = lines.length === 1 ? `named "${showName(lines[0])}"` : `printed ${lines.length} work lines`;
-    throw new CopyError(`the container ${got}, and athanor needs exactly one work line with a plain absolute path.`, 'Make sure the image\'s ENTRYPOINT prints no athanor-work line and HOME is a plain absolute path, then run again.');
+    throw new CopyError(`the container printed ${lines.length === 1 ? 'a work line that is not one' : `${lines.length} work lines`}, and athanor needs exactly one work line with a plain absolute path.`, 'Make sure the image\'s ENTRYPOINT prints no athanor-work line and HOME is a plain absolute path, then run again.');
   }
   return work;
 }
@@ -216,6 +215,8 @@ class Tree {
 const BLOCK = 512;
 // The most one PAX or GNU name header may hold, since it is kept in memory.
 const MAX_RECORDS = 1024 * 1024;
+// The longest name an entry may have, in bytes: Linux's own limit on a path.
+const MAX_NAME = 4096;
 
 const isZero = (bytes: Buffer): boolean => bytes.every((b) => b === 0);
 const padding = (size: number): number => (BLOCK - (size % BLOCK)) % BLOCK;
@@ -351,6 +352,7 @@ function* readTar(copy: Copy, output: string): Generator<number, void, Buffer> {
     let path = given.path ?? field(header, 0, 100);
     // Only the POSIX form has a prefix; GNU's keeps other fields there.
     if (!given.path && header[262] === 0 && header[345] !== 0) path = Buffer.concat([field(header, 345, 155), Buffer.from('/'), path]);
+    if (path.length > MAX_NAME) throw new CopyError(`a name in ${shown} is longer than ${MAX_NAME} bytes.`, RENAME);
     const target = given.linkpath ?? field(header, 157, 100);
     given = {};
     if (!/[0-6\0]/.test(type)) throw broken(`it holds an entry of the unknown type "${showName(type)}"`);
@@ -360,7 +362,7 @@ function* readTar(copy: Copy, output: string): Generator<number, void, Buffer> {
     if (/[12346]/.test(type) && !first) {
       copy.count();
       copied.skipped++;
-      if (type === '1') request.onProgress(`skipped the hard link "${showName(path.toString('utf8'))}", because the file it links to was not copied from ${shown}. Declare an output that holds both names, then run again.`);
+      if (type === '1') request.onProgress(`skipped the hard link "${showName(path.toString('utf8'))}", because what it links to was not copied as a file. If you need it, have the command write a copy instead of a link.`);
       continue;
     }
 
@@ -435,7 +437,10 @@ export async function copyOut(request: CopyRequest): Promise<Copied> {
       throw diskError(error, `the --output folder "${showName(target.asTyped)}"`);
     }
     const copy: Copy = { request, tree, count, copied: { files: 0, bytes: 0, skipped: 0, missing: [] } };
-    for (const output of request.outputs) await copyOne(copy, output, stop);
+    for (const output of request.outputs) {
+      stop.signal.throwIfAborted();
+      await copyOne(copy, output, stop);
+    }
     return copy.copied;
   } catch (error) {
     if (tree && !(await tree.remove())) onProgress(`could not remove all of the unfinished copy in ${showName(target.asTyped)}. Remove it yourself.`);
@@ -475,10 +480,11 @@ async function copyOne(copy: Copy, output: string, stop: AbortController): Promi
       }
     }),
   });
-  // A stopped copy does not wait for docker to close its output, which a
-  // program it started can hold open.
+  // A stopped copy does not wait for docker to end or to close its output, which
+  // a program it started can hold open; nor does this process, once it is let go.
   const stopped = new Promise<null>((resolve) => stop.signal.addEventListener('abort', () => {
     child.kill('SIGKILL');
+    child.unref();
     child.stdout.destroy();
     child.stderr.destroy();
     resolve(null);
