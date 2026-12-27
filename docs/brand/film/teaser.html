@@ -1,0 +1,115 @@
+<!doctype html>
+<!--
+  An 8-second silent teaser for social posts: one source, two shapes.
+  Landscape as it stands. For 4:5, render a copy with data-width="1080" and
+  data-height="1350" on #root; the layout follows the shape of the frame.
+  The vellum/ folder (css and fonts) comes from the Vellum repository.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="vellum/vellum.bundle.css" />
+    <style>
+      @font-face { font-family: "Archivo"; src: url(vellum/archivo-latin.woff2) format("woff2"); font-weight: 100 900; }
+      @font-face { font-family: "Chivo Mono"; src: url(vellum/chivo-mono-latin.woff2) format("woff2"); font-weight: 100 900; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { overflow: hidden; background: #F7F8F5; }
+      #root { position: relative; overflow: hidden; background: #F7F8F5; color: #14171C; font-family: "Archivo", sans-serif; }
+      .scene { position: absolute; inset: 0; }
+      .abs { position: absolute; left: 0; top: 0; }
+      h1 { font-weight: 850; line-height: 1.04; letter-spacing: -0.02em; }
+      /* In 4:5 the cards cross the labels, so each label is a solid strip the cards pass behind. */
+      .label { font-family: "Chivo Mono", monospace; font-weight: 500; line-height: 1.3; color: #4A4D52; white-space: nowrap; background: #F7F8F5; z-index: 3; }
+      .slot { border: 4px dashed #7A7C7E; }
+      .card { background: #FFFFFF; border: 5px solid #14171C; }
+      .card b { position: absolute; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+      .card span { position: absolute; font-family: "Chivo Mono", monospace; font-weight: 500; white-space: nowrap; }
+      .testing { color: #A1500C; }
+      .waiting { color: #4A4D52; }
+      .passed { color: #1A6D3D; font-weight: 700 !important; }
+      .bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 20px; background: #A1500C; transform-origin: left center; }
+      #end { opacity: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #end .name { display: flex; align-items: center; font-weight: 900; letter-spacing: -0.02em; line-height: 1; }
+      #end .tag { font-weight: 650; line-height: 1.15; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="8" data-width="1920" data-height="1080">
+      <div class="scene" id="queue">
+        <h1 class="abs" id="head">Your agents’ tests take turns.</h1>
+        <div class="abs label" id="lWait">Waiting</div>
+        <div class="abs label" id="lRun">Running: max 2</div>
+        <div class="abs label" id="lDone">Done</div>
+        <div class="abs slot" id="slot1"></div>
+        <div class="abs slot" id="slot2"></div>
+        <div class="abs card" id="A"><b>Agent A</b><span class="testing">testing</span><span class="passed">passed</span><div class="bar"></div></div>
+        <div class="abs card" id="B"><b>Agent B</b><span class="testing">testing</span><div class="bar"></div></div>
+        <div class="abs card" id="C"><b>Agent C</b><span class="waiting">waiting</span><span class="testing">testing</span><div class="bar"></div></div>
+      </div>
+      <div class="scene" id="end">
+        <div class="name"><svg viewBox="0 0 24 24">
+          <rect x="0.8" y="0.8" width="22.4" height="22.4" fill="#22262B"/>
+          <path d="M13.60 7.86 A5.0 5.0 0 1 1 10.40 7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+          <path d="M10.40 7.86 V6.4 H9.4 V4.6 H14.6 V6.4 H13.60 V7.86" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+          <path d="M8.92 16.54 Q8.62 19.4 6.0 19.4 M15.08 16.54 Q15.38 19.4 18.0 19.4" fill="none" stroke="#FAFAF7" stroke-width="1.4"/>
+          <path d="M8.40 12.6 A3.6 3.6 0 0 0 15.60 12.6 Z" fill="#B45309"/>
+        </svg>athanor</div>
+        <div class="tag">A steady furnace for your tests</div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const W = +root.dataset.width, H = +root.dataset.height;
+      root.style.width = W + "px";
+      root.style.height = H + "px";
+      // Landscape moves left to right, 4:5 moves top to bottom.
+      const L = W > H
+        ? { head: [90, 90, 114], label: 52, card: [540, 270], name: 92, state: 58, pad: 36,
+            wait: [90, 400], run: [[690, 400], [690, 710]], done: [1290, 400], mark: 210, brand: 210, tag: 88, gap: 56 }
+        : { head: [60, 64, 112], label: 46, card: [465, 218], name: 80, state: 50, pad: 28,
+            wait: [60, 426], run: [[60, 754], [555, 754]], done: [60, 1082], mark: 170, brand: 170, tag: 84, gap: 60 };
+      const px = (el, s) => { for (const k in s) el.style[k] = s[k] + "px"; };
+      const $ = id => document.getElementById(id);
+      px($("head"), { left: L.head[0], top: L.head[1], fontSize: L.head[2], width: W - 2 * L.head[0] });
+      for (const [id, at] of [["lWait", L.wait], ["lRun", L.run[0]], ["lDone", L.done]])
+        px($(id), { left: at[0], top: at[1] - L.label * 1.5, width: L.card[0], fontSize: L.label });
+      ["slot1", "slot2"].forEach((id, i) => px($(id), { left: L.run[i][0], top: L.run[i][1], width: L.card[0], height: L.card[1] }));
+      for (const id of ["A", "B", "C"]) {
+        px($(id), { width: L.card[0], height: L.card[1] });
+        px($(id).querySelector("b"), { left: L.pad, top: L.pad * 0.7, fontSize: L.name });
+        $(id).querySelectorAll("span").forEach(s => px(s, { left: L.pad, top: L.pad * 0.8 + L.name * 1.15, fontSize: L.state }));
+      }
+      px(document.querySelector("#end svg"), { width: L.mark, height: L.mark });
+      px(document.querySelector("#end .name"), { fontSize: L.brand, gap: L.gap * 0.8 });
+      px(document.querySelector("#end .tag"), { fontSize: L.tag, marginTop: L.gap, maxWidth: W * 0.86 });
+
+      const at = p => ({ x: p[0], y: p[1] });
+      gsap.set("#A", at(L.run[0]));
+      gsap.set("#B", at(L.run[1]));
+      gsap.set("#C", { ...at(L.wait), zIndex: 2 });
+      gsap.set(["#A .passed", "#C .testing"], { opacity: 0 });
+      gsap.set("#C .bar", { scaleX: 0 });
+
+      // One move at a time: A passes, A leaves, C takes the free slot.
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#A .bar", { scaleX: 0.35 }, { scaleX: 1, duration: 1.9, ease: "none" }, 0);
+      tl.fromTo("#B .bar", { scaleX: 0.1 }, { scaleX: 0.75, duration: 6, ease: "none" }, 0);
+      tl.set("#A .testing", { opacity: 0 }, 1.95);
+      tl.set("#A .passed", { opacity: 1 }, 1.95);
+      tl.to("#A", { borderColor: "#1A6D3D", duration: 0.2 }, 1.95);
+      tl.to("#A .bar", { backgroundColor: "#1A6D3D", duration: 0.2 }, 1.95);
+      tl.to("#A", { ...at(L.done), duration: 0.9, ease: "power2.inOut" }, 2.6);
+      tl.to("#C", { ...at(L.run[0]), duration: 1, ease: "power2.inOut" }, 3.8);
+      tl.set("#C .waiting", { opacity: 0 }, 4.8);
+      tl.set("#C .testing", { opacity: 1 }, 4.8);
+      tl.to("#C .bar", { scaleX: 0.25, duration: 1.3, ease: "none" }, 4.8);
+      tl.to("#queue", { opacity: 0, duration: 0.3 }, 5.8);
+      tl.to("#end", { opacity: 1, duration: 0.3 }, 6.1);
+      tl.set({}, {}, 8);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
