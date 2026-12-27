@@ -11,7 +11,7 @@ changed one gets a new record that names the one it replaces.
 | [0004](0004-the-os-lock.md) | The slot lock is the OS lock (amended by 0037) |
 | [0005](0005-the-container-gets-nothing-from-the-host.md) | The container gets nothing from the host (superseded by 0015) |
 | [0006](0006-the-image-is-built-from-the-hashed-set.md) | The image is built from exactly the files that key its tag |
-| [0007](0007-snapshots-never-write-the-repo.md) | Snapshots never write the repo (extended by 0023; amended by 0042) |
+| [0007](0007-snapshots-never-write-the-repo.md) | Snapshots never write the repo (extended by 0023 and 0047; amended by 0042) |
 | [0008](0008-local-docker-only.md) | Local Docker only (superseded by 0012) |
 | [0009](0009-machine-configuration-and-ceilings.md) | Machine configuration, with ceilings (superseded in part by 0017, extended by 0023) |
 | [0010](0010-inputs-keep-their-repo-relative-path.md) | An inputs file keeps its repo-relative path |
@@ -47,3 +47,4 @@ changed one gets a new record that names the one it replaces.
 | [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |
 | [0045](0045-merging-the-release-pull-request-is-the-release.md) | Merging the release pull request is the release (amends 0031 and 0035; supersedes 0029) |
 | [0046](0046-a-test-run-has-the-network.md) | A test run has the network (supersedes parts of 0016 and 0038) |
+| [0047](0047-a-run-takes-ignored-files-by-name.md) | A run takes ignored files by name (extends 0007) |

@@ -40,7 +40,9 @@
   machine's). With
   `--untracked`, the untracked files git doesn't ignore go into the container
   too, so a secret in one the ignore list misses goes with them; they never
-  reach the build unless a configuration-side path takes them. With a remote
+  reach the build unless a configuration-side path takes them. With
+  `--ignored`, the files the person names go into the container, secrets
+  included; the flag adds nothing to the build (ADR 0047). With a remote
   engine or builder, those copies go to that
   machine when the machine configuration allows it (accepted class "A shared or remote engine, and the network"), and a
   remote builder can ask this machine for the
@@ -102,7 +104,10 @@
   environment values, CLI arguments, command names and configured paths are
   each validated before use, and a bad value exits 125 with a plain message
   (C17, C18, C24, C31, N4). A named command's arguments are accepted only when it
-  sets `args`, and are passed as literal arguments (M5, M6). The `outputs`
+  sets `args`, and are passed as literal arguments (M5, M6). An `--ignored`
+  path goes to git as a literal pathspec after `--`, and is refused when it is
+  missing, outside the repo, or names files git would drop (RN4); a Windows
+  junction is followed (ADR 0047). The `outputs`
   entries, `--output`, and every entry name and header in a copied tar are
   checked too (M10, M11, M13). An outside configuration's configuration-side
   paths must stay inside its folder after links, go through no `.git` entry, with

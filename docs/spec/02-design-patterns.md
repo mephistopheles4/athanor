@@ -163,11 +163,14 @@ and `prune` removes any older than 24 hours.
 The snapshot is a `git stash create` commit made on a copy of the index after
 `git add -u`, which turns `git add -N` entries into real ones; HEAD on a clean
 tree; or with `--untracked` a tree from a fresh index after `git add -A`. Each
+`--ignored` path is then added to that index with `git add -f`, and refused if
+git left out any file it names. Every git
 call sets `GIT_INDEX_FILE` to a copy and `GIT_OBJECT_DIRECTORY` to the run's
 folder. The copy keeps the index's file times, since git trusts a cached stat
 only for a file older than the index. A run without `--untracked` says how
 many untracked files it left out.
-[ADR 0007](../adr/0007-snapshots-never-write-the-repo.md)
+[ADR 0007](../adr/0007-snapshots-never-write-the-repo.md),
+[ADR 0047](../adr/0047-a-run-takes-ignored-files-by-name.md)
 
 ## Every set of files is a git tree
 

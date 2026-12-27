@@ -35,7 +35,7 @@ export interface Scratch {
 }
 
 export interface Snapshot {
-  // A commit, or a tree when the snapshot holds untracked files.
+  // A commit, or a tree with --untracked.
   id: string;
   untracked: boolean;
   untrackedLeftOut: number;
@@ -228,15 +228,35 @@ export function clearStale(home: string): void {
   }
 }
 
+const IGNORED_NEXT = 'Name a file or folder of this repo, spelled as it is on disk, or fix what git reports.';
+
+// Adds each --ignored path to the index in `env` (ADR 0047). git drops some of
+// what a path names without an error: anything in .git or in another
+// repository, and the files of a repository a folder holds, for which it adds
+// one entry of mode 160000. So what each path gave is read back, and a path
+// that lost files is refused.
+async function addIgnored(paths: string[], cwd: string, env: Env): Promise<void> {
+  for (const path of paths) {
+    const shown = `"${showName(path)}", given with --ignored`;
+    await git(['add', '-f', '--', path], { cwd, env, what: `add ${shown}`, next: IGNORED_NEXT });
+    const entries = (await git(['ls-files', '--stage', '--full-name', '-z', '--', path], { cwd, env, what: `read ${shown}`, next: IGNORED_NEXT })).split('\0').filter(Boolean);
+    if (entries.length === 0) {
+      throw new AthanorError(`The path ${shown}, has no file a run can send: it is an empty folder, in .git, in another git repository, or spelled in another case than on disk.`, IGNORED_NEXT);
+    }
+    const inner = entries.find((e) => e.startsWith('160000 '));
+    if (inner !== undefined) {
+      throw new AthanorError(`The path ${shown}, holds ${showName(inner.slice(inner.indexOf('\t') + 1))}, a git repository of its own, whose files a run can't send.`, 'Name the files and folders beside it, each with its own --ignored.');
+    }
+  }
+}
+
 // The work as git sees it.
-export async function snapshot(root: string, scratch: Scratch, { untracked }: { untracked: boolean }): Promise<Snapshot> {
-  const countEnv = scratch.env(true);
-  const others = await git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, env: countEnv, what: 'count untracked files' });
-  const untrackedCount = others.split('\0').filter(Boolean).length;
+export async function snapshot(root: string, scratch: Scratch, { untracked, ignored, cwd }: { untracked: boolean; ignored: string[]; cwd: string }): Promise<Snapshot> {
   if (untracked) {
     const env = scratch.env(false);
     await git(['read-tree', 'HEAD'], { cwd: root, env, what: 'read HEAD into a temporary index' });
     await git(['add', '-A', '--', '.'], { cwd: root, env, what: 'add the work tree to a temporary index' });
+    await addIgnored(ignored, cwd, env);
     const tree = (await git(['write-tree'], { cwd: root, env, what: 'write the snapshot tree' })).trim();
     return { id: tree, untracked: true, untrackedLeftOut: 0, from: 'tree' };
   }
@@ -244,6 +264,9 @@ export async function snapshot(root: string, scratch: Scratch, { untracked }: { 
   // `stash create` refuses an index copy holding an intent-to-add entry (git add -N);
   // `add -u` turns each into a real entry at its working-tree content (issue 46, M8).
   await git(['add', '-u', '--', '.'], { cwd: root, env, what: 'read files added with git add -N' });
+  await addIgnored(ignored, cwd, env);
+  const others = await git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, env, what: 'count untracked files' });
+  const untrackedCount = others.split('\0').filter(Boolean).length;
   const stash = (await git(['stash', 'create'], { cwd: root, env, what: 'make a snapshot of the tracked changes', next: HISTORY })).trim();
   const id = stash || (await git(['rev-parse', 'HEAD'], { cwd: root, what: 'read HEAD' })).trim();
   return { id, untracked: false, untrackedLeftOut: untrackedCount, from: stash ? 'stash' : 'head' };

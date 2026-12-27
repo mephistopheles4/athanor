@@ -2,7 +2,7 @@
 // exits or registers signal handlers: it reports progress through onProgress,
 // stops on an AbortSignal, and returns a result.
 import { existsSync, statSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, resolve } from 'node:path';
 import { AthanorError, EXIT, Interrupted } from './errors.js';
 import { readMachineConfig, resolveRunLimit, resolveRunConfig, resolveServerLimit, loadConfiguration, sourceLine, DEFAULTS } from './run-config.js';
 import type { ConfigFile, ConfigReport } from './run-config.js';
@@ -42,6 +42,8 @@ export interface RunOptions {
   // A new folder to copy the command's declared outputs into, after a test that ran and exited.
   output?: string;
   untracked?: boolean;
+  // Files and folders to send even if git ignores them, each a path from cwd (ADR 0047).
+  ignored?: string[];
   // A branch or tag whose history from the merge base onward rides in the
   // snapshot (ADR 0032). Overrides the named command's base key.
   base?: string;
@@ -245,6 +247,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     extraNames,
     output,
     untracked = false,
+    ignored = [],
     signal,
     onProgress = () => {},
     stdout = null,
@@ -282,6 +285,11 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     }
     target = checkOutputTarget(output, cwd);
   }
+  for (const path of ignored) {
+    if (!existsSync(resolve(cwd, path))) {
+      throw new AthanorError(`The path "${showName(path)}", given with --ignored, doesn't exist.`, 'Fix the path, which is taken from the current folder, or leave it out.');
+    }
+  }
   const timeLimitSeconds = options.timeLimitSeconds ?? config.timeLimitSeconds;
   const graceSeconds = options.graceSeconds ?? 60;
 
@@ -314,7 +322,7 @@ async function runInner(options: RunOptions, partial: SoFar, held: { record?: Ru
     markUse(home, ctx.hash);
 
     record.phase('snapshot');
-    const snap = await snapshot(root, scratch, { untracked });
+    const snap = await snapshot(root, scratch, { untracked, ignored, cwd });
     partial.snapshot = { id: snap.id, untracked: snap.untracked };
     partial.untrackedLeftOut = snap.untrackedLeftOut;
     if (snap.untrackedLeftOut > 0) {

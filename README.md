@@ -96,7 +96,7 @@ Every `athanor run` goes through the same six steps:
 | Step | What athanor does | What to know |
 | --- | --- | --- |
 | 1. Image | Finds the test image, or builds it from your Dockerfile. | The image's tag comes from the files in the build context, so the same files give the same image in every clone and worktree. The build has network access. |
-| 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore. |
+| 2. Snapshot | Takes your work as git sees it: the tracked files, staged or not. | It leaves untracked files out and tells you how many. `--untracked` includes the ones git doesn't ignore, and `--ignored <path>` a file or folder git ignores. |
 | 3. Slot | Waits for one of the machine's N slots, in the order the waiting runs arrived. | N is 2 unless you set it. `athanor status` shows who holds the slots and who waits; see [Who holds a slot](#who-holds-a-slot). If a prune removed the image during the wait, athanor builds it again. |
 | 4. Container | Starts a fresh container from the image and pipes the snapshot in. | The container has network access and its own ports, no folder from your machine and six Linux capabilities. The snapshot is unpacked in `$HOME/work`. |
 | 5. Test | Runs your command in that folder. | It gets 2g of memory and 30 minutes unless you configure them. |
@@ -214,6 +214,7 @@ session holds each slot.
 athanor run                 # run the "test" command
 athanor run fast            # run another named command
 athanor run --untracked     # include untracked, non-ignored files
+athanor run --ignored config/dev.local   # include a file or folder git ignores
 athanor run -- node --test test/one.test.mjs
 athanor run mutation -- --mutate src/a.ts   # arguments for a command that sets "args": true
 athanor run mutation --output <your profile>/athanor-reports/mutation-1
@@ -238,7 +239,7 @@ an `athanor:` line, then what to do instead on a `NEXT:` line:
 
 ```text
 athanor: unknown flag "--bogus" for athanor run.
-NEXT: Use one of its flags: --json, --untracked, --output, --base, --config, --max-wait.
+NEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.
 ```
 
 With `--json`, the result, with `outcome` `error`, carries both, as `message`
@@ -254,6 +255,15 @@ A run tests your tracked files as they are in the working tree, staged or
 not (a file added with `git add -N` counts), and tells you how many untracked
 files it left out. It never changes your working tree, index, refs or stash
 list; it writes outside the state folder only into an `--output` folder.
+
+To test a file git ignores, name it with `--ignored <path>`, once for each file
+or folder. The path is taken from the current folder, and a folder goes whole,
+with its content now. The test code can read it and send it out: see
+[Secrets](#secrets). `--ignored` adds nothing to the image build. athanor
+refuses a path that doesn't exist, is outside the repo or has no file to send,
+and a folder that holds another git repository or a submodule, whose files git
+would leave out. A symbolic link goes as a link, without what it points at. On
+Windows a folder junction is followed, even to a place outside the repo.
 
 <details>
 <summary><strong>Copying outputs out with <code>--output</code></strong></summary>
@@ -304,7 +314,7 @@ The files reach the container and the image build as committed:
 - **Clean filters see uncommitted work.** Like the packing step, the git calls
   that record uncommitted work use your git configuration and `GIT_*`
   variables, clean filters included (ADR 0042). With Git LFS, its clean filter
-  can copy uncommitted files, and with `--untracked` untracked ones, into the
+  can copy uncommitted files, and those `--untracked` or `--ignored` adds, into the
   repo's `.git/lfs` folder, where they stay.
 
 </details>
@@ -472,7 +482,7 @@ of the snapshot on top of your HEAD commit when your working tree differs from
 it, and your HEAD commit itself on a clean tree. `git merge-base origin/main HEAD` and `git show
 <merge-base>:<path>` answer as they do on the host. HEAD inside is the
 snapshot, so a check that compares HEAD with the base also counts your
-uncommitted edits (and, with `--untracked`, untracked files), which the same
+uncommitted edits (and the files `--untracked` or `--ignored` adds), which the same
 check run on the host, reading only commits, would not.
 
 - A command's `base` may name only a remote-tracking branch or a tag.
@@ -857,7 +867,7 @@ A run ended by a crash, a power cut or `kill -9` can't clean up. It leaves:
 
 | What | What it holds | How long it stays | Remove it now |
 | --- | --- | --- | --- |
-| Its folder in `~/.athanor/runs/` | Copies of your files, uncommitted edits included, and with a base the history from the merge base onward | Until the first `run`, `serve` or `prune` that starts more than a day later | Delete the folder. Its name starts with the run's process id |
+| Its folder in `~/.athanor/runs/` | Copies of your files, uncommitted edits and files named with `--ignored` included, and with a base the history from the merge base onward | Until the first `run`, `serve` or `prune` that starts more than a day later | Delete the folder. Its name starts with the run's process id |
 | Its run file, `~/.athanor/runs/<id>.json` | The command with its arguments, the worktree path, the branch and `ATHANOR_OWNER` | Until the first `run` that starts more than 10 minutes later, or the first `serve` or `prune` more than a day later | Delete the file. Its `pid` is the run's process id |
 | Its container, `athanor-slot-<n>` | The snapshot | The test ends at its time limit plus a minute; the container stays until the next run on that slot | `docker rm -f -v athanor-slot-<n>` |
 | The built image, `athanor:<hash>` | What your Dockerfile put in it | Until an `athanor prune` that starts once it has gone unused for 30 days, or your `pruneDays` | Remove the container first, then `docker rmi athanor:<hash>` |
@@ -886,7 +896,7 @@ password does not reach the server. That also blanks a value the image's own `EN
 
 Keep secrets out of the files a run sends: everything tracked in the repo (a
 file added with `git add -N` included) goes into the container, and with
-`--untracked` so does every untracked file git doesn't ignore. The container has network access, so the test code can send any of it out. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
+`--untracked` so does every untracked file git doesn't ignore. With `--ignored`, so does every file you name, and everything in a folder you name, any secret included. `--ignored` never adds it to an image or the build cache, and the run removes its copies when it ends, unless it is [killed hard](#after-a-run-that-was-killed-hard). The container has network access, so the test code can send any of it out. With a base, the commits from the merge base onward go too, with every file they hold, deleted ones included. Everything
 tracked under `context` plus each `inputs` file goes into the image build,
 which has network access; the repo's untracked files never do, unless a path
 on the configuration side takes them. With an
@@ -928,7 +938,8 @@ full class.
   files on your machine are the machine's, in the threat model's
   [Scope](docs/threat-model.md#scope).
 - **A shared or remote engine.** Anyone who can use the engine can read your
-  runs, a password in your Docker client's proxy settings included, and change
+  runs, any file you name with `--ignored` and a password in your Docker
+  client's proxy settings included, and change
   their results. With `allowRemoteDocker`, the engine's or
   builder's operator receives your work, decides the result and chooses the
   files an `--output` copy brings back, and a builder
@@ -1039,8 +1050,9 @@ full class.
   other accounts on the machine are the machine's.
 - **Your account name in messages.** Any message about the machine
   configuration file (a refusal, a bad value, an unknown key, a value above a
-  ceiling) names it by its full path, and a git error from a named base's
-  steps can name a path in the state folder or the repo's own path;
+  ceiling) names it by its full path, and a git error about an `--ignored`
+  path or from a named base's steps can name a path in the state folder or the
+  repo's own path;
   both hold your home folder's name. It reaches whatever reads athanor's
   output, such as an agent session's model provider; keep that output out of
   places your account name shouldn't go. Out of scope: athanor's output goes
