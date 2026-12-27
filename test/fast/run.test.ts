@@ -296,6 +296,12 @@ test('RN5 a run sends the files the index holds; one only the last commit holds 
   assert.deepEqual(sent(), ['plain.txt', 'forced.log']);
 
   assert.deepEqual(gitState(repo), before);
+
+  // git replace shows HEAD with the index's files; HEAD's own commit holds others.
+  const shown = git(repo, ['commit-tree', '-m', 'replacement', git(repo, ['write-tree']).trim()]).trim();
+  git(repo, ['replace', 'HEAD', shown]);
+  await runWith(t, repo, docker);
+  assert.deepEqual(sent(), ['forced.log'], 'with a replaced HEAD');
 });
 
 test('C10 a run removes its slot\'s leftover athanor container before starting its own', async (t) => {

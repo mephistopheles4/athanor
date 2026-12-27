@@ -254,7 +254,8 @@ A run tests your tracked files as they are in the working tree, staged or
 not (a file added with `git add -N` counts), and tells you how many untracked
 files it left out. The tracked files are the ones in git's index, so a file you
 took out with `git rm --cached` is untracked, or ignored if git ignores it,
-before you commit that too. It never changes your working tree, index, refs or
+before you commit that too. With a base, the commits that go along can hold it:
+see [Secrets](#secrets). A run never changes your working tree, index, refs or
 stash list; it writes outside the state folder only into an `--output` folder.
 
 To test a file git ignores, name it with `--ignored <path>`, once for each file

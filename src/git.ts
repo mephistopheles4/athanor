@@ -259,7 +259,8 @@ export async function snapshot(root: string, scratch: Scratch, { untracked, igno
   const untrackedLeftOut = others.split('\0').filter(Boolean).length;
   const tree = (await git(['write-tree'], { cwd: root, env, what: 'write the snapshot tree' })).trim();
   const head = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root, env, what: 'read HEAD', next: HISTORY })).trim();
-  const headTree = (await git(['rev-parse', '--verify', `${head}^{tree}`], { cwd: root, env, what: 'read HEAD', next: HISTORY })).trim();
+  // The archive step reads HEAD's own commit, never one git replace names, so this does too.
+  const headTree = (await git(['rev-parse', '--verify', `${head}^{tree}`], { cwd: root, env: { ...env, GIT_NO_REPLACE_OBJECTS: '1' }, what: 'read HEAD', next: HISTORY })).trim();
   return { id: tree === headTree ? head : tree, head, untracked, untrackedLeftOut };
 }
 

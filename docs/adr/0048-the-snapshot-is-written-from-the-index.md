@@ -11,7 +11,9 @@ build reads its tracked files the same way (ADR 0006).
 - **A file taken out of the index** and still on disk is untracked, or ignored
   when git ignores it, whether or not the removal is committed.
 - **An ignored file added with `git add -f`** is tracked, so it is sent.
+- **A file marked `skip-worktree` or `assume-unchanged`** goes as the index
+  holds it, since git doesn't read it from disk.
 - **The snapshot's id** in the result is the tree's, or HEAD's commit when HEAD
   holds the same tree.
-- **With a base**, the commits from the merge base onward still go, with the
-  files they hold (ADR 0032).
+- **With a base**, the commits from the merge base onward go, with every file
+  they hold (ADR 0032).
