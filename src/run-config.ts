@@ -745,7 +745,7 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   // A word that is no known name, without what follows its "=": after a mistyped
   // --docker-option --env NAME=value, that can be a secret.
-  const showTyped = (word: string): string => showName(word.replace(/=.+$/s, '=...'));
+  const showTyped = (word: string): string => showName(word.includes('=') ? `${word.split('=', 1)[0]}=...` : word);
   const commandName = request.name ?? 'test';
   // Own keys only, so a name such as "constructor" is not found on the prototype.
   const entry = request.command === undefined && Object.hasOwn(repo.commands, commandName) ? repo.commands[commandName] : undefined;
