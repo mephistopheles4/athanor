@@ -134,8 +134,11 @@ test('RN2 two runs at once listen on the same port, and each gets only what is s
   await until('both runs to listen on port 8080', () => names.every((name) =>
     /:1F90 \S+ 0A /.test(docker(['exec', name, 'cat', '/proc/net/tcp', '/proc/net/tcp6']).stdout)));
   for (const name of names) {
-    // The words are in a file first, so nc has them when it connects.
-    const sent = docker(['exec', name, 'sh', '-c', 'echo "$1" > /tmp/sent && nc 127.0.0.1 8080 < /tmp/sent', 'sh', name]);
+    // The sender is a container of its own on the run's network, so the run ending
+    // when the words arrive can't kill it. The words are in a file first, so nc has
+    // them when it connects.
+    const image = docker(['inspect', '--format', '{{.Image}}', name]).stdout.trim();
+    const sent = docker(['run', '--rm', '--network', `container:${name}`, image, 'sh', '-c', 'echo "$1" > /tmp/sent && nc 127.0.0.1 8080 < /tmp/sent', 'sh', name]);
     assert.equal(sent.status, 0, sent.stderr);
   }
   const runs = await Promise.all(pending);
