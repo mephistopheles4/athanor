@@ -26,7 +26,7 @@ changed one gets a new record that names the one it replaces.
 | [0019](0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md) | Releases are staged by a trusted publisher and approved twice |
 | [0020](0020-the-archive-step-carries-the-tree-as-committed.md) | The archive step carries the tree as committed (amended by 0037, superseded in part by 0038) |
 | [0021](0021-docker-off-this-machine-refused-by-default.md) | A Docker engine or builder off this machine is refused by default (superseded in part by 0038) |
-| [0023](0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md) | A named command carries its own limits, arguments and outputs (extends 0003, 0007 and 0009; superseded in part by 0038) |
+| [0023](0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md) | A named command carries its own limits, arguments and outputs (extends 0003, 0007 and 0009; superseded in part by 0038; amended by 0050) |
 | [0024](0024-a-hook-holds-agent-fast-runs-to-athanor.md) | A hook holds an agent's fast runs to athanor (superseded in part by 0038) |
 | [0028](0028-a-command-can-raise-its-process-limit-up-to-a-machine-ceiling.md) | A command can raise its process limit, up to a machine ceiling (extends 0009 and 0023) |
 | [0029](0029-a-github-release-is-made-by-hand-after-the-version-is-live.md) | A GitHub release is made by hand, after the version is live (extends 0019, extended by 0031; superseded by 0045) |
@@ -50,3 +50,4 @@ changed one gets a new record that names the one it replaces.
 | [0047](0047-a-run-takes-ignored-files-by-name.md) | A run takes ignored files by name (extends 0007) |
 | [0048](0048-the-snapshot-is-written-from-the-index.md) | The snapshot is written from the index (amends 0007 and 0042) |
 | [0049](0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md) | athanor cleans up its own old images and stopped containers after a run (extends 0011) |
+| [0050](0050-what-a-copy-of-outputs-keeps-counts-and-refuses.md) | What a copy of outputs keeps, counts and refuses (amends 0023) |

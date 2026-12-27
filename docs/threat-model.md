@@ -115,9 +115,11 @@ likewise, and a local address that leads elsewhere.
   list is updated. The network is no control: a run and an image build both
   have it (ADR 0046), so what the snapshot and a base's history hold can leave
   that way, by the repo's own code (see Scope).
-- **athanor** checks what `--output` copies back: names as text, regular files
-  and folders only, exclusive creates, size, count and time caps, and cleanup on
-  error (ADR 0023). It never checks content: a copied file carries no
+- **athanor** checks what `--output` copies back: names as text for all it
+  makes, regular files and folders only, exclusive creates, caps on file content,
+  count and time, and cleanup on error (ADR 0023). A hard link becomes a file
+  only from a file the same output already gave. The tar's header records count
+  toward the time alone (ADR 0050). It never checks content: a copied file carries no
   Mark-of-the-Web, and opening or previewing it does what it holds. Windows may
   act on a `desktop.ini` or a link file when it shows the folder, and git run
   in a copied folder laid out as a bare repository may treat it as one. A

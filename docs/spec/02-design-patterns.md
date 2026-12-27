@@ -289,10 +289,12 @@ code, `memory` (137) or `error` (125), with `ranMs` only after the marker.
 [`copy-out.ts`](../../src/copy-out.ts) reads each `docker cp` tar itself:
 names as text, never resolved, each segment checked against rules that hold on
 every platform. It writes only files and folders, with exclusive creates, and
-caps bytes, entries and time. Links, devices and FIFOs are skipped and
-counted. On a refusal it removes what it made, deepest first. The same name
-rules check `outputs` and `writable`.
-[ADR 0023](../adr/0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md)
+caps bytes, entries and time. A hard link to a file it wrote becomes a file;
+other links, devices and FIFOs are skipped and counted. On a refusal or a
+failed write it removes what it made, deepest first. The same name rules check
+`outputs` and `writable`.
+[ADR 0023](../adr/0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md) ·
+[ADR 0050](../adr/0050-what-a-copy-of-outputs-keeps-counts-and-refuses.md)
 
 ## A core that returns, a CLI that prints
 

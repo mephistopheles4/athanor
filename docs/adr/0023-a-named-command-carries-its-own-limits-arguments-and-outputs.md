@@ -1,6 +1,7 @@
 # 0023. A named command carries its own limits, arguments and outputs
 
-Date: 2026-10-24 · Status: accepted · Extends: 0003, 0007, 0009 · Source: the
+Date: 2026-10-24 · Status: accepted, superseded in part by 0038 ·
+Extends: 0003, 0007, 0009 · Amended by: 0050 · Source: the
 owner's decisions q1 to q16, relayed by the lead session and recorded in the
 spec on issue 46 (revision 4)
 
@@ -49,16 +50,14 @@ script or the `docker run` options changes (ADR 0016).
 The container chose every name and byte, so the copy refuses rather than
 repairs:
 
-- `<dir>` must not exist. athanor makes it, mode 0700 on Linux, and never
-  merges into a folder.
+- `<dir>` must not exist. athanor makes it, and never merges into a folder.
+  (ADR 0038 cut the mode 0700 this set on Linux.)
 - athanor reads the tar itself (ADR 0001): ustar headers with their checksums,
   PAX `path` and `size`, and GNU long names. Links, devices and FIFOs are
-  skipped and counted. So are the files Windows acts on when it shows a folder
-  (`desktop.ini`, `.lnk`, `.url`, `.scf`, `.library-ms`, `.searchConnector-ms`,
-  `.theme`, `.themepack`), on every engine (the owner's q2 at Test). A folder
-  that would hold `HEAD` with `objects`, `refs` or `commondir`, the layout of a
-  bare git repository, is refused (q3). Any other header type, a bad record or a truncated
-  stream is an error.
+  skipped and counted, but for a hard link ADR 0050 copies. Any other header
+  type, a bad record or a truncated stream is an error. (ADR 0038 cut two more
+  rules: the files Windows acts on when it shows a folder were skipped, and the
+  layout of a bare git repository was refused.)
 - Names are read as text and never resolved. Each segment must pass rules that
   hold on every platform: no empty, `.` or `..` part, no `.git` in either case
   fold, no backslash, control or format character, no `<>:"|?*`, no trailing dot
