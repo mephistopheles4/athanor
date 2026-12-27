@@ -28,7 +28,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **MC13.** On Linux and Windows a lock listens on the abstract socket `\0<prefix>-<kind>-<n>` or the pipe `\\.\pipe\<prefix>-<kind>-<n>`. Test: [`slots.test.ts`](../../test/fast/slots.test.ts).
 
-**WH9.** A run slot's holder answers with `slot`, `pid`, `started`, `repo`, `limit` and its 16-hex `run` id, and nothing else. Test: [`runs.test.ts`](../../test/fast/runs.test.ts).
+**WH9.** A run slot's holder answers with `slot`, `pid`, `started`, `repo`, `limit` and its 16-hex `run` id, and nothing else. Tests: [`runs.test.ts`](../../test/fast/runs.test.ts), [`slots.test.ts`](../../test/fast/slots.test.ts).
 
 ## The run limit
 

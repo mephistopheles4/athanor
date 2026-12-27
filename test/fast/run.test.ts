@@ -475,7 +475,7 @@ test('RN7 a network, a memory or a dropped capability given as a Docker option t
 
 test('RN9 an option that breaks a run, or one not in long form, exits 125 before any Docker call, naming where it was set', async (t) => {
   const refused = ['--name=x', '--detach', '--interactive=false', '--tty', '--rm', '--restart=always', '--pid=host'];
-  for (const option of [...refused, 'alpine', '-it', '--', '--network none', '']) {
+  for (const option of [...refused, 'alpine', 'alpine--x', '-it', '--', '--network none', '']) {
     await t.test(option || 'an empty entry', async (t) => {
       const places: [Given, RegExp][] = [[{ repo: [option] }, /package\.json/], [{ own: [option] }, /commands\.test in .*package\.json/], [{ machine: [option] }, /config\.json/], [{ line: [option] }, /command line/]];
       for (const [given, place] of places) {

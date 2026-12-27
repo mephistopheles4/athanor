@@ -111,6 +111,48 @@ test('C13 status lists the limit and its source, each holder, and every athanor 
   });
 });
 
+test('C13 E9 a held slot or server lock whose answer is malformed is held with no details', async (t) => {
+  const slot = { slot: 1, pid: 5, started: 1, repo: 'x', limit: 2 };
+  const server = { server: 1, pid: 5, started: 1, repo: 'x', name: 'dev', limit: 2 };
+  // Each row is a whole answer, or fields that replace those of a good one.
+  const both: [string, unknown][] = [
+    ['null', null], ['a list', []], ['a number', 5],
+    ['a pid as text', { pid: '5' }], ['a start as text', { started: '2026-12-27' }], ['a start that is no real date', { started: 1e20 }],
+    ['a repo that is no text', { repo: 5 }], ['no limit', { limit: undefined }], ['more than 4096 characters', { repo: 'x'.repeat(5000) }],
+  ];
+  const kinds = [
+    { kind: 'slot', good: slot, ask, bad: [...both,
+      ['a slot as text', { slot: '1' }],
+      ['a run id that is no text', { run: 5 }], ['a run id with more before it', { run: `../${'a'.repeat(16)}` }], ['a run id with more after it', { run: `${'a'.repeat(16)}/x` }]],
+      fine: [{}, { run: '0123456789abcdef' }] },
+    { kind: 'server', good: server, ask: askServer, bad: [...both,
+      ['a server as text', { server: '1' }], ['no name', { name: undefined }],
+      ['port 0', { port: 0 }], ['port 65536', { port: 65536 }], ['a port as text', { port: '80' }], ['a sweep that is not true or false', { sweep: 'yes' }]],
+      fine: [{}, { port: 1 }, { port: 65535 }, { sweep: true }] },
+  ] as const;
+  for (const { kind, good, ask, bad, fine } of kinds) {
+    const prefix = uniquePrefix();
+    let line = '';
+    const holder = net.createServer((s) => { s.on('error', () => {}); s.end(line); });
+    await new Promise<void>((resolve, reject) => {
+      holder.once('error', reject);
+      holder.listen(lockPath(prefix, 1, kind), () => resolve());
+    });
+    t.after(() => new Promise<void>((r) => holder.close(() => r())));
+    const answers = async (text: string) => { line = text; return ask(prefix, 1); };
+    for (const fields of fine) {
+      const whole = { ...good, ...fields };
+      assert.deepEqual(await answers(JSON.stringify(whole) + '\n'), { held: true, answer: whole }, `${kind}: a good answer is read`);
+    }
+    for (const [name, value] of bad) {
+      const whole = value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...good, ...value } : value;
+      assert.deepEqual(await answers(JSON.stringify(whole) + '\n'), { held: true }, `${kind}: ${name}`);
+    }
+    const one = JSON.stringify(good) + '\n';
+    assert.deepEqual(await answers(one + one), { held: true }, `${kind}: two lines`);
+  }
+});
+
 const mac = process.platform === 'darwin';
 const mine = () => ({ pid: process.pid, started: Date.now(), repo: 'mc' });
 // Waits for a slot for at most `rounds` rounds of the wait (ATH-36), and stops there.
@@ -205,6 +247,41 @@ test('MC3 with every slot held, another caller is told once, waits, and gets the
   t.after(() => got?.release());
   assert.equal(got?.slot, 1);
   assert.equal(toldAgain, 1);
+});
+
+test('WH9 a holder outlives askers that drop the connection, and still answers', async (t) => {
+  const prefix = uniquePrefix();
+  const held = await acquire({ prefix, limit: 1, info: mine() });
+  t.after(() => held?.release());
+  for (let i = 0; i < 20; i++) {
+    await comes('the dropped connection to close', new Promise<void>((resolve) => {
+      const socket = net.connect(lockPath(prefix, 1) as string);
+      socket.on('error', () => {});
+      socket.once('connect', () => socket.destroy());
+      socket.once('close', () => resolve());
+    }));
+  }
+  assert.equal(await holderPid(prefix, 1), process.pid);
+});
+
+test('C12 an interrupt ends the wait for a slot at once, not at the end of the round', async (t) => {
+  const prefix = uniquePrefix();
+  const held = await acquire({ prefix, limit: 1, info: mine() });
+  t.after(() => held?.release());
+  // With the clock stopped, the pause between two rounds never ends by itself.
+  t.mock.timers.enable();
+  const stop = new AbortController();
+  let paused: () => void = () => {};
+  const inPause = new Promise<void>((resolve) => { paused = resolve; });
+  const waiting = acquire({ prefix, limit: 1, info: mine(), signal: stop.signal, onRound: () => paused() });
+  let ended = false;
+  void waiting.then(() => { ended = true; });
+  await inPause;
+  stop.abort();
+  // Asking the holder goes through its socket, so a wait the stop ended is over by then.
+  assert.equal(await holderPid(prefix, 1), process.pid);
+  assert.equal(ended, true, 'the wait ended without the clock');
+  assert.equal(await waiting, null);
 });
 
 test('MC4 each lock has one port, and a lock number above 65 has none', async (t) => {

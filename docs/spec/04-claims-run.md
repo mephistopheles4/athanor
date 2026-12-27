@@ -75,7 +75,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **K4.** The in-container timer also ends a test that switched to another user after its caller was killed hard. Test: [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**C12.** An interrupt (`SIGINT`, `SIGTERM` or `SIGHUP` to the CLI, `SIGBREAK` too on Windows, or the core's abort signal) removes the container, frees the slot and ends the run within seconds with outcome `interrupted`, exit 130; an interrupt during the image build ends it the same way and starts no container. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
+**C12.** An interrupt (`SIGINT`, `SIGTERM` or `SIGHUP` to the CLI, `SIGBREAK` too on Windows, or the core's abort signal) removes the container, frees the slot and ends the run within seconds with outcome `interrupted`, exit 130; an interrupt during the image build ends it the same way and starts no container. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts), [`slots.test.ts`](../../test/fast/slots.test.ts).
 
 **C10.** A run removes a leftover athanor container on its slot before it starts its own, so a caller killed hard frees its slot and the next run on that slot clears what it left. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
 
@@ -247,7 +247,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 ### Status and prune
 
-**E9.** `status` reports the server limit and its source, each server lock's holder as it reports itself (pid, repo, name and host port), and each server container, an orphan when its lock is free, and removes nothing; a lock held for a sweep shows as held without the mark. `prune` keeps the image of any server container, however old its last use. Test: [`serve.test.ts`](../../test/fast/serve.test.ts).
+**E9.** `status` reports the server limit and its source, each server lock's holder as it reports itself (pid, repo, name and host port), and each server container, an orphan when its lock is free, and removes nothing; a lock held for a sweep shows as held without the mark. `prune` keeps the image of any server container, however old its last use. Tests: [`serve.test.ts`](../../test/fast/serve.test.ts), [`slots.test.ts`](../../test/fast/slots.test.ts).
 
 ### On a real engine
 
