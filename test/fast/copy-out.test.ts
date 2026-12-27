@@ -1,499 +1,605 @@
-// Copy-out (issue 46, spec M10 to M15 and M17): outputs declared by a command
-// come out of the stopped container into a new --output folder, and every name
-// and byte the container chose is checked. The fake Docker serves a tar per
-// output; the tars are built in this file. Each test is named by the claim it backs.
+// Copying a command's outputs out of the stopped container (M10 to M15, M17, V3,
+// V4; ADR 0023, ADR 0038, ADR 0050). The fake Docker serves tar streams built in tar.ts.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { run } from '#dist/index.js';
-import type { RunOptions } from '#dist/index.js';
+import type { RunOptions, RunResult } from '#dist/index.js';
 import { parseArgs } from '#dist/cli.js';
-import type { Call } from '../helpers.ts';
-import { said, makeRepo, isolate, fake, uniquePrefix, callsOf, collector, gitState, tempDir, withCommands, heldOpen } from '../helpers.ts';
-import { buildTar } from '../tar.ts';
-import { until, comes } from '../wait.ts';
+import { checkOutputTarget, CopyError, CopyInterrupted, copyOut, COPY_TIME_MS, MAX_ENTRIES } from '#dist/copy-out.js';
+import type { CopyRequest } from '#dist/copy-out.js';
+import { testPrograms } from '#dist/proc.js';
+import type { TestProgram } from '#dist/proc.js';
+import type { Call, Fake } from '../helpers.ts';
+import { baseConfig, callsOf, collector, fake, gitState, heldOpen, isolate, makeRepo, said, tempDir, uniquePrefix, withCommands } from '../helpers.ts';
+import { comes, until } from '../wait.ts';
+import { buildTar, paxRecord } from '../tar.ts';
 import type { TarSpec } from '../tar.ts';
 
-const mutation = (outputs: unknown) => ({ test: ['true'], mutation: { argv: ['npx', 'stryker', 'run'], outputs } });
-const served = (tar: Buffer, extra: Record<string, unknown> = {}) => ({ tar: tar.toString('base64'), ...extra });
-const idOfSlot = (prefix: string): string => createHash('sha256').update(`${prefix}-slot-1`).digest('hex');
+const report = (outputs: unknown) => withCommands({ test: ['true'], report: { argv: ['true'], outputs } });
+const reportRepo = (t: TestContext, outputs: unknown = ['out']): string => makeRepo(t, { athanor: report(outputs) });
+const served = (tar: Buffer | TarSpec[]) => ({ tar: (Array.isArray(tar) ? buildTar(tar) : tar).toString('base64') });
 
-interface Scene {
-  repo: string;
-  parent: string;
-  dir: string;
-  prefix: string;
-  home: string;
-  docker: ReturnType<typeof fake>;
+interface Copying {
+  repo?: string;
+  outputs?: string[];
+  // What docker cp serves for each output, by its path under the work folder.
+  cp?: Record<string, unknown>;
+  // How the container run goes.
+  plan?: Record<string, unknown>;
+  options?: RunOptions;
 }
 
-// A repo with a command that declares outputs, a fresh parent for --output, and a fake Docker.
-function scene(t: TestContext, { outputs = ['out'], cp = {}, plan = {}, machine }: { outputs?: unknown; cp?: Record<string, unknown>; plan?: Record<string, unknown>; machine?: Record<string, unknown> } = {}): Scene {
-  const home = isolate(t);
-  if (machine) writeFileSync(join(home, 'config.json'), JSON.stringify(machine));
-  const repo = makeRepo(t, { athanor: withCommands(mutation(outputs)) });
-  const parent = tempDir(t, 'athanor-parent-');
-  return { repo, parent, dir: join(parent, 'report-1'), prefix: uniquePrefix(), home, docker: fake(t, { run: plan, cp }) };
-}
-
-async function copy(s: Scene, extra: RunOptions = {}) {
+// One run of the report command that copies into a folder not made yet.
+function copying(t: TestContext, { repo, outputs = ['out'], cp = {}, plan = {}, options = {} }: Copying) {
+  const cwd = repo ?? reportRepo(t, outputs);
+  const parent = tempDir(t, 'athanor-out-');
+  const dir = join(parent, 'report');
+  const docker = fake(t, { run: plan, cp });
   const lines: string[] = [];
-  const result = await run({ cwd: s.repo, docker: s.docker.docker, prefix: s.prefix, name: 'mutation', output: s.dir, onProgress: (l) => lines.push(l), ...extra });
-  return { result, lines, calls: s.docker.calls() };
+  const stderr = collector();
+  const result = run({
+    cwd, name: 'report', output: dir, docker: docker.docker, prefix: uniquePrefix(), stderr, onProgress: (l) => lines.push(l), ...options,
+  });
+  return { result, repo: cwd, parent, dir, docker, lines, stderr };
 }
 
-// Every file and folder under a folder, by relative path, with file content.
-function tree(root: string): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
-  for (const e of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    const path = join(e.parentPath, e.name);
-    out[path.slice(root.length + 1).replaceAll('\\', '/')] = e.isFile() ? readFileSync(path).toString('latin1') : null;
-  }
-  return out;
+// The copy alone, of one output "out" into the new folder "report", with a
+// stand-in for docker cp.
+function copyAlone(t: TestContext, program: TestProgram | string[], over: Partial<CopyRequest> = {}) {
+  const name = `athanor-cp-${uniquePrefix()}`;
+  if (typeof program === 'function') testPrograms.set(name, program);
+  t.after(() => { testPrograms.delete(name); });
+  const lines: string[] = [];
+  const target = checkOutputTarget('report', tempDir(t));
+  const copied = copyOut({
+    docker: typeof program === 'function' ? [name] : program, env: process.env, id: 'a', work: '/w', outputs: ['out'], target,
+    maxBytes: 1024 * 1024, maxEntries: 100, timeMs: COPY_TIME_MS, onProgress: (l) => lines.push(l), ...over,
+  });
+  return { copied, target, lines };
 }
 
-const hasDockerCalls = (calls: Call[]): boolean => calls.length > 0;
+const sends = (tar: Buffer): TestProgram => async (_argv, io) => {
+  await new Promise<void>((done) => io.stdout.write(tar, done));
+  return 0;
+};
 
-test('M10 a bad outputs entry exits 125 before any Docker call', async (t) => {
-  const rows: { name: string; outputs: unknown }[] = [
-    { name: 'not an array', outputs: 'reports' },
-    { name: 'empty string', outputs: [''] },
-    { name: 'absolute', outputs: ['/abs'] },
-    { name: 'drive form', outputs: ['C:x'] },
-    { name: 'backslash', outputs: ['a\\b'] },
-    { name: 'parent part', outputs: ['../x'] },
-    { name: 'dot part', outputs: ['a/./b'] },
-    { name: 'empty part', outputs: ['a//b'] },
-    { name: '.git', outputs: ['.git'] },
-    { name: '.GIT', outputs: ['.GIT'] },
-    { name: 'inside .git', outputs: ['x/.git/y'] },
-    { name: 'colon', outputs: ['a:b/x'] },
-    { name: 'device name', outputs: ['CON/x'] },
-    { name: 'trailing dot', outputs: ['x./y'] },
-    { name: 'control character', outputs: ['a\u0001b'] },
-    { name: 'right-to-left override', outputs: ['a‮b'] },
-    { name: 'two equal', outputs: ['a', 'a'] },
-    { name: 'one under another', outputs: ['a', 'a/b'] },
-    { name: 'one around another', outputs: ['a/b', 'a'] },
-    { name: 'differ only in case', outputs: ['A', 'a'] },
+// Replaces a file system call the copy makes, for one test.
+function replaceCall(t: TestContext, name: 'writeFileSync' | 'unlinkSync', call: (real: (...args: any[]) => void, ...args: any[]) => void): void {
+  const real = fs[name] as (...args: any[]) => void;
+  const mocked = t.mock.method(fs, name, ((...args: any[]) => call(real, ...args)) as never);
+  syncBuiltinESMExports();
+  t.after(() => { mocked.mock.restore(); syncBuiltinESMExports(); });
+}
+
+const diskSays = (code: string): Error => Object.assign(new Error(`${code}: made up`), { code });
+
+const containersLeft = (docker: Fake): number => readdirSync(join(docker.dir, 'containers')).length;
+
+function assertSetupError(result: RunResult, calls: Call[], pattern = /./): void {
+  assert.equal(result.outcome, 'error', JSON.stringify(result));
+  assert.equal(result.exitCode, 125);
+  assert.match(said(result), pattern);
+  assert.equal(calls.length, 0, 'no Docker call at all');
+}
+
+// The copy was refused: the test's exit is kept, and nothing it made is left.
+function assertCopyRefused(result: RunResult, c: { parent: string; docker: Fake }, { says = /./, testExit = 0 }: { says?: RegExp; testExit?: number } = {}): void {
+  assert.equal(result.outcome, 'error', JSON.stringify(result));
+  assert.equal(result.exitCode, 125);
+  assert.equal(result.testExitCode, testExit);
+  assert.equal('outputs' in result, false);
+  assert.match(said(result), says);
+  assert.deepEqual(readdirSync(c.parent), [], 'nothing the copy made is left');
+  assert.equal(containersLeft(c.docker), 0, 'the container is gone');
+}
+
+test('M10 a bad outputs list exits 125 before any Docker call, naming commands.<name>.outputs', async (t) => {
+  const bad: unknown[] = [
+    'out', [3], { out: true },
+    ['/etc'], ['C:/x'], ['C:x'], ['a\\b'], [''], ['a//b'], ['a/'], ['.'], ['./a'], ['a/../b'], ['..'],
+    ['.git'], ['a/.GIT/b'], ['.g\u0131t'], ['a:b'], ['NUL'], ['a/com1.txt'], ['LPT\u00b9'], ['aux .log'], ['a.'], ['a./b'], ['a '], ['a*'],
+    ['a\nb'], ['a\u0085b'], ['a\u202eb'], ['a\u2028b'],
+    ['a', 'a'], ['a', 'a/b'], ['a/b/c', 'a'], ['Reports', 'reports'], ['A', 'a/b'],
   ];
-  for (const row of rows) {
-    await t.test(row.name, async (t) => {
-      const s = scene(t, { outputs: row.outputs });
-      const { result, calls } = await copy(s);
-      assert.equal(result.outcome, 'error', JSON.stringify(result));
-      assert.equal(result.exitCode, 125);
-      assert.match(said(result), /commands\.mutation\.outputs/);
-      assert.equal(hasDockerCalls(calls), false, 'no Docker call');
+  for (const outputs of bad) {
+    await t.test(JSON.stringify(outputs), async (t) => {
+      isolate(t);
+      const docker = fake(t);
+      // The run is the default command, but every command gets the check.
+      const result = await run({ cwd: reportRepo(t, outputs), docker: docker.docker, prefix: uniquePrefix() });
+      assertSetupError(result, docker.calls(), /commands\.report\.outputs/);
+      assert.doesNotMatch(said(result), /[\p{Cc}\p{Cf}\u2028\u2029]/u, 'no control character is shown raw');
     });
   }
+  await t.test('plain paths are taken', async (t) => {
+    isolate(t);
+    const outputs = ['A/x', 'a/y', 'Ma\u00dfe', 'Masse', 'out', 'reports/a', 'reports/ab', '.cache', 'console', 'com10', 'a b', '\u00e9t\u00e9'];
+    const result = await run({ cwd: reportRepo(t, outputs), docker: fake(t).docker, prefix: uniquePrefix() });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    const none = await run({ cwd: reportRepo(t, []), docker: fake(t).docker, prefix: uniquePrefix() });
+    assert.equal(none.outcome, 'pass', JSON.stringify(none));
+  });
 });
 
 test('M11 a bad --output exits 125 before any Docker call and creates nothing', async (t) => {
-  assert.throws(() => parseArgs(['run', 'mutation', '--output']), /--output needs a folder/);
-  assert.equal(parseArgs(['run', 'mutation', '--output', 'x']).options.output, 'x');
-
-  const rows: { name: string; says: RegExp; make?: (s: Scene) => RunOptions; machine?: Record<string, unknown> }[] = [
-    { name: 'a command with no outputs', says: /no outputs/, make: () => ({ name: 'test' }) },
-    { name: 'the -- form', says: /no outputs/, make: () => ({ name: undefined, command: ['echo', 'hi'] }) },
-    { name: 'an existing file', says: /already exists/, make: (s) => { writeFileSync(s.dir, 'x'); return {}; } },
-    { name: 'an existing folder', says: /already exists/, make: (s) => { mkdirSync(s.dir); return {}; } },
-    { name: 'a missing parent', says: /does not exist/, make: (s) => ({ output: join(s.parent, 'nope', 'x') }) },
-    { name: 'a new folder named .git', says: /\.git/, make: (s) => ({ output: join(s.parent, '.git') }) },
-    { name: 'a new folder named .GIT', says: /\.git/i, make: (s) => ({ output: join(s.parent, '.GIT') }) },
-    { name: 'a parent inside .git', says: /inside a \.git folder/, make: (s) => { mkdirSync(join(s.parent, '.GIT')); return { output: join(s.parent, '.GIT', 'x') }; } },
+  // Each row makes its case in an empty folder and returns the --output value.
+  const rows: { name: string; output: (dir: string) => string; options?: RunOptions }[] = [
+    { name: 'a command with no outputs', output: (d) => join(d, 'new'), options: { name: 'test' } },
+    { name: 'the -- form', output: (d) => join(d, 'new'), options: { name: undefined, command: ['true'] } },
+    { name: 'a folder that exists', output: (d) => { mkdirSync(join(d, 'x')); return join(d, 'x'); } },
+    { name: 'a file', output: (d) => { writeFileSync(join(d, 'x'), ''); return join(d, 'x'); } },
+    { name: 'a dangling link', output: (d) => { symlinkSync(join(d, 'gone'), join(d, 'x'), 'junction'); return join(d, 'x'); } },
+    { name: 'an empty name', output: () => '' },
+    { name: 'a missing parent', output: (d) => join(d, 'no', 'new') },
+    { name: 'a parent that is a file', output: (d) => { writeFileSync(join(d, 'x'), ''); return join(d, 'x', 'new'); } },
+    { name: 'a folder named .git', output: (d) => join(d, '.git') },
+    { name: 'a folder named .GIT', output: (d) => join(d, '.GIT') },
+    { name: 'a folder in .git', output: (d) => { mkdirSync(join(d, '.git', 'a'), { recursive: true }); return join(d, '.git', 'a', 'new'); } },
+    { name: 'a folder in .git through a link', output: (d) => { mkdirSync(join(d, '.git')); symlinkSync(join(d, '.git'), join(d, 'x'), 'junction'); return join(d, 'x', 'new'); } },
+    { name: 'a name no file system takes', output: (d) => join(d, 'a\0b') },
   ];
   for (const row of rows) {
     await t.test(row.name, async (t) => {
-      const s = scene(t);
-      const extra = row.make?.(s) ?? {};
-      const before = readdirSync(s.parent).sort();
-      const { result, calls } = await copy(s, extra);
-      assert.equal(result.outcome, 'error', JSON.stringify(result));
-      assert.equal(result.exitCode, 125);
-      assert.match(said(result), row.says);
-      assert.equal(hasDockerCalls(calls), false, 'no Docker call');
-      assert.deepEqual(readdirSync(s.parent).sort(), before, 'nothing was created');
+      isolate(t);
+      const repo = reportRepo(t);
+      const dir = tempDir(t);
+      const output = row.output(dir);
+      const before = readdirSync(dir, { recursive: true }).sort();
+      const docker = fake(t);
+      const result = await run({ cwd: repo, name: 'report', output, docker: docker.docker, prefix: uniquePrefix(), ...row.options });
+      assertSetupError(result, docker.calls());
+      assert.deepEqual(readdirSync(dir, { recursive: true }).sort(), before, 'nothing was made');
     });
   }
+  await t.test('no folder after the flag', () => {
+    assert.throws(() => parseArgs(['run', 'report', '--output']), /--output/);
+    assert.throws(() => parseArgs(['run', 'report', '--output', '--json']), /--output/);
+  });
+  await t.test('maxOutputMegabytes in a repo configuration', async (t) => {
+    isolate(t);
+    const docker = fake(t);
+    const repo = makeRepo(t, { athanor: { ...baseConfig, maxOutputMegabytes: 5 } });
+    assertSetupError(await run({ cwd: repo, docker: docker.docker, prefix: uniquePrefix() }), docker.calls(), /maxOutputMegabytes/);
+  });
+  for (const value of [0, -1, 1.5, '5']) {
+    await t.test(`maxOutputMegabytes ${JSON.stringify(value)} in the machine configuration`, async (t) => {
+      const home = isolate(t);
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ maxOutputMegabytes: value }));
+      const docker = fake(t);
+      assertSetupError(await run({ cwd: reportRepo(t), docker: docker.docker, prefix: uniquePrefix() }), docker.calls(), /maxOutputMegabytes/);
+    });
+  }
+});
 
-  await t.test('a dangling link', async (t) => {
-    const s = scene(t);
-    try {
-      symlinkSync(join(s.parent, 'nowhere'), s.dir);
-    } catch {
-      t.skip('this machine does not let the test make a link');
-      return;
+test('M12 outputs are copied by the container\'s ID, after its exit is read and before it goes', async (t) => {
+  // Every byte value, and a size that is no multiple of a tar block.
+  const bytes = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
+  await t.test('files land byte for byte, under the output\'s own path', async (t) => {
+    isolate(t);
+    const long = `out/${'d'.repeat(60)}/${'e'.repeat(60)}.txt`;
+    const c = copying(t, {
+      outputs: ['out', 'deep/er/one.txt', 'gone'],
+      cp: {
+        out: served([
+          { name: 'out/', type: '5' }, { name: 'out/all.bin', content: bytes }, { name: 'out/empty' },
+          { name: 'out/sub/', type: '5' }, { name: 'out/sub/none/', type: '5' }, { name: 'sub/b.txt', prefix: 'out', content: 'b' },
+          { name: 'short', pax: { path: long, size: '4', mtime: '1.5' }, content: 'long', sizeField: '00000000000\0' },
+          { name: `out/${'g'.repeat(120)}`, gnuLong: true, content: 'gnu' },
+        ]),
+        'deep/er/one.txt': served([{ name: 'one.txt', content: 'one' }]),
+      },
+    });
+    const result = await c.result;
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.deepEqual(result.outputs, { dir: c.dir, files: 6, bytes: 1000 + 0 + 1 + 4 + 3 + 3, skipped: 0, missing: ['gone'] });
+    assert.deepEqual(readFileSync(join(c.dir, 'out', 'all.bin')), bytes);
+    assert.equal(readFileSync(join(c.dir, 'out', 'sub', 'b.txt'), 'utf8'), 'b');
+    assert.equal(readFileSync(join(c.dir, ...long.split('/')), 'utf8'), 'long');
+    assert.equal(readFileSync(join(c.dir, 'out', 'g'.repeat(120)), 'utf8'), 'gnu');
+    assert.equal(readFileSync(join(c.dir, 'deep', 'er', 'one.txt'), 'utf8'), 'one');
+    assert.deepEqual(readdirSync(join(c.dir, 'out', 'sub', 'none')), [], 'an empty folder is made');
+
+    const calls = c.docker.calls().filter((k) => !k.finished);
+    const ran = callsOf(calls, 'run')[0]!;
+    const after = calls.slice(calls.indexOf(ran) + 1);
+    assert.deepEqual(after.map((k) => k.args[0]), ['inspect', 'cp', 'cp', 'cp', 'rm']);
+    const id = after.at(-1)!.args.at(-1)!;
+    assert.match(id, /^[0-9a-f]{64}$/, 'the container is removed by its ID');
+    assert.deepEqual(callsOf(after, 'cp').map((k) => k.args), ['out', 'deep/er/one.txt', 'gone'].map((o) => ['cp', `${id}:/root/work/${o}`, '-']));
+    assert.ok(ran.env?.context, 'the run\'s context is pinned');
+    for (const k of callsOf(after, 'cp')) assert.deepEqual(k.env, ran.env);
+  });
+  await t.test('a relative folder is taken from the run\'s folder, and no message shows its full path', async (t) => {
+    isolate(t);
+    const repo = reportRepo(t);
+    const cwd = join(repo, 'sub');
+    mkdirSync(cwd);
+    const good = copying(t, { repo, cp: { out: served([{ name: 'out', content: 'x' }]) }, options: { cwd, output: 'report' } });
+    const result = await good.result;
+    assert.equal(result.outputs?.dir, 'report', JSON.stringify(result));
+    assert.equal(readFileSync(join(cwd, 'report', 'out'), 'utf8'), 'x');
+    const again = copying(t, { repo, options: { cwd, output: 'report' } });
+    const refused = copying(t, { repo, cp: { out: served([{ name: 'out/..' }]) }, options: { cwd, output: 'other' } });
+    for (const c of [good, again, refused]) {
+      const text = [...c.lines, JSON.stringify(await c.result)].join('\n');
+      assert.ok(!text.includes(repo) && !text.includes(JSON.stringify(repo).slice(1, -1)), text);
     }
-    const { result, calls } = await copy(s);
-    assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(said(result), /already exists/);
-    assert.equal(hasDockerCalls(calls), false);
+    assert.equal((await again.result).outcome, 'error');
+    assert.equal((await refused.result).outcome, 'error');
   });
-
-  await t.test('maxOutputMegabytes is a machine key only, and a bad value exits 125', async (t) => {
-    const s = scene(t);
-    writeFileSync(join(s.repo, 'package.json'), JSON.stringify({ name: 'fixture', private: true, athanor: withCommands(mutation(['out']), { maxOutputMegabytes: 5 }) }));
-    const unknown = await copy(s);
-    assert.match(said(unknown.result), /unknown key "maxOutputMegabytes"/);
-    const bad = scene(t, { machine: { maxOutputMegabytes: 0 } });
-    const { result, calls } = await copy(bad);
-    assert.equal(result.exitCode, 125, JSON.stringify(result));
-    assert.match(said(result), /maxOutputMegabytes must be a positive whole number/);
-    assert.equal(hasDockerCalls(calls), false);
+  await t.test('a file system error names its code, not the full path', async (t) => {
+    // The folder's parent goes after the check, before the copy.
+    const parent = tempDir(t);
+    mkdirSync(join(parent, 'made'));
+    const target = { ...checkOutputTarget(join('made', 'x'), parent), path: join(parent, 'gone', 'x') };
+    const copy = copyOut({
+      docker: ['unused'], env: {}, id: 'a', work: '/w', outputs: ['out'], target, maxBytes: 1, maxEntries: 1, timeMs: COPY_TIME_MS, onProgress: () => {},
+    });
+    await assert.rejects(copy, (e: Error) => e instanceof CopyError && !e.message.includes(parent));
   });
-});
-
-test('M12 a copy lands the files with their bytes, by the container ID, between the exit read and the removal', async (t) => {
-  const longPax = `out/sub/${'p'.repeat(120)}.txt`;
-  const longGnu = `out/sub/${'g'.repeat(110)}.txt`;
-  const binary = Buffer.from([0xff, 0xfe, 0x00, 0x80, 0x0a]);
-  const out = buildTar([
-    { name: 'out/', type: '5' },
-    { name: 'out/a.txt', content: 'alpha\n' },
-    { name: 'out/sub/', type: '5' },
-    { name: 'out/sub/deep.txt', content: 'deep' },
-    { name: longPax, pax: { path: longPax }, content: 'pax' },
-    { name: longGnu, gnuLong: true, content: 'gnu' },
-    { name: 'file.txt', prefix: 'out/sub/prefixdir', content: 'prefix' },
-    { name: 'out/bin.dat', content: binary },
-    { name: 'out/nofolder/x.txt', content: 'x' },
-    { name: 'out/later/f.txt', content: 'f' },
-    { name: 'out/later/', type: '5' },
-  ]);
-  const reports = buildTar([{ name: 'mutation/report.json', content: '{"a":1}' }]);
-  const s = scene(t, { outputs: ['out', 'reports/mutation', 'absent'], cp: { out: served(out), 'reports/mutation': served(reports) } });
-  const { result, lines, calls } = await copy(s);
-  assert.equal(result.outcome, 'pass', JSON.stringify(result));
-  const files = tree(s.dir);
-  assert.equal(files['out/a.txt'], 'alpha\n');
-  assert.equal(files['out/sub/deep.txt'], 'deep');
-  assert.equal(files[longPax], 'pax');
-  assert.equal(files[longGnu], 'gnu');
-  assert.equal(files['out/sub/prefixdir/file.txt'], 'prefix');
-  assert.deepEqual(Buffer.from(files['out/bin.dat']!, 'latin1'), binary, 'bytes that are not UTF-8 arrive as they were');
-  assert.equal(files['out/nofolder/x.txt'], 'x');
-  assert.equal(files['out/later/f.txt'], 'f');
-  assert.equal(files['reports/mutation/report.json'], '{"a":1}');
-  const bytes = 6 + 4 + 3 + 3 + 6 + binary.length + 1 + 1 + 7;
-  assert.deepEqual(result.outputs, { dir: s.dir, files: 9, bytes, skipped: 0, missing: ['absent'] });
-  assert.equal(lines.filter((l) => /copied 9 files/.test(l) && l.includes(s.dir)).length, 1, lines.join('\n'));
-
-  // The calls: each cp names the container by the ID, at the work folder, between the exit read and the rm.
-  const id = idOfSlot(s.prefix);
-  const at = (pick: (c: Call) => boolean) => calls.map((c, i) => (pick(c) ? i : -1)).filter((i) => i >= 0);
-  const inspect = at((c) => c.args[0] === 'inspect' && !c.finished)[0]!;
-  const cps = at((c) => c.args[0] === 'cp' && !c.finished);
-  const removal = at((c) => c.args[0] === 'rm' && c.args.at(-1) === id).at(-1)!;
-  assert.deepEqual(cps.map((i) => calls[i]!.args), [`out`, `reports/mutation`, `absent`].map((o) => ['cp', `${id}:/root/work/${o}`, '-']));
-  assert.ok(cps.every((i) => i > inspect && i < removal), 'every cp is after the exit read and before the rm');
-  const context = callsOf(calls, 'run')[0]!.env!.context;
-  assert.ok(context !== undefined);
-  assert.ok(cps.every((i) => calls[i]!.env!.context === context), 'every cp has the run\'s pinned Docker context');
-  assert.equal(callsOf(calls, 'rm').some((c) => c.args.at(-1) === `${s.prefix}-slot-1`), false, 'on the copy path the container is removed by ID only');
-  assert.deepEqual(readdirSync(join(s.docker.dir, 'containers')), [], 'the container is gone');
-});
-
-test('M12 a relative --output resolves against the run\'s cwd and no message holds the resolved parent', async (t) => {
-  const out = buildTar([{ name: 'out/a.txt', content: 'a' }]);
-  const s = scene(t, { cp: { out: served(out) } });
-  const { result, lines } = await copy(s, { output: 'rel-report' });
-  assert.equal(result.outcome, 'pass', JSON.stringify(result));
-  assert.equal(result.outputs!.dir, 'rel-report');
-  assert.equal(readFileSync(join(s.repo, 'rel-report', 'out', 'a.txt'), 'utf8'), 'a');
-  assert.ok(lines.every((l) => !l.includes(s.repo)), lines.join('\n'));
-});
-
-test('M12 after a failing test the files land and exitCode is the test\'s own', async (t) => {
-  const s = scene(t, { cp: { out: served(buildTar([{ name: 'out/a.txt', content: 'a' }])) }, plan: { exitCode: 3 } });
-  const { result } = await copy(s);
-  assert.equal(result.outcome, 'fail');
-  assert.equal(result.exitCode, 3);
-  assert.equal(result.outputs!.files, 1);
-  assert.equal(readFileSync(join(s.dir, 'out', 'a.txt'), 'utf8'), 'a');
-});
-
-const MEGABYTE = 1024 * 1024;
-
-test('M13 a hostile tar ends with exit 125, and everything this copy made is gone', async (t) => {
-  const one = (name: string, extra: Partial<TarSpec> = {}): Buffer => buildTar([{ name, ...extra }]);
-  // Only the header of an x record that claims more data than a header may hold.
-  const bigHeader = buildTar([{ name: 'PaxHeader/x', type: 'x', declaredSize: MEGABYTE + 1 }], { end: false }).subarray(0, 512);
-  const rows: { name: string; tar: Buffer; says: RegExp; late?: boolean; machine?: Record<string, unknown>; extra?: RunOptions }[] = [
-    // Each of these starts with the output's own name, so only the segment rules can refuse it.
-    // The name holds a right-to-left override too: a refusal shows it escaped.
-    { name: 'parent part', tar: one('out/../x\u202e'), says: /out\/\.\.\/x\\u\{202e\}/ },
-    { name: 'backslash', tar: one('out/a\\b'), says: /out\/a\\b/ },
-    { name: 'a part that climbs out', tar: one('out/a/../../x'), says: /out\/a\/\.\.\/\.\.\/x/ },
-    { name: 'empty part', tar: one('out//x'), says: /out\/\/x/ },
-    { name: 'a first part that is not the output', tar: one('other/x'), says: /other\/x.*not inside the output "out"/ },
-    { name: '.git folder', tar: one('out/.git/config'), says: /out\/\.git\/config/ },
-    // A dotless i folds to I, so only the upper-case fold refuses this one.
-    { name: '.git folder deeper, with a dotless i', tar: one('out/sub/.g\u0131t/HEAD'), says: /\.g\u0131t/ },
-    { name: '.git as a regular file', tar: one('out/.git'), says: /out\/\.git/ },
-    { name: 'COM with a superscript', tar: one('out/COM¹.txt'), says: /COM¹/ },
-    { name: 'a device name with spaces before its extension', tar: one('out/conout$  .txt'), says: /conout\$ {2}\.txt/ },
-    { name: 'a colon', tar: one('out/a:b'), says: /a:b/ },
-    { name: 'a trailing dot', tar: one('out/x.'), says: /out\/x\./ },
-    { name: 'a trailing space', tar: one('out/x '), says: /out\/x /s },
-    { name: 'names that differ only in case', tar: buildTar([{ name: 'out/a' }, { name: 'out/A' }]), says: /differs only in case/ },
-    { name: 'a PAX path holding ..', tar: one('out/x', { pax: { path: 'out/../../x' } }), says: /out\/\.\.\/\.\.\/x/ },
-    { name: 'a size that is not a number', tar: one('out/x', { sizeField: 'zzzzzzzzzzz\0' }), says: /size.*not a number/ },
-    { name: 'a PAX size over the size limit', tar: one('out/x', { pax: { size: String(5 * MEGABYTE) } }), says: /size limit/, machine: { maxOutputMegabytes: 1 } },
-    { name: 'a header that declares more than the size limit, before any of it arrives', tar: buildTar([{ name: 'out/big', declaredSize: 2 * MEGABYTE }], { end: false }).subarray(0, 512), says: /size limit/, machine: { maxOutputMegabytes: 1 } },
-    { name: 'an x header over 1 MiB', tar: bigHeader, says: /too large/ },
-    { name: 'a bad checksum', tar: one('out/x', { badChecksum: true }), says: /bad checksum/ },
-    { name: 'an unknown header type', tar: one('out/x', { type: 'S' }), says: /kind athanor does not copy/ },
-    { name: 'a truncated stream', tar: buildTar([{ name: 'out/x', content: 'abcdef' }], { end: false }).subarray(0, 512 + 3), says: /ended early/, late: true },
-    { name: 'a file over the size limit', tar: one('out/big', { content: Buffer.alloc(MEGABYTE + MEGABYTE / 2, 1) }), says: /size limit/, machine: { maxOutputMegabytes: 1 } },
-    { name: 'files that together pass the size limit', tar: buildTar([1, 2, 3].map((n) => ({ name: `out/f${n}`, content: Buffer.alloc(400 * 1024, n) }))), says: /size limit/, machine: { maxOutputMegabytes: 1 } },
-    // The folders athanor makes for one deep name count against the same cap.
-    { name: 'one file entry whose path makes more folders than the entry limit', tar: one(`out/${'d/'.repeat(10)}f`), says: /more entries/, extra: { maxOutputEntries: 5 } },
-    { name: 'a path longer than a path can be', tar: one('out/x', { pax: { path: `out/${'d/'.repeat(2100)}f` } }), says: /too long/ },
-    { name: 'more entries than the limit, metadata alone', tar: buildTar(Array.from({ length: 5 }, () => ({ name: 'pax', type: 'g' }))), says: /more entries/, extra: { maxOutputEntries: 3 } },
-  ];
-  for (const row of rows) {
-    await t.test(row.name, async (t) => {
-      // cp stays open after its tar, so a refusal shows as cp stopped early. A
-      // row that fails only once cp has ended waits the linger out, so it is short there.
-      const s = scene(t, { machine: row.machine, cp: { out: served(row.tar, { lingerMs: row.late ? 100 : 5000 }) } });
-      mkdirSync(join(s.parent, 'sentinel'));
-      writeFileSync(join(s.parent, 'sentinel', 'keep.txt'), 'keep');
-      const before = gitState(s.repo);
-      const { result, calls } = await copy(s, row.extra);
-      assert.equal(result.outcome, 'error', JSON.stringify(result));
-      assert.equal(result.exitCode, 125);
-      assert.equal(result.testExitCode, 0);
-      assert.match(said(result), row.says);
-      assert.match(said(result), /test exited 0/);
-      assert.equal(existsSync(s.dir), false, 'everything this copy made is gone');
-      assert.deepEqual(tree(s.parent), { sentinel: null, 'sentinel/keep.txt': 'keep' });
-      assert.deepEqual(gitState(s.repo), before, 'the repo is unchanged');
-      if (!row.late) assert.equal(calls.some((c) => c.finished), false, 'cp was stopped before it finished');
-      assert.equal(result.outputs, undefined);
+  await t.test('after a failing test the files land and the exit code stays the test\'s own', async (t) => {
+    isolate(t);
+    const c = copying(t, { plan: { exitCode: 3 }, cp: { out: served([{ name: 'out', content: 'x' }]) } });
+    const result = await c.result;
+    assert.deepEqual([result.outcome, result.exitCode, result.outputs?.files], ['fail', 3, 1], JSON.stringify(result));
+    assert.equal('testExitCode' in result, false);
+    assert.equal(readFileSync(join(c.dir, 'out'), 'utf8'), 'x');
+  });
+  for (const size of [1, 513]) {
+    await t.test(`a stream that comes ${size} bytes at a time`, async (t) => {
+      const tar = buildTar([{ name: 'out/', type: '5' }, { name: 'x', pax: { path: 'out/all.bin' }, content: bytes }, { name: 'out/b', content: 'b' }]);
+      const { copied, target } = copyAlone(t, async (_argv, io) => {
+        for (let at = 0; at < tar.length; at += size) await new Promise<void>((done) => io.stdout.write(tar.subarray(at, at + size), done));
+        return 0;
+      });
+      assert.deepEqual(await copied, { files: 2, bytes: 1001, skipped: 0, missing: [] });
+      assert.deepEqual(readFileSync(join(target.path, 'out', 'all.bin')), bytes);
     });
   }
 });
 
-test('M13 the caps hold across several outputs, and the test\'s own exit is reported', async (t) => {
-  const big = (name: string) => served(buildTar([{ name: `${name}/f`, content: Buffer.alloc(700 * 1024, 1) }]));
-  await t.test('size', async (t) => {
-    const s = scene(t, { outputs: ['one', 'two'], cp: { one: big('one'), two: big('two') }, machine: { maxOutputMegabytes: 1 }, plan: { exitCode: 3 } });
-    const { result } = await copy(s);
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(said(result), /size limit/);
-    // ATH-25: the size cap's own way out reaches the result's next.
-    assert.match(result.next!, /^Raise maxOutputMegabytes in the machine configuration/);
-    assert.equal(result.testExitCode, 3);
-    assert.match(said(result), /test exited 3/);
-    assert.equal(existsSync(s.dir), false);
+test('M13 a tar that breaks a name rule, the format or a cap ends in error, and all it made is removed', async (t) => {
+  const first: TarSpec[] = [{ name: 'out/', type: '5' }, { name: 'out/ok/', type: '5' }, { name: 'out/ok/a', content: 'a' }];
+  const good = buildTar(first);
+  const noEnd = buildTar(first, { end: false });
+  // The two bytes of a letter swapped: the same checksum, and no longer UTF-8.
+  const notUtf8 = buildTar([{ name: 'out/\u00e9' }]);
+  notUtf8.set([0xa9, 0xc3], 4);
+  const rows: { name: string; tar: Buffer | TarSpec[] }[] = [
+    ...['out/../x', '/out/x', 'out//x', 'out/./x', './out', 'out/.git/config', 'out/.GIT', 'out/a\\b', 'out/a\u001bb', 'out/a\u202eb', 'out/a:b', 'out/a?', 'out/a.', 'out/a ', 'out/NUL.txt', 'out/com1', 'out/']
+      .map((name) => ({ name: `the name ${JSON.stringify(name)}`, tar: [...first, { name }] })),
+    { name: 'a hard link with a bad name', tar: [...first, { name: 'out/a:b', type: '1', linkname: 'out/ok/a' }] },
+    { name: 'a bad PAX path', tar: [...first, { name: 'out/x', pax: { path: 'out/../../x' } }] },
+    { name: 'a bad GNU long name', tar: [...first, { name: `out/${'a'.repeat(120)}/../x`, gnuLong: true }] },
+    { name: 'a name that is not UTF-8', tar: notUtf8 },
+    { name: 'a name outside the output', tar: [...first, { name: 'other/x' }] },
+    { name: 'names that differ only in case', tar: [...first, { name: 'out/ok/A' }] },
+    { name: 'folders that differ only in case', tar: [...first, { name: 'out/OK/b' }] },
+    { name: 'a file twice', tar: [...first, { name: 'out/ok/a' }] },
+    { name: 'a file where a folder is', tar: [...first, { name: 'out/ok' }] },
+    { name: 'a folder where a file is', tar: [...first, { name: 'out/ok/a/b' }] },
+    { name: 'a bad checksum', tar: [...first, { name: 'out/x', badChecksum: true }] },
+    { name: 'a bad size', tar: [...first, { name: 'out/x', sizeField: '0000000009z\0' }] },
+    ...['7', 'g', 'S'].map((type) => ({ name: `an entry of type ${type}`, tar: [...first, { name: 'out/x', type }] })),
+    { name: 'a folder with a size', tar: [...first, { name: 'out/x', type: '5', content: 'x' }] },
+    { name: 'a PAX length that is wrong', tar: [...first, { name: 'out/x', pax: ['99 path=out/y\n'] }] },
+    { name: 'a PAX record with no key', tar: [...first, { name: 'out/x', pax: ['5 abc\n'] }] },
+    { name: 'a PAX size that is no number', tar: [...first, { name: 'out/x', pax: [paxRecord('size', '-1')] }] },
+    { name: 'a file cut short', tar: [...first, { name: 'out/x', content: 'x', declaredSize: 5000 }] },
+    { name: 'no end', tar: noEnd },
+    { name: 'half an end', tar: good.subarray(0, -512) },
+    { name: 'data after the end', tar: Buffer.concat([good, noEnd]) },
+    { name: 'data after half an end', tar: Buffer.concat([good.subarray(0, -512), noEnd]) },
+    { name: 'a PAX header with no entry', tar: Buffer.concat([noEnd, buildTar([{ name: '', pax: { path: 'out/x' } }], { end: false }).subarray(0, 1024), Buffer.alloc(1024)]) },
+    { name: 'nothing at all', tar: Buffer.alloc(0) },
+  ];
+  await t.test('in the format and the names', async (t) => {
+    isolate(t);
+    const repo = reportRepo(t, ['before', 'out']);
+    const state = gitState(repo);
+    // Each row adds one fault to this stream, which copies whole.
+    const sound = await copying(t, { repo, cp: { before: served([{ name: 'before' }]), out: served(good) } }).result;
+    assert.equal(sound.outputs?.files, 2, JSON.stringify(sound));
+    for (const row of rows) {
+      await t.test(row.name, async (t) => {
+        // The output before it was copied whole, and goes too.
+        const cp = { before: served([{ name: 'before', content: 'x' }]), out: served(row.tar) };
+        const c = copying(t, { repo, cp, plan: { exitCode: 4 } });
+        assertCopyRefused(await comes('the run to end', c.result), c, { testExit: 4 });
+      });
+    }
+    assert.deepEqual(gitState(repo), state, 'the repo is unchanged');
   });
-  await t.test('a missing output still counts what it sent against the size cap', async (t) => {
-    // An end block and padding, then the missing-path text: nothing in it, but 700 KB read.
-    const empty = { tar: Buffer.alloc(700 * 1024).toString('base64'), fails: 'Error response from daemon: Could not find the file /x in container y' };
-    const s = scene(t, { outputs: ['one', 'two', 'three'], cp: { one: empty, two: empty, three: served(buildTar([{ name: 'three/a' }])) }, machine: { maxOutputMegabytes: 1 } });
-    const { result } = await copy(s);
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(said(result), /size limit/);
+  await t.test('a refusal ends docker cp at once', async (t) => {
+    isolate(t);
+    const c = copying(t, { cp: { out: { ...served([{ name: 'out/..' }]), lingerMs: 600_000 } } });
+    assertCopyRefused(await comes('the run to end', c.result), c);
+    assert.equal(c.docker.calls().some((k) => k.finished), false, 'docker cp did not end by itself');
   });
-  await t.test('entries', async (t) => {
-    const small = (name: string) => served(buildTar([{ name: `${name}/a` }, { name: `${name}/b` }]));
-    const s = scene(t, { outputs: ['one', 'two'], cp: { one: small('one'), two: small('two') } });
-    const { result } = await copy(s, { maxOutputEntries: 3 });
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(said(result), /more entries/);
-    assert.equal(existsSync(s.dir), false);
-  });
-});
-
-test('M14 links, devices and FIFOs are skipped and counted', async (t) => {
-  const tar = buildTar([
-    { name: 'out/', type: '5' },
-    { name: 'out/real.txt', content: 'real' },
-    // A file Windows acts on when it shows a folder is copied like any other.
-    { name: 'out/desktop.ini', content: '[x]' },
-    { name: 'out/link', type: '2' },
-    { name: 'out/hard', type: '1' },
-    { name: 'out/dev', type: '3' },
-    { name: 'out/fifo', type: '6' },
-  ]);
-  const s = scene(t, { cp: { out: served(tar) } });
-  const { result } = await copy(s);
-  assert.equal(result.outcome, 'pass', JSON.stringify(result));
-  assert.deepEqual(Object.keys(tree(s.dir)).sort(), ['out', 'out/desktop.ini', 'out/real.txt']);
-  assert.equal(result.outputs!.files, 2);
-  assert.equal(result.outputs!.skipped, 4, 'the two links, the device and the FIFO');
-});
-
-test('M15 the copy runs after pass, fail or the memory limit, and after nothing else; a hanging cp, the time bound and an ssh login', async (t) => {
-  const tar = served(buildTar([{ name: 'out/a.txt', content: 'a' }]));
-
-  // The memory limit ends the container but leaves it stopped, with whatever the test wrote (the owner's q1 (a) after the M19 run).
-  await t.test('memory: the files land, and the outcome stays memory with exit 137', async (t) => {
-    const s = scene(t, { cp: { out: tar }, plan: { oom: true, exitCode: 137 } });
-    const { result, calls } = await copy(s);
-    assert.equal(result.outcome, 'memory', JSON.stringify(result));
-    assert.equal(result.exitCode, 137);
-    assert.equal(result.outputs!.files, 1);
-    assert.equal(readFileSync(join(s.dir, 'out', 'a.txt'), 'utf8'), 'a');
-    assert.equal(callsOf(calls, 'cp').filter((c) => !c.finished).length, 1);
-    assert.equal(callsOf(calls, 'rm').some((c) => c.args.at(-1) === idOfSlot(s.prefix)), true, 'removed by ID after the copy');
-  });
-
-  await t.test('memory: a failed copy ends error with the test exit 137', async (t) => {
-    const s = scene(t, { cp: { out: served(buildTar([{ name: 'out/.git/config' }])) }, plan: { oom: true, exitCode: 137 } });
-    const { result } = await copy(s);
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.equal(result.testExitCode, 137);
-    assert.equal(result.exitCode, 125, 'a failed copy is exit 125, whatever the test exit was');
-    assert.match(said(result), /test exited 137 after hitting the memory limit/);
-    assert.equal(existsSync(s.dir), false);
-  });
-
-  await t.test("V3 memory: a failed copy after the test exited on its own keeps testExitCode 137 and gives the container's exit", async (t) => {
-    for (const row of [
-      { exitCode: 0, says: /^The test exited 0 after the memory limit killed a process in the container, but its outputs could not be copied: / },
-      { exitCode: 3, says: /^The test exited 3 after the memory limit killed a process in the container, but its outputs could not be copied: / },
-      { exitCode: 137, says: /^The test exited 137 after hitting the memory limit, but its outputs could not be copied: / },
-    ]) {
-      const s = scene(t, { cp: { out: served(buildTar([{ name: 'out/.git/config' }])) }, plan: { oom: true, exitCode: row.exitCode } });
-      const { result } = await copy(s);
-      assert.equal(result.outcome, 'error', JSON.stringify(result));
-      assert.equal(result.exitCode, 125);
-      assert.equal(result.testExitCode, 137);
-      assert.equal(result.containerExitCode, row.exitCode);
-      assert.match(said(result), row.says);
+  await t.test('the size cap counts the content of all outputs, a hard link\'s copy included', async (t) => {
+    const home = isolate(t);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ maxOutputMegabytes: 1 }));
+    const half = Buffer.alloc(512 * 1024);
+    const a = served([{ name: 'a', content: half }]);
+    const under = copying(t, { outputs: ['a', 'b'], cp: { a, b: served([{ name: 'b', content: half }]) } });
+    assert.equal((await under.result).outputs?.bytes, 1024 * 1024, 'the headers count for nothing');
+    const over = [
+      served([{ name: 'b/x', content: half }, { name: 'b/y', content: 'y' }]),
+      served([{ name: 'b/x', content: Buffer.alloc(300 * 1024) }, { name: 'b/y', type: '1', linkname: 'b/x' }]),
+    ];
+    for (const b of over) {
+      const c = copying(t, { outputs: ['a', 'b'], cp: { a, b } });
+      assertCopyRefused(await c.result, c);
     }
   });
-
-  await t.test('V4 memory: the files land when the test exited 0 after a process was killed', async (t) => {
-    const s = scene(t, { cp: { out: tar }, plan: { oom: true, exitCode: 0 } });
-    const { result } = await copy(s);
-    assert.equal(result.outcome, 'memory', JSON.stringify(result));
-    assert.equal(result.containerExitCode, 0);
-    assert.equal(result.outputs!.files, 1);
-    assert.equal(readFileSync(join(s.dir, 'out', 'a.txt'), 'utf8'), 'a');
+  await t.test('a file is refused from its header, before any of it is written', async (t) => {
+    let writes = 0;
+    replaceCall(t, 'writeFileSync', (real, ...args) => { writes++; real(...args); });
+    const { copied, target } = copyAlone(t, sends(buildTar([{ name: 'out', content: 'x', declaredSize: 2 * 1024 * 1024 }])));
+    await assert.rejects(copied, CopyError);
+    assert.equal(writes, 0);
+    assert.equal(existsSync(target.path), false);
   });
-
-  const rows: { name: string; plan: Record<string, unknown>; extra?: RunOptions; outcome: string }[] = [
-    { name: 'timeout', plan: heldOpen(), extra: { timeLimitSeconds: 1 }, outcome: 'timeout' },
-    { name: 'error', plan: { tarFails: true }, outcome: 'error' },
-  ];
-  for (const row of rows) {
-    await t.test(row.name, async (t) => {
-      const s = scene(t, { cp: { out: tar }, plan: row.plan });
-      const { result, calls } = await copy(s, row.extra);
-      assert.equal(result.outcome, row.outcome, JSON.stringify(result));
-      assert.equal(callsOf(calls, 'cp').length, 0);
-      assert.equal(existsSync(s.dir), false);
-      assert.equal(result.outputs, undefined);
-      assert.equal(result.testExitCode, undefined, 'the run ended before a copy was tried');
+  await t.test('the entry cap counts each file, folder and skipped entry of all outputs once', async (t) => {
+    isolate(t);
+    const cp = {
+      // Four: three folders and the file, though the tar names one folder, twice.
+      a: served([{ name: 'a/', type: '5' }, { name: 'a/', type: '5' }, { name: 'x', pax: { path: 'a/b/c/f' } }]),
+      b: served([{ name: 'b/', type: '5' }, { name: 'b/l', type: '2' }]),
+    };
+    const under = copying(t, { outputs: ['a', 'b'], cp, options: { maxOutputEntries: 6 } });
+    assert.equal((await under.result).outcome, 'pass');
+    const over = copying(t, { outputs: ['a', 'b'], cp, options: { maxOutputEntries: 5 } });
+    assertCopyRefused(await over.result, over);
+    assert.equal(MAX_ENTRIES, 100_000);
+  });
+  await t.test('a write that stops partway', async (t) => {
+    replaceCall(t, 'writeFileSync', (real, file, data) => {
+      real(file, data.subarray(0, 10));
+      throw diskSays('ENOSPC');
     });
-  }
+    const { copied, target, lines } = copyAlone(t, sends(buildTar([{ name: 'out', content: 'x'.repeat(100) }])));
+    await assert.rejects(copied, CopyError);
+    assert.equal(existsSync(target.path), false);
+    assert.deepEqual(lines, []);
+  });
+  const badEnd = buildTar([{ name: 'out/a' }, { name: 'out/b' }, { name: 'out/..' }]);
+  await t.test('a removal that fails is tried again', async (t) => {
+    const held = new Set<string>();
+    replaceCall(t, 'unlinkSync', (real, path) => {
+      if (!held.has(path)) { held.add(path); throw diskSays('EBUSY'); }
+      real(path);
+    });
+    const { copied, target, lines } = copyAlone(t, sends(badEnd));
+    await assert.rejects(copied, CopyError);
+    assert.equal(held.size, 2);
+    assert.equal(existsSync(target.path), false);
+    assert.deepEqual(lines, []);
+  });
+  await t.test('a removal that keeps failing names the folder, and the rest goes', async (t) => {
+    replaceCall(t, 'unlinkSync', (real, path) => {
+      if (path.endsWith('a')) throw diskSays('EBUSY');
+      real(path);
+    });
+    const { copied, target, lines } = copyAlone(t, sends(badEnd));
+    await assert.rejects(copied, CopyError);
+    assert.deepEqual(readdirSync(join(target.path, 'out')), ['a']);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /report/);
+  });
+});
 
-  const waitFor = async (s: Scene, verb: string): Promise<void> => {
-    await until(`a docker ${verb} call`, () => callsOf(s.docker.calls(), verb).length > 0);
+test('M14 a hard link is copied as a file, other links, devices and FIFOs are skipped, and every regular file is copied', async (t) => {
+  await t.test('regular files land, and what is no file is skipped and counted, whatever its name', async (t) => {
+    isolate(t);
+    const kept = ['desktop.ini', 'a.lnk', 'b.url', 'HEAD', 'Ma\u00dfe', 'Masse'];
+    const c = copying(t, {
+      cp: {
+        out: served([
+          { name: 'out/', type: '5' }, { name: 'out/objects/', type: '5' }, { name: 'out/refs/', type: '5' },
+          { name: 'out/soft', type: '2', linkname: '/etc/passwd' }, { name: 'out/a:b', type: '2' }, { name: 'else/x', type: '2' },
+          { name: 'out/char', type: '3' }, { name: 'out/block', type: '4' }, { name: 'out/fifo', type: '6' },
+          ...kept.map((name) => ({ name: `out/${name}`, content: name })),
+        ]),
+      },
+    });
+    const result = await c.result;
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.deepEqual([result.outputs?.files, result.outputs?.skipped], [kept.length, 6]);
+    assert.deepEqual(readdirSync(join(c.dir, 'out')).sort(), [...kept, 'objects', 'refs'].sort());
+    for (const name of kept) assert.equal(readFileSync(join(c.dir, 'out', name), 'utf8'), name);
+  });
+  await t.test('a hard link to a file of the same output lands as a file', async (t) => {
+    isolate(t);
+    const long = `out/${'d'.repeat(60)}/${'e'.repeat(60)}`;
+    const c = copying(t, {
+      outputs: ['deep/out'],
+      cp: {
+        'deep/out': served([
+          { name: 'out/first', content: 'same' }, { name: 'out/again', type: '1', linkname: 'out/first' },
+          { name: 'out/more/third', type: '1', linkname: 'out/again' },
+          { name: 'x', pax: { path: long }, content: 'long' }, { name: 'out/pax', type: '1', pax: { linkpath: long } },
+          { name: '././@LongLink', type: 'K', content: `${long}\0` }, { name: 'out/gnu', type: '1' },
+        ]),
+      },
+    });
+    const result = await c.result;
+    assert.deepEqual(result.outputs, { dir: c.dir, files: 6, bytes: 24, skipped: 0, missing: [] }, JSON.stringify(result));
+    const landed = Object.entries({ first: 'same', again: 'same', 'more/third': 'same', pax: 'long', gnu: 'long' });
+    for (const [name, content] of landed) assert.equal(readFileSync(join(c.dir, 'deep', 'out', name), 'utf8'), content);
+  });
+  await t.test('any other hard link is skipped, counted and named, its name escaped', async (t) => {
+    isolate(t);
+    const targets = ['out/soft', 'a', '/etc/passwd', '../../secret', ''];
+    const c = copying(t, {
+      outputs: ['a', 'out'],
+      cp: {
+        a: served([{ name: 'a', content: 'a' }]),
+        out: served([{ name: 'out/soft', type: '2', linkname: 'x' }, ...targets.map((linkname, i) => ({ name: `out/lost${i}\u202e`, type: '1', linkname }))]),
+      },
+    });
+    const result = await c.result;
+    assert.deepEqual([result.outputs?.files, result.outputs?.skipped], [1, 1 + targets.length], JSON.stringify(result));
+    assert.equal(existsSync(join(c.dir, 'out')), false);
+    for (const i of targets.keys()) assert.equal(c.lines.filter((l) => l.includes(`"out/lost${i}\\u{202e}"`)).length, 1, c.lines.join('\n'));
+  });
+});
+
+test('M15 the copy runs only after a test that ran and exited, and an early end of it leaves nothing', async (t) => {
+  const file = served([{ name: 'a', content: 'a' }]);
+  const noCopy = (c: ReturnType<typeof copying>): void => {
+    assert.equal(callsOf(c.docker.calls(), 'cp').length, 0, 'no docker cp');
+    assert.equal(existsSync(c.dir), false);
   };
-
-  await t.test('interrupted while the test runs', async (t) => {
-    const s = scene(t, { cp: { out: tar }, plan: heldOpen() });
-    const controller = new AbortController();
-    const pending = copy(s, { signal: controller.signal });
-    await waitFor(s, 'run');
-    controller.abort();
-    const { result, calls } = await comes('the run to end', pending);
-    assert.equal(result.outcome, 'interrupted', JSON.stringify(result));
-    assert.equal(callsOf(calls, 'cp').length, 0);
-    assert.equal(existsSync(s.dir), false);
+  await t.test('not after a timeout', async (t) => {
+    isolate(t);
+    const c = copying(t, { plan: heldOpen(), options: { timeLimitSeconds: 1 } });
+    assert.equal((await comes('the run to end', c.result)).outcome, 'timeout');
+    noCopy(c);
   });
-
-  await t.test('an abort during a hanging cp ends the run interrupted, with the folder gone and the container removed', async (t) => {
-    const s = scene(t, { cp: { out: { hang: true } } });
-    const controller = new AbortController();
-    const pending = copy(s, { signal: controller.signal });
-    await waitFor(s, 'cp');
-    controller.abort();
-    const { result, calls } = await comes('the run to end', pending);
-    assert.equal(result.outcome, 'interrupted', JSON.stringify(result));
-    assert.equal(existsSync(s.dir), false);
-    assert.ok(callsOf(calls, 'rm').some((c) => c.args.at(-1) === idOfSlot(s.prefix)));
-    assert.deepEqual(readdirSync(join(s.docker.dir, 'containers')), []);
+  await t.test('not after an interrupt', async (t) => {
+    isolate(t);
+    const stop = new AbortController();
+    const c = copying(t, { plan: heldOpen(), options: { signal: stop.signal } });
+    await until('the container', () => callsOf(c.docker.calls(), 'run').length > 0);
+    stop.abort();
+    assert.equal((await comes('the run to end', c.result)).outcome, 'interrupted');
+    noCopy(c);
   });
-
-  await t.test('the time bound ends a hanging cp as an error', async (t) => {
-    const s = scene(t, { cp: { out: { hang: true } } });
-    const { result, calls } = await copy(s, { copyTimeMs: 400 });
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.equal(result.exitCode, 125);
-    assert.match(said(result), /took longer/);
-    assert.equal(existsSync(s.dir), false);
-    assert.ok(callsOf(calls, 'rm').some((c) => c.args.at(-1) === idOfSlot(s.prefix)));
+  await t.test('not after an error', async (t) => {
+    isolate(t);
+    const c = copying(t, { plan: { marker: false } });
+    const result = await c.result;
+    assert.equal(result.outcome, 'error');
+    assert.equal('testExitCode' in result, false, 'no test ran');
+    noCopy(c);
   });
-
-  await t.test('the time bound runs from the copy\'s start, not from each output', async (t) => {
-    // Two outputs, each held open 2500 ms after its tar, under a 4000 ms bound. A fresh
-    // bound per output would let both finish; the bound from the copy's start has at
-    // most 1500 ms left for the second, so it ends it however slow the runner is. The
-    // first finishes unless its copy starts more than 1500 ms after the bound does.
-    const s = scene(t, { outputs: ['one', 'two'], cp: { one: served(buildTar([{ name: 'one/a' }]), { lingerMs: 2500 }), two: served(buildTar([{ name: 'two/b' }]), { lingerMs: 2500 }) } });
-    const { result, calls } = await copy(s, { copyTimeMs: 4000 });
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.match(said(result), /took longer/);
-    const outputOf = (c: Call): string => c.args[1]!.split('/').at(-1)!;
-    assert.deepEqual(callsOf(calls, 'cp').filter((c) => !c.finished).map(outputOf), ['one', 'two'], 'both outputs were asked for');
-    assert.deepEqual(callsOf(calls, 'cp').filter((c) => c.finished).map(outputOf), ['one'], 'the first finished, and the bound ended the second');
+  await t.test('an interrupt during the copy', async (t) => {
+    isolate(t);
+    const stop = new AbortController();
+    const c = copying(t, { outputs: ['a', 'b'], cp: { a: file, b: { hang: true } }, options: { signal: stop.signal } });
+    await until('the second docker cp', () => callsOf(c.docker.calls(), 'cp').filter((k) => !k.finished).length === 2);
+    assert.equal(readFileSync(join(c.dir, 'a'), 'utf8'), 'a', 'the first output is there');
+    stop.abort();
+    const result = await comes('the run to end', c.result);
+    assert.deepEqual([result.outcome, result.exitCode, 'outputs' in result], ['interrupted', 130, false]);
+    assert.deepEqual(readdirSync(c.parent), [], 'the folder is gone');
+    assert.equal(containersLeft(c.docker), 0, 'the container is gone');
   });
-
-  await t.test('a cp failing with an ssh login in its text gives a message without the login', async (t) => {
-    const s = scene(t, { cp: { out: { fails: 'error: ssh -l mallory me@example.com docker system dial-stdio: connection refused' } } });
-    const { result } = await copy(s);
-    assert.equal(result.outcome, 'error', JSON.stringify(result));
-    assert.doesNotMatch(said(result), /mallory|me@/);
-    assert.equal(existsSync(s.dir), false);
+  await t.test('a copy past its time bound', async (t) => {
+    isolate(t);
+    const c = copying(t, { outputs: ['a', 'b'], cp: { a: file, b: { hang: true } }, options: { copyTimeMs: 100 } });
+    assertCopyRefused(await comes('the run to end', c.result), c);
+    assert.equal(COPY_TIME_MS, 10 * 60 * 1000);
+  });
+  await t.test('a failed docker cp is quoted without the ssh login', async (t) => {
+    isolate(t);
+    const fails = 'error during connect: command [ssh -l alice -- box docker system dial-stdio] has exited: alice@box: Permission denied';
+    // The second fails partway through a file, which Windows removes only once it is closed.
+    for (const b of [{ fails }, { fails, ...served([{ name: 'b', content: 'b', declaredSize: 5000 }]) }]) {
+      const c = copying(t, { outputs: ['a', 'b'], cp: { a: file, b } });
+      const result = await c.result;
+      assertCopyRefused(result, c, { says: /error during connect.*Permission denied/ });
+      assert.doesNotMatch(JSON.stringify(result) + c.lines.join(), /alice/);
+    }
+  });
+  await t.test('neither the copy nor its caller waits for a docker cp that does not end', async (t) => {
+    // It ignores a polite stop, and a program it started holds its output open.
+    const dir = tempDir(t);
+    const script = join(dir, 'cp.mjs');
+    const ids = join(dir, 'ids');
+    const stay = "require('node:net').createServer().listen(0, '127.0.0.1')";
+    writeFileSync(script, [
+      "import { spawn } from 'node:child_process';", "import { renameSync, writeFileSync } from 'node:fs';", "import { createServer } from 'node:net';",
+      "process.on('SIGTERM', () => {});", "createServer().listen(0, '127.0.0.1');",
+      `const held = spawn(process.execPath, ['-e', ${JSON.stringify(stay)}], { stdio: ['ignore', 'inherit', 'inherit'], shell: false });`,
+      "writeFileSync(process.argv[2] + '.part', JSON.stringify([process.pid, held.pid]));", "renameSync(process.argv[2] + '.part', process.argv[2]);",
+    ].join('\n'));
+    const stop = new AbortController();
+    const { copied, target } = copyAlone(t, [process.execPath, script, ids], { signal: stop.signal });
+    const ended = assert.rejects(copied, CopyInterrupted);
+    await until('the stand-in to start', () => existsSync(ids));
+    const [docker, held] = JSON.parse(readFileSync(ids, 'utf8')) as number[];
+    const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
+    t.after(() => { try { process.kill(held!); } catch { /* ended with its parent, as on Windows */ } });
+    stop.abort();
+    await comes('the copy to end', ended);
+    assert.equal(existsSync(target.path), false);
+    await until('docker cp to be gone', () => !alive(docker!));
+  });
+  await t.test('a flood of error text is cut', async (t) => {
+    const part = 'x'.repeat(64 * 1024);
+    const { copied } = copyAlone(t, async (_argv, io) => {
+      for (let i = 0; i < 40; i++) await new Promise<void>((done) => io.stderr.write(part, done));
+      return 1;
+    });
+    await assert.rejects(copied, (e: Error) => e instanceof CopyError && e.message.length < 4 * part.length);
+  });
+  await t.test('an output Docker says is not there is missing, and a line names it', async (t) => {
+    isolate(t);
+    for (const fails of ['Error response from daemon: Could not find the file /root/work/b in container 0123', 'Error: No such container:path: 0123:/root/work/b']) {
+      const c = copying(t, { outputs: ['b', 'a'], cp: { a: file, b: { fails } } });
+      const result = await c.result;
+      assert.deepEqual([result.outcome, result.outputs?.files, result.outputs?.missing], ['pass', 1, ['b']], JSON.stringify(result));
+      assert.equal(c.lines.filter((l) => l.includes('"b"')).length, 1, c.lines.join('\n'));
+    }
+  });
+  await t.test('a container that is gone is a failure, not a missing output', async (t) => {
+    isolate(t);
+    const c = copying(t, { cp: { out: { fails: 'Error response from daemon: No such container: 0123' } } });
+    assertCopyRefused(await c.result, c);
+    // Nor is an output Docker began to send.
+    const begun = copying(t, { cp: { out: { fails: 'Error response from daemon: Could not find the file /root/work/out in container 0123', ...served([{ name: 'out', content: 'x' }]) } } });
+    assertCopyRefused(await begun.result, begun);
   });
 });
 
-test('M17 the work line never reaches the caller, and a run that copies needs exactly one valid line', async (t) => {
-  const tar = served(buildTar([{ name: 'out/a.txt', content: 'a' }]));
-  await t.test('the line is stripped, and one after the marker is test output that changes nothing', async (t) => {
-    const s = scene(t, { cp: { out: tar }, plan: { stderr: 'athanor-work /etc\n' } });
-    const stderr = collector();
-    const { result, calls } = await copy(s, { stderr });
-    assert.equal(result.outcome, 'pass', JSON.stringify(result));
-    assert.ok(!stderr.text().includes('athanor-work /root/work'), 'the boot script\'s line is stripped');
-    assert.ok(stderr.text().includes('athanor-work /etc'), 'a line after the marker is test output');
-    assert.equal(callsOf(calls, 'cp')[0]!.args[1], `${idOfSlot(s.prefix)}:/root/work/out`);
-  });
-
-  await t.test('without --output the line is stripped too', async (t) => {
-    const s = scene(t);
-    const stderr = collector();
-    const { result } = await copy(s, { stderr, output: undefined });
-    assert.equal(result.outcome, 'pass', JSON.stringify(result));
-    assert.ok(!stderr.text().includes('athanor-work'));
-  });
-
+test('V3 a copy that fails after a memory run keeps both exits, and says how the test ended', async (t) => {
   const rows = [
-    { name: 'no work line', work: [] },
-    { name: 'two work lines', work: ['/a', '/b'] },
-    { name: 'one invalid work line', work: ['rel'] },
-    { name: 'a work line with a control character', work: ['/a\u0001b'] },
-    { name: 'a work line with a format character', work: ['/a‮b'] },
+    { exitCode: 0, says: /The test exited 0 after the memory limit killed a process/ },
+    { exitCode: 137, says: /The test exited 137 after hitting the memory limit/ },
   ];
-  for (const row of rows) {
-    await t.test(row.name, async (t) => {
-      const s = scene(t, { cp: { out: tar }, plan: { work: row.work } });
-      const stderr = collector();
-      const { result, calls } = await copy(s, { stderr });
-      assert.equal(result.outcome, 'error', JSON.stringify(result));
-      assert.equal(result.exitCode, 125);
-      assert.equal(result.testExitCode, 0);
-      assert.equal(callsOf(calls, 'cp').length, 0, 'no cp');
-      assert.equal(existsSync(s.dir), false, 'no folder');
-      assert.ok(!stderr.text().includes('athanor-work'));
+  for (const { exitCode, says } of rows) {
+    await t.test(`the container exited ${exitCode}`, async (t) => {
+      isolate(t);
+      const c = copying(t, { plan: { oom: true, exitCode }, cp: { out: served([{ name: 'out/..' }]) } });
+      const result = await c.result;
+      assertCopyRefused(result, c, { says, testExit: 137 });
+      assert.equal(result.containerExitCode, exitCode);
+    });
+  }
+});
+
+test('V4 after a memory run in which the test exited 0, the outputs are copied and the outcome stays memory', async (t) => {
+  isolate(t);
+  const c = copying(t, { plan: { oom: true, exitCode: 0 }, cp: { out: served([{ name: 'out', content: 'x' }]) } });
+  const result = await c.result;
+  assert.deepEqual([result.outcome, result.exitCode, result.containerExitCode, result.outputs?.files], ['memory', 137, 0, 1], JSON.stringify(result));
+  assert.equal(readFileSync(join(c.dir, 'out'), 'utf8'), 'x');
+});
+
+test('M17 the work line never reaches the caller, and a copy needs exactly one good one', async (t) => {
+  const cp = { out: served([{ name: 'out', content: 'x' }]) };
+  for (const output of [true, false]) {
+    await t.test(`${output ? 'with' : 'without'} --output`, async (t) => {
+      isolate(t);
+      const c = copying(t, { cp, plan: { stderr: 'athanor-work /mine\n' }, options: output ? {} : { output: undefined } });
+      assert.equal((await c.result).outcome, 'pass');
+      assert.equal(c.stderr.text().replace('#1 building fake image\n', ''), 'athanor-work /mine\n', 'only the test\'s own line, from after the marker');
+      assert.equal(existsSync(c.dir), output);
+    });
+  }
+  for (const work of [[], ['/root/work', '/root/work'], ['root/work'], [''], ['/a\u001bb'], ['/a\u202eb']]) {
+    await t.test(`the work lines ${JSON.stringify(work)}`, async (t) => {
+      isolate(t);
+      const c = copying(t, { cp, plan: { work } });
+      assertCopyRefused(await c.result, c);
+      assert.equal(callsOf(c.docker.calls(), 'cp').length, 0, 'nothing is copied');
+      assert.doesNotMatch(c.stderr.text(), /athanor-work/);
     });
   }
 });
