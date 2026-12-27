@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  An 8-second silent teaser for social posts: one source, two shapes.
+  A 12-second silent teaser for social posts: one source, two shapes.
   Landscape as it stands. For 4:5, render a copy with data-width="1080" and
   data-height="1350" on #root; the layout follows the shape of the frame.
   The vellum/ folder (css and fonts) comes from the Vellum repository.
@@ -16,7 +16,9 @@
       * { margin: 0; padding: 0; box-sizing: border-box; }
       body { overflow: hidden; background: #F7F8F5; }
       #root { position: relative; overflow: hidden; background: #F7F8F5; color: #14171C; font-family: "Archivo", sans-serif; }
-      .scene { position: absolute; inset: 0; }
+      /* Each scene is solid and fades in over the one before, so no frame is empty. */
+      .scene { position: absolute; inset: 0; background: #F7F8F5; isolation: isolate; }
+      #turns, #end { opacity: 0; }
       .abs { position: absolute; left: 0; top: 0; }
       h1 { font-weight: 850; line-height: 1.04; letter-spacing: -0.02em; }
       /* In 4:5 the cards cross the labels, so each label is a solid strip the cards pass behind. */
@@ -25,19 +27,29 @@
       .card { background: #FFFFFF; border: 5px solid #14171C; }
       .card b { position: absolute; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
       .card span { position: absolute; font-family: "Chivo Mono", monospace; font-weight: 500; white-space: nowrap; }
-      .testing { color: #A1500C; }
-      .waiting { color: #4A4D52; }
-      .passed { color: #1A6D3D; font-weight: 700 !important; }
+      .card .testing { color: #A1500C; }
+      .card .waiting { color: #4A4D52; }
+      .card .passed { color: #1A6D3D; font-weight: 700; }
+      .card .failed { color: #14171C; font-weight: 700; }
+      .icon { position: absolute; }
+      .spin { border-radius: 50%; border: 10px solid #D3D4D1; border-top-color: #A1500C; }
       .bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 20px; background: #A1500C; transform-origin: left center; }
-      #end { opacity: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #end { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
       #end .name { display: flex; align-items: center; font-weight: 900; letter-spacing: -0.02em; line-height: 1; }
       #end .tag { font-weight: 650; line-height: 1.15; }
+      #end .cmd { font-family: "Chivo Mono", monospace; font-weight: 500; line-height: 1.35; text-align: left; border: 4px solid #14171C; background: #FFFFFF; }
     </style>
   </head>
   <body>
-    <div id="root" data-composition-id="main" data-start="0" data-duration="8" data-width="1920" data-height="1080">
-      <div class="scene" id="queue">
-        <h1 class="abs" id="head">Your agents’ tests take turns.</h1>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="12" data-width="1920" data-height="1080">
+      <div class="scene" id="clash">
+        <h1 class="abs head">Your agents test all at once.</h1>
+        <div class="abs card" id="X1"><b>Agent A</b><span class="testing">testing</span><span class="failed">port in use</span></div>
+        <div class="abs card" id="X2"><b>Agent B</b><span class="testing">testing</span><span class="failed">file locked</span></div>
+        <div class="abs card" id="X3"><b>Agent C</b><span class="testing">testing</span><span class="failed">out of memory</span></div>
+      </div>
+      <div class="scene" id="turns">
+        <h1 class="abs head">Your agents’ tests take turns.</h1>
         <div class="abs label" id="lWait">Waiting</div>
         <div class="abs label" id="lRun">Running: max 2</div>
         <div class="abs label" id="lDone">Done</div>
@@ -56,6 +68,7 @@
           <path d="M8.40 12.6 A3.6 3.6 0 0 0 15.60 12.6 Z" fill="#B45309"/>
         </svg>athanor</div>
         <div class="tag">A steady furnace for your tests</div>
+        <div class="cmd">npm install --save-dev <wbr>@mephistopheles4/athanor</div>
       </div>
     </div>
     <script>
@@ -65,48 +78,75 @@
       root.style.height = H + "px";
       // Landscape moves left to right, 4:5 moves top to bottom.
       const L = W > H
-        ? { head: [90, 90, 114], label: 52, card: [540, 270], name: 92, state: 58, pad: 36,
-            wait: [90, 400], run: [[690, 400], [690, 710]], done: [1290, 400], mark: 210, brand: 210, tag: 88, gap: 56 }
-        : { head: [60, 64, 112], label: 46, card: [465, 218], name: 80, state: 50, pad: 28,
-            wait: [60, 426], run: [[60, 754], [555, 754]], done: [60, 1082], mark: 170, brand: 170, tag: 84, gap: 60 };
+        ? { head: [90, 90, 114], label: 52, card: [540, 270], name: 92, state: 58, pad: 36, icon: 84,
+            clash: [[90, 440], [690, 440], [1290, 440]], clashCard: [540, 250],
+            wait: [90, 400], run: [[690, 400], [690, 710]], done: [1290, 400], mark: 210, brand: 210, tag: 88, cmd: 50, cmdWidth: 1500, gap: 56 }
+        : { head: [60, 64, 112], label: 46, card: [465, 218], name: 80, state: 50, pad: 28, icon: 72,
+            clash: [[60, 400], [60, 690], [60, 980]], clashCard: [960, 230],
+            wait: [60, 426], run: [[60, 754], [555, 754]], done: [60, 1082], mark: 170, brand: 170, tag: 84, cmd: 54, cmdWidth: 880, gap: 60 };
       const px = (el, s) => { for (const k in s) el.style[k] = s[k] + "px"; };
       const $ = id => document.getElementById(id);
-      px($("head"), { left: L.head[0], top: L.head[1], fontSize: L.head[2], width: W - 2 * L.head[0] });
+      const one = s => document.querySelector(s);
+      document.querySelectorAll(".head").forEach(h => px(h, { left: L.head[0], top: L.head[1], fontSize: L.head[2], width: W - 2 * L.head[0] }));
       for (const [id, at] of [["lWait", L.wait], ["lRun", L.run[0]], ["lDone", L.done]])
         px($(id), { left: at[0], top: at[1] - L.label * 1.5, width: L.card[0], fontSize: L.label });
       ["slot1", "slot2"].forEach((id, i) => px($(id), { left: L.run[i][0], top: L.run[i][1], width: L.card[0], height: L.card[1] }));
-      for (const id of ["A", "B", "C"]) {
-        px($(id), { width: L.card[0], height: L.card[1] });
-        px($(id).querySelector("b"), { left: L.pad, top: L.pad * 0.7, fontSize: L.name });
-        $(id).querySelectorAll("span").forEach(s => px(s, { left: L.pad, top: L.pad * 0.8 + L.name * 1.15, fontSize: L.state }));
+      const icon = (card, name, svg) => {
+        const el = document.createElement("div");
+        el.className = "icon " + name;
+        el.innerHTML = svg || "";
+        px(el, { width: L.icon, height: L.icon, right: L.pad, top: L.pad });
+        card.append(el);
+      };
+      const sign = (fill, d) => `<svg viewBox="0 0 24 24" width="100%" height="100%"><rect width="24" height="24" fill="${fill}"/><path d="${d}" fill="none" stroke="#FFFFFF" stroke-width="2.6"/></svg>`;
+      for (const id of ["A", "B", "C", "X1", "X2", "X3"]) {
+        const card = $(id), size = id[0] === "X" ? L.clashCard : L.card;
+        px(card, { width: size[0], height: size[1] });
+        px(card.querySelector("b"), { left: L.pad, top: L.pad * 0.7, fontSize: L.name });
+        card.querySelectorAll("span").forEach(s => px(s, { left: L.pad, top: L.pad * 0.8 + L.name * 1.15, fontSize: L.state }));
+        icon(card, "spin");
+        if (id === "A") icon(card, "ok", sign("#1A6D3D", "M5.5 12.5 L10 17 L18.5 7.5"));
+        if (id[0] === "X") icon(card, "cross", sign("#14171C", "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"));
       }
-      px(document.querySelector("#end svg"), { width: L.mark, height: L.mark });
-      px(document.querySelector("#end .name"), { fontSize: L.brand, gap: L.gap * 0.8 });
-      px(document.querySelector("#end .tag"), { fontSize: L.tag, marginTop: L.gap, maxWidth: W * 0.86 });
+      px(one("#end svg"), { width: L.mark, height: L.mark });
+      px(one("#end .name"), { fontSize: L.brand, gap: L.gap * 0.8 });
+      px(one("#end .tag"), { fontSize: L.tag, marginTop: L.gap, maxWidth: W * 0.86 });
+      px(one("#end .cmd"), { fontSize: L.cmd, marginTop: L.gap, maxWidth: L.cmdWidth });
+      one("#end .cmd").style.padding = "26px 38px";
 
       const at = p => ({ x: p[0], y: p[1] });
+      ["X1", "X2", "X3"].forEach((id, i) => gsap.set("#" + id, at(L.clash[i])));
       gsap.set("#A", at(L.run[0]));
       gsap.set("#B", at(L.run[1]));
       gsap.set("#C", { ...at(L.wait), zIndex: 2 });
-      gsap.set(["#A .passed", "#C .testing"], { opacity: 0 });
+      gsap.set(["#clash .failed", "#clash .cross", "#A .passed", "#A .ok", "#C .testing", "#C .spin"], { opacity: 0 });
       gsap.set("#C .bar", { scaleX: 0 });
 
-      // One move at a time: A passes, A leaves, C takes the free slot.
       const tl = gsap.timeline({ paused: true });
-      tl.fromTo("#A .bar", { scaleX: 0.35 }, { scaleX: 1, duration: 1.9, ease: "none" }, 0);
-      tl.fromTo("#B .bar", { scaleX: 0.1 }, { scaleX: 0.75, duration: 6, ease: "none" }, 0);
-      tl.set("#A .testing", { opacity: 0 }, 1.95);
-      tl.set("#A .passed", { opacity: 1 }, 1.95);
-      tl.to("#A", { borderColor: "#1A6D3D", duration: 0.2 }, 1.95);
-      tl.to("#A .bar", { backgroundColor: "#1A6D3D", duration: 0.2 }, 1.95);
-      tl.to("#A", { ...at(L.done), duration: 0.9, ease: "power2.inOut" }, 2.6);
-      tl.to("#C", { ...at(L.run[0]), duration: 1, ease: "power2.inOut" }, 3.8);
-      tl.set("#C .waiting", { opacity: 0 }, 4.8);
-      tl.set("#C .testing", { opacity: 1 }, 4.8);
-      tl.to("#C .bar", { scaleX: 0.25, duration: 1.3, ease: "none" }, 4.8);
-      tl.to("#queue", { opacity: 0, duration: 0.3 }, 5.8);
-      tl.to("#end", { opacity: 1, duration: 0.3 }, 6.1);
-      tl.set({}, {}, 8);
+      const swap = (off, on, t) => { tl.set(off, { opacity: 0 }, t); tl.set(on, { opacity: 1 }, t); };
+      tl.to(".spin", { rotation: 360 * 12, duration: 12, ease: "none" }, 0);
+
+      // The problem: three at once, and each one crashes in turn.
+      [["X1", 1.3], ["X2", 2], ["X3", 2.7]].forEach(([id, t], i) => {
+        const c = "#" + id;
+        swap([c + " .testing", c + " .spin"], [c + " .failed", c + " .cross"], t);
+        tl.to(c, { x: L.clash[i][0] + 12, duration: 0.06, yoyo: true, repeat: 3 }, t);
+      });
+
+      // One move at a time: A passes, A leaves, C takes the free slot.
+      tl.to("#turns", { opacity: 1, duration: 0.4 }, 3.9);
+      tl.fromTo("#A .bar", { scaleX: 0.35 }, { scaleX: 1, duration: 1.7, ease: "none" }, 3.9);
+      tl.fromTo("#B .bar", { scaleX: 0.1 }, { scaleX: 0.75, duration: 5.6, ease: "none" }, 3.9);
+      swap(["#A .testing", "#A .spin"], ["#A .passed", "#A .ok"], 5.6);
+      tl.to("#A", { borderColor: "#1A6D3D", duration: 0.2 }, 5.6);
+      tl.to("#A .bar", { backgroundColor: "#1A6D3D", duration: 0.2 }, 5.6);
+      tl.to("#A", { ...at(L.done), duration: 0.9, ease: "power2.inOut" }, 6);
+      tl.to("#C", { ...at(L.run[0]), duration: 1, ease: "power2.inOut" }, 7.1);
+      swap("#C .waiting", ["#C .testing", "#C .spin"], 8.1);
+      tl.to("#C .bar", { scaleX: 0.25, duration: 1.4, ease: "none" }, 8.1);
+
+      tl.to("#end", { opacity: 1, duration: 0.4 }, 9.2);
+      tl.set({}, {}, 12);
       window.__timelines = window.__timelines || {};
       window.__timelines["main"] = tl;
       tl.seek(0);
