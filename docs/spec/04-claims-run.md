@@ -63,7 +63,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **RN7.** A network, a memory or a dropped capability given as a Docker option takes the place of athanor's own: only the last place that names a network keeps it, the swap follows the memory, and a dropped capability is not added back. On a real engine each takes effect. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**RN8.** athanor's labels and `ATHANOR_GRACE_LIMIT` come after every Docker option, so on a real engine they hold when an option sets the same name. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
+**RN8.** The labels athanor gives and `ATHANOR_GRACE_LIMIT` come after every Docker option, so on a real engine they hold when an option sets the same name. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
 
 **RN9.** `--name`, `--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`, and an entry that is not one option in long form, exit 125 before any Docker call; the message names the place that set it and what to do. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 

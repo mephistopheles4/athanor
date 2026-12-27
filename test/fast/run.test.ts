@@ -445,10 +445,10 @@ async function withDockerOptions(t: TestContext, { repo, machine, line }: Given,
 }
 
 test('RN6 RN8 Docker options follow athanor\'s defaults: the repo\'s, the machine\'s, then the command line\'s; the grace limit and labels come last', async (t) => {
-  const { result, options } = await withDockerOptions(t, { repo: ['--volume=cache:/c', '--pids-limit=40'], machine: ['--pids-limit=50'], line: ['--pids-limit=60', '--privileged'] });
+  const { result, options } = await withDockerOptions(t, { repo: ['--volume=cache:/c', '--pids-limit=40'], machine: ['--pids-limit=50'], line: ['--pids-limit=60', '--network=none', '--privileged'] });
   assert.equal(result.outcome, 'pass', JSON.stringify(result));
   const at = options.indexOf('--volume=cache:/c');
-  assert.deepEqual(options.slice(at, at + 7), ['--volume=cache:/c', '--pids-limit=40', '--pids-limit=50', '--pids-limit=60', '--privileged', '-e', 'ATHANOR_GRACE_LIMIT=1860']);
+  assert.deepEqual(options.slice(at, at + 8), ['--volume=cache:/c', '--pids-limit=40', '--pids-limit=50', '--pids-limit=60', '--network=none', '--privileged', '-e', 'ATHANOR_GRACE_LIMIT=1860']);
   assert.ok(options.indexOf('--pids-limit') < at, 'after the default');
   assert.ok(options.indexOf('--label') > at, 'before the labels');
 });
@@ -489,7 +489,7 @@ test('RN9 an option that breaks a run, or one not in long form, exits 125 before
 });
 
 test('RN10 when the test never starts, the message names the Docker options in use, without their values', async (t) => {
-  for (const [run, why] of [[{ marker: false, exitCode: 0 }, /start marker/], [{ runFails: true, marker: false }, /docker run failed/]] as const) {
+  for (const [run, why] of [[{ marker: false, exitCode: 0 }, /start marker/], [{ marker: false, exitCode: 1, skipStdin: true }, /git archive/], [{ runFails: true, marker: false }, /docker run failed/]] as const) {
     const { result } = await withDockerOptions(t, { repo: ['--read-only', '--env=TOKEN=hush'], line: ['--env=B=1'] }, { run });
     assert.match(result.message!, why);
     assert.match(result.message!, /Docker options in use \(--read-only, --env\)/);

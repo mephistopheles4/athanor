@@ -21,10 +21,10 @@ A hole is a boundary in scope that doesn't hold: for example, an engine off
 this machine used without `allowRemoteDocker`, or plain tcp used without
 `allowPlainTcp`; something athanor exposes on
 the network beyond what the threat model says; what athanor sends to an engine
-going further than it says, such as a host environment value reaching a shared
-engine's record of a container; or a gap in the release path. A control that
+going further than it says, such as a host environment value that no Docker
+option asks for reaching a shared engine's record of a container; or a gap in the release path. A control that
 only keeps runs from colliding, such as no host folder reaching the test
-container, is reported privately too if it fails. Records on this machine,
+container unless a Docker option asks for it, is reported privately too if it fails. Records on this machine,
 and what other programs on it can do, are the machine's, out of scope. If in
 doubt, report it privately here anyway.
 

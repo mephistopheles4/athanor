@@ -165,7 +165,8 @@ export function parseArgs(argv: string[]): Parsed {
     if (arg === '--help') return { command: 'help', options: { json: false, about: command } };
     if (arg.startsWith('-')) {
       if (!allowed.includes(arg)) {
-        throw new AthanorError(`unknown flag "${arg}" for athanor ${command}.`, `Use one of its flags: ${allowed.join(', ')}.`);
+        // Without its value, which can be a secret in --docker-option=--env=NAME=value.
+        throw new AthanorError(`unknown flag "${arg.split('=', 1)[0]}" for athanor ${command}.`, `Use one of its flags: ${allowed.join(', ')}.`);
       }
       if (arg === '--json') options.json = true;
       else if (arg === '--untracked') options.untracked = true;
@@ -447,6 +448,9 @@ export function serveLine(result: ServeResult, outside = false): string {
 // Which configuration a message sends the user to.
 const configurationWords = (outside: boolean): string => `the ${outside ? 'outside' : 'repo'} configuration`;
 
+// A --memory Docker option wins over the configuration's memory (ADR 0051).
+const raiseMemory = (outside: boolean): string => `Raise memory in ${configurationWords(outside)}, or the --memory Docker option if one is set, or use less.`;
+
 /** @internal The line printed for a run's result, exported for tests (ADR 0030). */
 export function resultLine(result: RunResult): string {
   // The test ran and exited, but its outputs could not be copied: the message says both.
@@ -457,9 +461,9 @@ export function resultLine(result: RunResult): string {
     case 'timeout': return `the time limit ended the run (exit ${result.exitCode}). Raise timeoutMinutes, or find what hangs.`;
     case 'memory':
       if (result.containerExitCode !== undefined && result.containerExitCode !== EXIT.memory) {
-        return `the test exited ${result.containerExitCode}, but the memory limit killed a process in the container during the run (exit ${result.exitCode}). The test's result may be incomplete. Raise memory in ${configurationWords(result.config !== undefined)}, or use less.`;
+        return `the test exited ${result.containerExitCode}, but the memory limit killed a process in the container during the run (exit ${result.exitCode}). The test's result may be incomplete. ${raiseMemory(result.config !== undefined)}`;
       }
-      return `the memory limit ended the run (exit ${result.exitCode}). Raise memory in ${configurationWords(result.config !== undefined)}, or use less.`;
+      return `the memory limit ended the run (exit ${result.exitCode}). ${raiseMemory(result.config !== undefined)}`;
     case 'interrupted': return `the run was interrupted and cleaned up (exit ${result.exitCode}).`;
     case 'busy': return `${result.message} (exit ${result.exitCode}).`;
     default: return `athanor could not run the test (exit ${result.exitCode}): ${result.message}`;

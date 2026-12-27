@@ -159,7 +159,7 @@ test('C24 the machine file sets limits under the repo, is read from ATHANOR_HOME
     { content: JSON.stringify({ maxRuns: '3' }), says: /config\.json.*maxRuns must be a positive whole number/ },
     { content: JSON.stringify({ pruneDays: 1.5 }), says: /config\.json.*pruneDays must be a positive whole number/ },
     { content: JSON.stringify({ maxCpus: -1 }), says: /config\.json.*maxCpus must be a number greater than 0/ },
-    { content: JSON.stringify({ dockerOptions: '--privileged' }), says: /config\.json.*dockerOptions must be a list of strings/ },
+    { content: JSON.stringify({ dockerOptions: [1] }), says: /config\.json.*dockerOptions must be a list of strings/ },
     { content: JSON.stringify([1]), says: /config\.json must hold one JSON object/ },
     { content: '{"constructor": 1}', says: /config\.json.*unknown key "constructor"/ },
     { content: '{"__proto__": {}}', says: /config\.json.*unknown key "__proto__"/ },

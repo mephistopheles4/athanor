@@ -210,8 +210,9 @@ test('RN7 RN8 a network, memory and dropped capability given as Docker options t
   isolate(t);
   const prefix = uniquePrefix();
   // Prints what the container got, then waits, so its labels can be read; the test then stops the run.
-  const script = 'ls /sys/class/net; echo "grace $ATHANOR_GRACE_LIMIT"; grep ^CapEff /proc/self/status; echo ready; sleep 600';
+  const script = 'echo "grace $ATHANOR_GRACE_LIMIT"; grep ^CapEff /proc/self/status; echo ready; sleep 600';
   const stop = new AbortController();
+  t.after(() => stop.abort());
   const stdout = collector();
   const pending = runReal(t, fixtureRepo(t), {
     prefix, signal: stop.signal, stdout, command: ['sh', '-c', script],
@@ -221,7 +222,8 @@ test('RN7 RN8 a network, memory and dropped capability given as Docker options t
   const seen = JSON.parse(docker(['inspect', '--format', '{{json .}}', `${prefix}-slot-1`]).stdout);
   stop.abort();
   await pending;
-  assert.match(stdout.text(), /^lo\ngrace 1860\n/);
+  assert.match(stdout.text(), /^grace 1860\n/);
+  assert.equal(seen.HostConfig.NetworkMode, 'none');
   assert.equal(BigInt(`0x${/CapEff:\s*([0-9a-f]+)/.exec(stdout.text())![1]}`), 0xean, 'the six but CHOWN');
   assert.equal(seen.HostConfig.Memory, 3 * 1024 ** 3);
   assert.equal(seen.HostConfig.MemorySwap, 3 * 1024 ** 3);

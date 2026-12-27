@@ -42,10 +42,14 @@ gives one on the command line.
 
 **What it costs.** A repo can mount a folder of the machine or start a
 privileged container, as its tests can already do anything when run on the
-host. A repo's `--memory` is not held to `maxMemory`, as its `memory` key is; a
-machine that wants a firm value sets `--memory` in its own `dockerOptions`,
-which comes later. A folder mounted over the work folder gets the snapshot
-unpacked and committed in it. An older athanor refuses the new key.
+host. A repo's `--memory`, `--cpus` and `--pids-limit` are not held to the
+machine's ceilings, as its own keys are; a machine that wants another value sets
+the option in its own `dockerOptions`, which come later. An option given without
+the value it needs takes the next one as its value, and Docker usually refuses
+the run. A published port can be open to the local network, and two runs that
+ask for the same one collide. Option values sit in the engine's record of the
+container. A folder mounted over the work folder gets the snapshot
+unpacked and committed in it. athanor 0.5.0 and older refuse the new key.
 
 **The public interface** gains a key and a flag, so neither `schema` nor the
 major version moves.

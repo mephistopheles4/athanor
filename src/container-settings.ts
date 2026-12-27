@@ -95,7 +95,8 @@ const BREAKS_A_RUN: Record<string, string> = {
 export const optionName = (option: string): string => option.split('=', 1)[0] as string;
 
 // One place's Docker options, checked: each is one option in long form, so none
-// can be read as the image or take the next argument as its value.
+// can be read as the image. One given without the value it needs still takes
+// the next argument as its value, since athanor doesn't know which need one.
 export function checkDockerOptions(options: string[], place: string): string[] {
   for (const option of options) {
     const name = optionName(option);

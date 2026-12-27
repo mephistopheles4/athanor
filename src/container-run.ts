@@ -135,15 +135,15 @@ export async function runContainer(o: ContainerRun): Promise<Handed> {
   // A docker run that fails at once, as on an option Docker doesn't know, also
   // breaks the archive's pipe, so it is told apart first.
   const dockerFailed = !filter.seen && c.code === 125;
+  const hint = !filter.seen && optionNames.length > 0 ? ` One of the Docker options in use (${optionNames.join(', ')}) may be the cause.` : '';
   if (a.code !== 0 && !dockerFailed) {
-    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `git archive of the snapshot failed (exit ${a.code}), so the test did not run on the whole snapshot.`, next: 'Read git\'s message above, fix what it names, then run again.' });
+    return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `git archive of the snapshot failed (exit ${a.code}), so the test did not run on the whole snapshot.${hint}`, next: 'Read git\'s message above, fix what it names, then run again.' });
   }
   if (!filter.seen) {
     const [why, next] = dockerFailed
       ? ['docker run failed before the test started. Its message is above.', 'Fix what docker run\'s message names, then run again.']
       : [`the container did not print athanor's start marker. Either the snapshot could not be unpacked, or the image breaks athanor's image contract: it needs sh and tar, and an ENTRYPOINT must run the arguments it is given.${o.added?.length ? ' A run with a base also needs git in the image, 2.29 or later for a sha256 repo.' : ''}`,
         `Fix the image: give it sh and tar${o.added?.length ? ', and git' : ''}, and an ENTRYPOINT that runs the arguments it is given (or none). Then run again.`];
-    const hint = optionNames.length > 0 ? ` One of the Docker options in use (${optionNames.join(', ')}) may be the cause.` : '';
     return handed({ ...base, outcome: 'error', exitCode: EXIT.setup, message: `The test never started: ${why}${hint}`, next });
   }
   if (!state) {

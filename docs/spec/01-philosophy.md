@@ -29,7 +29,10 @@ The owner relies on these limits:
   reach the internet, this machine, its local network and other containers
   there. It drops every
   capability and adds back six, so a capability a later Docker adds never
-  arrives. [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md) ·
+  arrives. These are defaults: the repo, the machine and the command line can
+  give any Docker option but seven that break a run.
+  [ADR 0051](../adr/0051-a-run-takes-any-docker-option-but-seven.md) ·
+  [ADR 0016](../adr/0016-the-container-keeps-six-capabilities.md) ·
   [ADR 0046](../adr/0046-a-test-run-has-the-network.md)
 - **The repo is never written.** The git calls that record the work use a copy
   of the index and a per-run object folder. They take the host's git settings,

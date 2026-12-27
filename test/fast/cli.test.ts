@@ -53,9 +53,13 @@ test('RN4 --ignored takes one path each time it is given, and the run gets it', 
   assert.match(missing.stderr, /none\.local.*doesn't exist.*\nNEXT: \S/);
 });
 
-test('RN6 --docker-option takes one Docker option each time it is given', () => {
+test('RN6 --docker-option takes one Docker option each time it is given, and the run gets it', async (t) => {
   assert.deepEqual(parseArgs(['run', '--docker-option', '--network=none', '--docker-option', '--privileged', 'fast']).options, { json: false, dockerOptions: ['--network=none', '--privileged'], name: 'fast' });
   assert.throws(() => parseArgs(['run', '--docker-option']), /--docker-option needs/);
+  assert.throws(() => parseArgs(['run', '--docker-option=--env=TOKEN=hush']), (e: Error) => /unknown flag "--docker-option"/.test(e.message) && !e.message.includes('hush'));
+  const refused = await cli(['run', '--docker-option', '--tty'], { cwd: makeRepo(t, { athanor: baseConfig }), env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+  assert.equal(refused.code, 125);
+  assert.match(refused.stderr, /--tty in the command line would break the run/);
 });
 
 // NX1: every exit-125 path prints the message line, then a NEXT: line with

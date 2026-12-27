@@ -59,7 +59,9 @@
   settings can hold a password: the test run (ADR 0046) and the build receive
   it (out of scope: a repo's own code), it sits in the engine's record of the
   run's container (accepted class "A shared or remote engine, and the network"),
-  and `serve` blocks it (ADR 0034). Plain tcp transport is refused
+  and `serve` blocks it (ADR 0034). A Docker option's value, and an environment
+  value that `--env=NAME` copies from this machine, reach the test and sit in
+  that record too (ADR 0051; same class). Plain tcp transport is refused
   by default (ADR 0013; accepted class "A shared or remote engine, and the network" for the opt-out). Test output can hold
   secrets: athanor streams it to the caller, keeps no copy, and runs the
   container with `--log-driver none`. When the caller is an agent session, the
