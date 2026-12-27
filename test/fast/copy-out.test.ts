@@ -402,7 +402,7 @@ test('M13 a tar that breaks a name rule, the format or a cap ends in error, and 
 test('M14 a hard link is copied as a file, other links, devices and FIFOs are skipped, and every regular file is copied', async (t) => {
   await t.test('regular files land, and what is no file is skipped and counted, whatever its name', async (t) => {
     isolate(t);
-    const kept = ['desktop.ini', 'a.lnk', 'b.url', 'HEAD', 'Ma\u00dfe', 'Masse'];
+    const kept = ['desktop.ini', 'a.lnk', 'b.url', 'HEAD'];
     const c = copying(t, {
       cp: {
         out: served([
@@ -418,6 +418,16 @@ test('M14 a hard link is copied as a file, other links, devices and FIFOs are sk
     assert.deepEqual([result.outputs?.files, result.outputs?.skipped], [kept.length, 6]);
     assert.deepEqual(readdirSync(join(c.dir, 'out')).sort(), [...kept, 'objects', 'refs'].sort());
     for (const name of kept) assert.equal(readFileSync(join(c.dir, 'out', name), 'utf8'), name);
+  });
+  await t.test('"ß" and "ss" are different names, unless the host takes them for one', async (t) => {
+    isolate(t);
+    const pair = ['Ma\u00dfe', 'Masse'];
+    const host = tempDir(t);
+    for (const name of pair) writeFileSync(join(host, name), '');
+    const c = copying(t, { cp: { out: served(pair.map((name) => ({ name: `out/${name}`, content: name }))) } });
+    const result = await c.result;
+    if (readdirSync(host).length === 1) assertCopyRefused(result, c);
+    else for (const name of pair) assert.equal(readFileSync(join(c.dir, 'out', name), 'utf8'), name, JSON.stringify(result));
   });
   await t.test('a hard link to a file of the same output lands as a file', async (t) => {
     isolate(t);
