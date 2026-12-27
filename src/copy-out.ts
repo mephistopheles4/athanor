@@ -35,6 +35,10 @@ export const hasControl = (text: string): boolean => CONTROL.test(text);
 // A name as a message shows it, with each such character as \u{hex}.
 export const showName = (name: string): string => name.replace(CONTROLS, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 
+// A typed word that is no known name, without what follows its "=": after a
+// mistyped --docker-option --env NAME=value, that can be a secret.
+export const showTyped = (word: string): string => showName(word.includes('=') ? `${word.split('=', 1)[0]}=...` : word);
+
 // One spelling for all names that differ only in case. Lower case alone: upper
 // case would also make "ß" and "ss" one name.
 const fold = (name: string): string => name.toLowerCase();

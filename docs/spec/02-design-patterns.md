@@ -233,9 +233,9 @@ defaults, all but seven that break a run
 ([ADR 0051](../adr/0051-a-run-takes-any-docker-option-but-seven.md)). It sets no proxy name, so the Docker
 client's own proxy settings reach the test, as they reach any container.
 [`serve-settings.ts`](../../src/serve-settings.ts) does the same for a server
-and its writable check, with the same limits, capabilities and Docker options. A
-mount of the user's on a folder athanor would mount takes its place, since Docker
-refuses two on one folder
+with the same Docker options. Its writable check gets the limits, the
+capabilities and any `--user`. A mount of the user's on a folder athanor would
+mount takes its place, since Docker refuses two on one folder
 ([ADR 0052](../adr/0052-a-server-takes-any-docker-option-but-those-that-break-it.md)).
 `SERVE_BOOT` is fixed text: the `argv` follows as `$@`, and paths go in as
 `--mount` values, so one holding a comma, a double quote or a control

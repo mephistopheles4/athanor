@@ -58,6 +58,12 @@ test('E13 athanor serve takes --docker-option too, and the server gets it', asyn
   const refused = await cli(['serve', '--docker-option', '--tty', 'dev'], { cwd, env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
   assert.equal(refused.code, 125);
   assert.match(refused.stderr, /--tty in the command line would break the server/);
+  for (const after of [[], ['dev']]) {
+    const slip = await cli(['serve', '--docker-option', '--env', 'TOKEN=hush', ...after], { cwd, env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+    assert.equal(slip.code, 125);
+    assert.match(slip.stderr, /TOKEN=\.\.\./);
+    assert.doesNotMatch(slip.stderr, /hush/);
+  }
 });
 
 test('RN6 --docker-option takes one Docker option each time it is given, and the run gets it', async (t) => {

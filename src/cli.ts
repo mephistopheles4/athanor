@@ -6,6 +6,7 @@ import { run, status, prune, serve } from './index.js';
 import type { RunResult, StatusResult, RunStatus, PruneResult, ServeResult, Serving, ConfigFile } from './index.js';
 import type { DockerCommand } from './docker.js';
 import { AthanorError, EXIT } from './errors.js';
+import { showTyped } from './copy-out.js';
 import { lockPort } from './slots.js';
 import type { Kind } from './slots.js';
 import { span } from './runs.js';
@@ -234,7 +235,7 @@ export function parseArgs(argv: string[]): Parsed {
     if (names.length !== 1) {
       throw new AthanorError(names.length === 0
         ? 'athanor serve needs the name of one server from the configuration.'
-        : `athanor serve takes one server name, but got ${names.length}: ${names.join(', ')}.`,
+        : `athanor serve takes one server name, but got ${names.length}: ${names.map(showTyped).join(', ')}.`,
       'Give one name from the configuration\'s servers, such as athanor serve dev.');
     }
   }

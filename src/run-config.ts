@@ -6,9 +6,9 @@ import { readFileSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { join, isAbsolute, dirname } from 'node:path';
 import { AthanorError } from './errors.js';
 import { insideRepo, insideConfigFolder, isUnder } from './paths.js';
-import { checkOutputs, showName } from './copy-out.js';
+import { checkOutputs, showName, showTyped } from './copy-out.js';
 import { MAC_MOST_LOCKS } from './slots.js';
-import { BREAKS_A_RUN, checkDockerOptions, joinDockerOptions } from './container-settings.js';
+import { BREAKS_A_RUN, checkDockerOptions, isNetwork, joinDockerOptions } from './container-settings.js';
 import { BREAKS_A_SERVER, portlessNetwork } from './serve-settings.js';
 
 export const DEFAULTS = Object.freeze({
@@ -730,7 +730,7 @@ export function resolveServerConfig(root: string, machine: MachineConfig, name: 
   if (!Object.hasOwn(servers, name)) {
     const names = Object.keys(servers).map(showName);
     throw new AthanorError(
-      `There is no server named "${showName(name)}" in ${where}. ${names.length > 0 ? `Its servers are: ${names.join(', ')}.` : 'It declares no servers.'}`,
+      `There is no server named "${showTyped(name)}" in ${where}. ${names.length > 0 ? `Its servers are: ${names.join(', ')}.` : 'It declares no servers.'}`,
       names.length > 0 ? 'Give one of those names.' : 'Add a "servers" key, as the README shows.',
     );
   }
@@ -740,7 +740,12 @@ export function resolveServerConfig(root: string, machine: MachineConfig, name: 
   const dockerOptions = dockerOptionsOf('server', configuration, { key: `servers.${showName(name)}`, options: own.dockerOptions }, machine, lineOptions);
   const portless = portlessNetwork(dockerOptions);
   if (portless !== undefined) {
-    throw new AthanorError(`The Docker option --network=${showName(portless)} would break the server: Docker publishes no port on that network, so nothing could reach the server.`, `Set "dockerOptions": ["--network=bridge"] on servers.${showName(name)} in ${where}, or give it for one start: athanor serve ${showName(name)} --docker-option --network=bridge.`);
+    // The machine's network wins over the entry's, and the command line's over both.
+    const forOneStart = `athanor serve ${showName(name)} --docker-option --network=bridge`;
+    const next = lineOptions.some(isNetwork) ? `Give a network with a port instead: ${forOneStart}.`
+      : machine.values.dockerOptions?.some(isNetwork) ? `Give another for one start: ${forOneStart}. Or change "dockerOptions" in ${machine.file}.`
+      : `Set "dockerOptions": ["--network=bridge"] on servers.${showName(name)} in ${where}, or give it for one start: ${forOneStart}.`;
+    throw new AthanorError(`The Docker option --network=${showName(portless)} would break the server: Docker publishes no port on that network, so nothing could reach the server.`, next);
   }
   return {
     build,
@@ -766,9 +771,6 @@ export function resolveRunConfig(root: string, machine: MachineConfig, request: 
 
   const build = resolveBuild(root, configuration);
 
-  // A word that is no known name, without what follows its "=": after a mistyped
-  // --docker-option --env NAME=value, that can be a secret.
-  const showTyped = (word: string): string => showName(word.includes('=') ? `${word.split('=', 1)[0]}=...` : word);
   const commandName = request.name ?? 'test';
   // Own keys only, so a name such as "constructor" is not found on the prototype.
   const entry = request.command === undefined && Object.hasOwn(repo.commands, commandName) ? repo.commands[commandName] : undefined;

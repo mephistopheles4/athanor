@@ -20,7 +20,7 @@ changed one gets a new record that names the one it replaces.
 | [0013](0013-plain-tcp-refused-by-default.md) | A plain tcp Docker endpoint is refused by default (extended by 0021) |
 | [0014](0014-typescript-compiled-to-dist.md) | TypeScript source, compiled to dist (superseded by 0018) |
 | [0015](0015-empty-overrides-for-the-docker-clients-proxy-settings.md) | Empty overrides for the Docker client's proxy settings (superseded by 0016) |
-| [0016](0016-the-container-keeps-six-capabilities.md) | The container keeps six capabilities (superseded in part by 0017, 0028 and 0046) |
+| [0016](0016-the-container-keeps-six-capabilities.md) | The container keeps six capabilities (superseded in part by 0017, 0028, 0046 and 0051) |
 | [0017](0017-no-cpu-limit-unless-one-is-configured.md) | No CPU limit unless one is configured |
 | [0018](0018-typescript-compiled-to-dist-with-install-scripts-off.md) | TypeScript compiled to dist, with install scripts off |
 | [0019](0019-releases-are-staged-by-a-trusted-publisher-and-approved-twice.md) | Releases are staged by a trusted publisher and approved twice |
@@ -34,7 +34,7 @@ changed one gets a new record that names the one it replaces.
 | [0031](0031-every-tag-is-fixed-and-a-release-is-read-as-a-draft.md) | Every tag is fixed, and a release is read as a draft (extends 0029; amended by 0035 and 0045) |
 | [0032](0032-a-named-base-rides-in-the-snapshot.md) | A named base rides in the snapshot (extends 0007, 0016, 0020 and 0023; superseded in part by 0038) |
 | [0033](0033-athanor-isolates-parallel-runs-not-a-hostile-repo.md) | athanor isolates parallel test runs; it does not contain a hostile repo (extends 0016 and 0020) |
-| [0034](0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md) | A server sees the working tree read-only and publishes one port on 127.0.0.1 (extends 0004, 0016 and 0021; superseded in part by 0038) |
+| [0034](0034-a-server-sees-the-working-tree-read-only-and-publishes-one-port-on-127.0.0.1.md) | A server sees the working tree read-only and publishes one port on 127.0.0.1 (extends 0004, 0016 and 0021; superseded in part by 0038 and 0052) |
 | [0035](0035-a-tag-starts-staging.md) | A tag starts staging (amends 0019 and, in part, 0031; amended by 0045) |
 | [0036](0036-the-threat-model-is-boundaries-first-and-capped-at-3000-words.md) | The threat model is boundaries first, the machine is out of scope, and it is capped at 3,000 words (amends 0033; amended in part by 0038 and 0041) |
 | [0037](0037-the-macos-lock-is-a-loopback-port.md) | The macOS lock is a loopback port (amends 0004, 0011 and 0020; superseded in part by 0038) |
@@ -46,7 +46,7 @@ changed one gets a new record that names the one it replaces.
 | [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011) |
 | [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |
 | [0045](0045-merging-the-release-pull-request-is-the-release.md) | Merging the release pull request is the release (amends 0031 and 0035; supersedes 0029) |
-| [0046](0046-a-test-run-has-the-network.md) | A test run has the network (supersedes parts of 0016 and 0038) |
+| [0046](0046-a-test-run-has-the-network.md) | A test run has the network (supersedes parts of 0016 and 0038; superseded in part by 0051) |
 | [0047](0047-a-run-takes-ignored-files-by-name.md) | A run takes ignored files by name (extends 0007) |
 | [0048](0048-the-snapshot-is-written-from-the-index.md) | The snapshot is written from the index (amends 0007 and 0042) |
 | [0049](0049-athanor-cleans-up-old-images-and-stopped-containers-after-a-run.md) | athanor cleans up its own old images and stopped containers after a run (extends 0011) |

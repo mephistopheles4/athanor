@@ -373,6 +373,12 @@ async function runServer(o: RunServer, partial: ServeResult): Promise<ServeResul
       o.onServing?.({ server: o.name, url, port, lock: o.lock.server, ...(o.outside !== undefined ? { config: o.outside } : {}) });
     }
 
+    // Without --init the server can outlive its stdin, so after a stop that came
+    // before the container was made, remove it once it has started.
+    if (aborted) {
+      while (exited === null && !filter.seen) await sleep(o.portPollMs);
+      if (exited === null) await removeServerContainer(o.docker, o.container.name, o.env);
+    }
     const ended = await proc.done;
     filter.flush();
     const ranMs = Date.now() - began;

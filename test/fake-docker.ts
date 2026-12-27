@@ -407,7 +407,7 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
 
   // A server container (issue 35): prints the marker at once, without reading
   // stdin to its end, and stays up until it is removed, its stdin ends, or the
-  // scenario's serve plan ends it: { exitCode, exitAfterMs, startDelayMs, oom, runFails, runFailText, marker, stdout, stderr }.
+  // scenario's serve plan ends it: { exitCode, exitAfterMs, startDelayMs, oom, runFails, runFailText, marker, stdout, stderr, outlivesStdin }.
   async function serveRun(options: Map<string, string>, image: string): Promise<number> {
     const name = options.get('--name');
     const labelArg = options.get('--label') as string;
@@ -436,7 +436,7 @@ export async function fakeDocker(io: FakeIO): Promise<number> {
     // Up for exitAfterMs, counted in the fake's own steps of 25 ms.
     for (let left = plan.exitAfterMs ?? Infinity; left > 0; left -= 25) {
       if (killed() || !existsSync(path)) return 137; // killed, or removed with rm -f
-      if (stdinEnded) { rmSync(path, { force: true }); return 137; }
+      if (stdinEnded && !plan.outlivesStdin) { rmSync(path, { force: true }); return 137; }
       await sleep(25);
     }
     if (!existsSync(path)) return 137;

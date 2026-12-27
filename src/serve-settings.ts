@@ -6,6 +6,7 @@
 // dropped and six added back, no-new-privileges and the limits. Nothing is put
 // into the boot script. A second, short-lived container (checkSettings) checks the writable
 // folders in the image; src/container-settings.ts makes run's arguments.
+import { posix } from 'node:path';
 import type { Limits } from './run-config.js';
 import { BREAKS_A_RUN, isNetwork, limitsThenOwn, networkArgs, optionName, optionNames } from './container-settings.js';
 
@@ -22,7 +23,11 @@ export const BREAKS_A_SERVER: Record<string, string> = {
   '--pid': 'athanor ends a server by ending every process the container can see, which would then include processes outside it',
 };
 
-const networksOf = (own: string[]): string[] => own.filter(isNetwork).map((o) => o.slice(optionName(o).length + 1));
+// Docker also takes a network as name=<network>,alias=<alias>.
+const networksOf = (own: string[]): string[] => own.filter(isNetwork).map((option) => {
+  const value = option.slice(optionName(option).length + 1);
+  return value.split(',').find((part) => part.startsWith('name='))?.slice('name='.length) ?? value;
+});
 
 // The network option that leaves the server with no port to reach, if one does.
 export const portlessNetwork = (own: string[]): string | undefined => networksOf(own).find((n) => n === 'none' || n.startsWith('container:'));
@@ -36,10 +41,11 @@ export function mountedFolders(own: string[]): Set<string> {
     const value = option.slice(optionName(option).length + 1);
     // src:dst:mode, src:dst or dst, where a Windows src has a drive's colon.
     if (optionName(option) === '--volume') return value.split(':').filter((part) => part.startsWith('/')).slice(-1);
+    if (optionName(option) === '--tmpfs') return value.split(':').slice(0, 1);
     if (optionName(option) === '--mount') return value.split(',').flatMap((part) => part.match(/^(?:dst|destination|target)=(.*)$/)?.[1] ?? []);
     return [];
   });
-  return new Set(folders.map((f) => f.replace(/\/+$/, '')));
+  return new Set(folders.map((f) => posix.join(f, '.')));
 }
 
 // The server's boot script, fixed text joined with \n so no checkout's line

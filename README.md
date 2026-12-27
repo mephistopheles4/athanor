@@ -794,7 +794,7 @@ Docker refuses a memory above it.
 - **Folders.** Don't mount one over `$HOME/work` in the container: athanor
   unpacks the snapshot there and commits it with git.
 - **Secrets.** Write `--env=NAME` with no value, and Docker takes it from your
-  shell, so it stays out of the file and the command line. The test and the
+  shell, so it stays out of the file and the command line. The test or server and the
   engine's record of the container still get it.
 
 In a server:
@@ -802,7 +802,8 @@ In a server:
 - **Its files.** A mount on the image's `WORKDIR` takes the place of the
   read-only working tree, and one on a `writable` folder the place of its volume.
 - **Its port.** `--publish` adds a port to the one on 127.0.0.1. With
-  `--network=host` the server is on its own `port`, and `--port` does nothing.
+  `--network=host` the server is on its own `port`, `--port` does nothing, and a
+  server that listens on `0.0.0.0` is open to your local network.
 
 Seven options break a run, a server or its result, so athanor refuses them:
 `--name`, `--detach`, `--interactive`, `--tty`, `--rm`, `--restart` and `--pid`.
@@ -984,8 +985,8 @@ party's, in the threat model's [Scope](docs/threat-model.md#scope); the threat m
 full class.
 
 - **A repo you don't trust.** athanor is not a sandbox: it keeps parallel
-  runs from colliding, and does not contain a hostile repo. The image build
-  and the test run both have the network and your Docker client's
+  runs from colliding, and does not contain a hostile repo. The image build,
+  the test run and a server all have the network and your Docker client's
   proxy settings, passwords included. A test that forgets to fake a service can
   reach the real one, as it can on your machine, and a hijacked package can
   send your snapshot out. A test can also reach services on your machine and
@@ -1049,7 +1050,7 @@ full class.
   athanor listens beside it, and that program's clients on 127.0.0.1 reach
   athanor instead. Stop or move such a program. Out of scope: the machine, in
   the threat model's [Scope](docs/threat-model.md#scope).
-- **A server's or a run's port.** A port that `--publish` opens with no address is open to your local network while the test or the server runs. `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's or a run's port on the network"; a program or account on this machine is the machine's, out of scope.
+- **A server's or a run's port.** A port that `--publish` opens with no address, or that a test or a server opens on every address with `--network=host`, is open to your local network while it runs. By default `athanor serve` binds to 127.0.0.1, so any program on this machine, and any other container on Docker's default network, a test run's included, can reach your dev server. On Linux, use Docker Engine 28.0 or later: older engines let other hosts on your network reach ports on 127.0.0.1. Don't serve on a machine whose other users you don't trust with your dev server. The older-engine case and another container on Docker's default network are the accepted class "A server's or a run's port on the network"; a program or account on this machine is the machine's, out of scope.
 - **Other programs on your machine.** Any program on the machine can block
   runs, read or fake what `status` shows about slot holders, and, with the
   privilege to impersonate clients, act as you on a slot connection. Don't

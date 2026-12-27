@@ -106,7 +106,9 @@ likewise, and a local address that leads elsewhere.
   Windows junction files outside the repo. No
   configuration key or environment variable sets `--ignored`; a script or an
   agent can pass it, as it can any flag (ADR 0047).
-- **The Docker client** adds its own proxy settings to a run's and a server's
+- **athanor** itself gives a container no host environment value but
+  `ATHANOR_GRACE_LIMIT`, and keeps no engine log of the output (ADR 0016). The
+  Docker client adds its own proxy settings to a run's and a server's
   container, where they also sit in the engine's record, and the build gets them
   as build arguments. Nothing holds that, nor what Docker options add (ADR 0051,
   ADR 0052). The network is no control: a run, a server and an image build all
@@ -375,8 +377,9 @@ Positions are judgement, after the controls.
 - **A server's or a run's port on the network.** On a Linux engine before 28.0, hosts on
   the same segment can reach a server's loopback port, and any other container
   on Docker's default bridge network can, a test run's included; the server is the repo's own dev
-  server. A port that Docker options publish with no address is open to the
-  local network while the test or the server runs; whoever sets the option chooses that.
+  server. A port that Docker options publish with no address, or one a
+  server or test opens on `--network=host`, can be open to the
+  local network while it runs; whoever sets the option chooses that.
 - **A shared or remote engine, and the network.** A shared, remote or forwarded
   engine or builder, or plain tcp, receives your work, any ignored files you name, history, arguments,
   Docker options and any environment value they copy, and Docker client's proxy settings, can ask for your registry login and decides the result and what comes back;
