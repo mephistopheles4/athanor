@@ -122,7 +122,8 @@ says what a user can do about each:
   out during a test. The image build could already send out the files it gets.
   [Scope](../threat-model.md#scope)
 - **The engine sees what the snapshot carries:** uncommitted work, with
-  `--untracked` every file git doesn't ignore, and with a base deleted files
+  `--untracked` every file git doesn't ignore, with `--ignored` the files the
+  person names, and with a base deleted files
   and other people's names and emails. [Secrets](../../README.md#secrets)
 - **The machine is out of scope.** Another local program can take a slot's
   name, fake what `status` shows or read a run file. Runs in different state

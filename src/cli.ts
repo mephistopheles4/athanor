@@ -34,6 +34,7 @@ const COMMANDS = {
     flags: [
       JSON_FLAG,
       { flag: '--untracked', does: 'Include untracked files that git doesn\'t ignore.' },
+      { flag: '--ignored', value: 'path', does: 'Include this file or folder even if git ignores it; the test code can read and send it. Repeatable.' },
       { flag: '--output', value: 'folder', does: 'Copy the command\'s outputs into this new folder.' },
       { flag: '--base', value: 'branch', does: 'Carry this branch\'s history, for a check that compares with it.' },
       CONFIG_FLAG,
@@ -80,6 +81,8 @@ interface CliOptions {
   // Words after the name given without --, passed on so the core can say how to give them.
   extraNames?: string[];
   untracked?: boolean;
+  // The --ignored paths, as given.
+  ignored?: string[];
   output?: string;
   // The base to carry into the snapshot (ADR 0032).
   base?: string;
@@ -163,6 +166,13 @@ export function parseArgs(argv: string[]): Parsed {
       }
       if (arg === '--json') options.json = true;
       else if (arg === '--untracked') options.untracked = true;
+      else if (arg === '--ignored') {
+        const value = rest[++i];
+        if (value === undefined || value === '' || value.startsWith('-')) {
+          throw new AthanorError('--ignored needs the path of a file or folder right after it.', 'Put one path right after each --ignored, such as --ignored notes.local.');
+        }
+        (options.ignored ??= []).push(value);
+      }
       else if (arg === '--dry-run') options.dryRun = true;
       else if (arg === '--output') {
         const value = rest[++i];
@@ -319,6 +329,7 @@ async function runCommand(options: CliOptions, onProgress: (line: string) => voi
       extraNames: options.extraNames,
       output: options.output,
       untracked: options.untracked === true,
+      ignored: options.ignored,
       ...(options.base !== undefined ? { base: options.base } : {}),
       signal: controller.signal,
       onProgress,

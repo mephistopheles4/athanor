@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseArgs, resultLine } from '#dist/cli.js';
 import { dirname } from 'node:path';
-import { cli, tempDir } from '../helpers.ts';
+import { baseConfig, cli, makeRepo, tempDir } from '../helpers.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
@@ -18,7 +18,7 @@ test('C20 --version prints the package version', async () => {
 test('RN3 --help lists every command, and a command\'s --help lists each of its flags; both exit 0', async () => {
   // Written out, not read from the CLI's own table: an entry lost there must fail here.
   const commands = Object.entries({
-    run: ['--json', '--untracked', '--output', '--base', '--config', '--max-wait'],
+    run: ['--json', '--untracked', '--ignored', '--output', '--base', '--config', '--max-wait'],
     status: ['--json'],
     prune: ['--json', '--dry-run', '--days'],
     serve: ['--json', '--port', '--config'],
@@ -43,19 +43,30 @@ test('RN3 --help after -- belongs to the test command', () => {
   assert.deepEqual(parseArgs(['run', 'test', '--', '--help']).options.args, ['--help']);
 });
 
+test('RN4 --ignored takes one path each time it is given, and the run gets it', async (t) => {
+  assert.deepEqual(parseArgs(['run', '--ignored', 'a.local', '--ignored', 'build', 'fast']).options.ignored, ['a.local', 'build']);
+  const bare = await cli(['run', '--ignored']);
+  assert.equal(bare.code, 125);
+  assert.match(bare.stderr, /--ignored needs .*\nNEXT: \S/);
+  const repo = makeRepo(t, { athanor: baseConfig });
+  const missing = await cli(['run', '--ignored', 'none.local'], { cwd: repo, env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+  assert.equal(missing.code, 125);
+  assert.match(missing.stderr, /none\.local.*doesn't exist.*\nNEXT: \S/);
+});
+
 // NX1: every exit-125 path prints the message line, then a NEXT: line with
 // the way out, on stderr; with --json the error result carries the same next.
 test('NX1 a refusal prints its message, then a NEXT: line, and --json carries next', async (t) => {
   await t.test('a line the parser refuses', async () => {
     const r = await cli(['run', '--bogus']);
     assert.equal(r.code, 125);
-    assert.equal(r.stderr, 'athanor: unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --output, --base, --config, --max-wait.\n');
+    assert.equal(r.stderr, 'athanor: unknown flag "--bogus" for athanor run.\nNEXT: Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.\n');
     const json = await cli(['run', '--bogus', '--json']);
     assert.equal(json.code, 125);
     assert.deepEqual(JSON.parse(json.stdout), {
       schema: 1, outcome: 'error', exitCode: 125,
       message: 'unknown flag "--bogus" for athanor run.',
-      next: 'Use one of its flags: --json, --untracked, --output, --base, --config, --max-wait.',
+      next: 'Use one of its flags: --json, --untracked, --ignored, --output, --base, --config, --max-wait.',
     });
     assert.equal(json.stderr, r.stderr);
   });

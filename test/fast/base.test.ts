@@ -466,6 +466,14 @@ test('B3 the carried files give the host\'s merge base, files and snapshot tree 
     assert.equal(git(inside, ['show', ':new.txt']), 'new\n', 'the untracked file is in the index');
     assert.equal(git(inside, ['show', ':ignored.txt']), 'kept\n');
   });
+  await t.test('RN4 a file git ignores, named with --ignored', async (t) => {
+    isolate(t);
+    const { repo } = historyRepo(t);
+    writeFiles(repo, { '.git/info/exclude': 'draft.txt\n', 'draft.txt': 'draft\n' });
+    const { result, calls } = await runIn(t, repo, { name: 'check', ignored: ['draft.txt'] });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.equal(git(intoFreshRepo(t, carried(calls).files), ['show', ':draft.txt']), 'draft\n');
+  });
 });
 
 test('B4 with a base the stream carries exactly four more files, and only the carried commits\' objects', async (t) => {

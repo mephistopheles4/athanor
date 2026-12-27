@@ -125,7 +125,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **RN1.** Naming another Dockerfile in the same context builds that one under another tag, for a repo configuration and an outside one, and naming the first again reuses its image. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
-**C28.** Only the hashed set reaches the build, the tracked files under `context` and each `inputs` file at its repo-relative path, never an ignored or untracked file, even with `--untracked`, and a repo's `tar.umask` changes neither the tag nor the modes. An input git doesn't track, an input that is a folder, an input whose place a context file takes, and a Dockerfile outside the context each exit 125 before any build, while an input keeps its executable bit, an input name is literal, and a file marked `export-ignore` still reaches the build. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+**C28.** Only the hashed set reaches the build, the tracked files under `context` and each `inputs` file at its repo-relative path, never an ignored or untracked file, even with `--untracked` or `--ignored`, and a repo's `tar.umask` changes neither the tag nor the modes. An input git doesn't track, an input that is a folder, an input whose place a context file takes, and a Dockerfile outside the context each exit 125 before any build, while an input keeps its executable bit, an input name is literal, and a file marked `export-ignore` still reaches the build. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
 **MC8.** On Windows and macOS, a `context` spelled in another case than the folder on disk names the same folder, and the run passes. It runs on Windows and macOS only. Test: [`run.test.ts`](../../test/fast/run.test.ts).
 
@@ -133,7 +133,9 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 **C4.** An uncommitted edit to a tracked file, staged or not, reaches the container, and `export-ignore` and `export-subst` change nothing in what reaches it. The stash list, the index, `git status` and the refs are the same after the run. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`docker.test.ts`](../../test/docker/docker.test.ts).
 
-**C5.** An untracked file git doesn't ignore is left out by default and counted in `untrackedLeftOut`, and `--untracked` includes it; an ignored file is left out either way, and the index is unchanged in both. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+**C5.** An untracked file git doesn't ignore is left out by default and counted in `untrackedLeftOut`, and `--untracked` includes it; an ignored file is left out either way unless `--ignored` names it (RN4), and the index is unchanged in both. Test: [`run.test.ts`](../../test/fast/run.test.ts).
+
+**RN4.** `--ignored <path>`, given once for each path, puts that file or whole folder in the snapshot at its content now, ignored or not, with or without `--untracked` or a base. The path is taken from the current folder. Other ignored files stay out, the image tag and the build don't change, and the repo's index, refs, stash list, status and objects are the same after the run. A path that doesn't exist, is outside the repo or gives no file, and a folder that holds another git repository, each exit 125 before any container. Tests: [`run.test.ts`](../../test/fast/run.test.ts), [`base.test.ts`](../../test/fast/base.test.ts), [`cli.test.ts`](../../test/fast/cli.test.ts).
 
 **M8.** A file added with `git add -N` is in the snapshot at its working-tree content, alone, beside a modified file or with `--untracked`, and in the build context when it is under `context`; the repo's index, status, refs and stash list are unchanged. Test: [`git.test.ts`](../../test/fast/git.test.ts).
 

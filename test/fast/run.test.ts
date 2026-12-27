@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync, readdirSync, unlinkSync, statSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync, existsSync, readdirSync, unlinkSync, statSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '#dist/index.js';
 import type { RunOptions } from '#dist/index.js';
@@ -180,6 +180,79 @@ test('C5 untracked files are left out and counted by default, included with --un
   assert.equal(tarFile(lastRunTar(docker), 'new.test.mjs'), 'new\n');
   assert.equal(tarFile(lastRunTar(docker), 'secret.env'), undefined);
   assert.equal(git(repo, ['ls-files', '--stage']), before);
+});
+
+test('RN4 --ignored sends the named files git ignores to the container, and only those', async (t) => {
+  isolate(t);
+  const repo = makeRepo(t, { athanor: baseConfig, files: { '.gitignore': '*.local\nbuild/\n', 'src/a.txt': 'a\n' } });
+  writeFiles(repo, { 'src/one.local': 'first\n', 'two.local': 'two\n', 'build/deep/out.js': 'out\n', 'test/three.local': 'three\n', 'new.txt': 'new\n' });
+  const before = gitState(repo);
+  const docker = fake(t);
+  const sent = (names: string[]) => names.filter((n) => tarFile(lastRunTar(docker), n) !== undefined);
+  const watched = ['src/one.local', 'two.local', 'build/deep/out.js', 'test/three.local', 'new.txt'];
+
+  const plain = await runWith(t, repo, docker);
+  assert.deepEqual(sent(watched), []);
+
+  await t.test('a file from a subfolder and a whole folder, at their content now', async (t) => {
+    writeFiles(repo, { 'src/one.local': 'changed\n' });
+    const result = await runWith(t, repo, docker, { cwd: join(repo, 'src'), ignored: ['one.local', '../build'] });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.equal(tarFile(lastRunTar(docker), 'src/one.local'), 'changed\n');
+    assert.deepEqual(sent(watched), ['src/one.local', 'build/deep/out.js']);
+    assert.equal(tarFile(lastRunTar(docker), 'src/a.txt'), 'a\n', 'the tracked files go too');
+    assert.equal(result.untrackedLeftOut, 1, 'new.txt is still left out and counted');
+  });
+
+  await t.test('with --untracked, beside the untracked files', async (t) => {
+    const result = await runWith(t, repo, docker, { untracked: true, ignored: ['two.local'] });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.deepEqual(sent(watched), ['two.local', 'new.txt']);
+  });
+
+  await t.test('a file under context never reaches the build, and the image tag stays the same', async (t) => {
+    const fresh = fake(t);
+    const result = await runWith(t, repo, fresh, { ignored: ['test/three.local'] });
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    assert.equal(result.image!.tag, plain.image!.tag);
+    assert.equal(tarNames(lastBuildTar(fresh)).some((n) => n.includes('three.local')), false);
+    assert.equal(tarFile(lastRunTar(fresh), 'test/three.local'), 'three\n');
+  });
+
+  assert.deepEqual(gitState(repo), before, 'the index, refs, stash list, status and objects are unchanged');
+});
+
+test('RN4 a path --ignored cannot send whole exits 125 before any container', async (t) => {
+  isolate(t);
+  const repo = makeRepo(t, { athanor: baseConfig, files: { '.gitignore': 'build/\nempty/\n' } });
+  writeFiles(repo, { 'build/out.js': 'out\n', 'build/vendor/lib.js': 'lib\n' });
+  mkdirSync(join(repo, 'empty'));
+  const nested = join(repo, 'build/vendor');
+  git(nested, ['init', '-q']);
+  git(nested, ['add', '.']);
+  git(nested, ['-c', 'user.name=test', '-c', 'user.email=test@localhost', 'commit', '-q', '-m', 'nested']);
+  const outside = tempDir(t, 'athanor-outside-');
+  writeFiles(outside, { 'file.txt': 'outside\n' });
+  const rows: [string, string, RegExp][] = [
+    ['a path that is not there', 'build/none.js', /build\/none\.js.*doesn't exist/],
+    ['a path outside the repo', join(outside, 'file.txt'), /outside/],
+    ['an empty folder', 'empty', /empty.*no file/],
+    ['git\'s own folder', '.git', /\.git.*no file/],
+    ['a file inside another repository', 'build/vendor/lib.js', /lib\.js.*no file/],
+    ['a folder that holds another repository', 'build', /build\/vendor.*repository of its own/],
+  ];
+  for (const [name, path, says] of rows) {
+    for (const untracked of [false, true]) {
+      await t.test(`${name}, untracked ${untracked}`, async (t) => {
+        const docker = fake(t);
+        const result = await runWith(t, repo, docker, { untracked, ignored: [path] });
+        assert.equal(result.exitCode, 125, JSON.stringify(result));
+        assert.match(result.message!, says);
+        assert.match(result.next!, /\S/);
+        assert.equal(callsOf(docker.calls(), 'run').length, 0);
+      });
+    }
+  }
 });
 
 test('C10 a run removes its slot\'s leftover athanor container before starting its own', async (t) => {

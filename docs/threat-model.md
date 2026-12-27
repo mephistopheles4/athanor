@@ -100,7 +100,10 @@ likewise, and a local address that leads elsewhere.
   configuration-side paths send any file in its folder, `.git` entries excepted
   (ADR 0039), nor for the
   run's container: the snapshot carries uncommitted work, and `--untracked`
-  adds untracked files git doesn't ignore.
+  adds untracked files git doesn't ignore, and `--ignored` the files the person
+  names, ignored ones and any secret in them included, a folder whole. No
+  configuration key or environment variable sets `--ignored`; a script or an
+  agent can pass it, as it can any flag (ADR 0047).
 - **athanor** gives a run's container nothing from the host but the snapshot
   and `ATHANOR_GRACE_LIMIT`: no mount, no socket, and no engine log of the
   output (ADR 0016). It does not hold on an engine whose operator decides what
@@ -372,7 +375,7 @@ Positions are judgement, after the controls.
   on Docker's default bridge network can, a test run's included; the server is the repo's own dev
   server.
 - **A shared or remote engine, and the network.** A shared, remote or forwarded
-  engine or builder, or plain tcp, receives your work, history, arguments
+  engine or builder, or plain tcp, receives your work, any ignored files you name, history, arguments
   and Docker client's proxy settings, can ask for your registry login and decides the result and what comes back;
   the user chooses whom to trust.
 - **The release and CI supply chain.** A hijacked dev package, action, account

@@ -8,7 +8,8 @@
   `git stash create` from a copy of the index (tracked files, staged and
   unstaged, and files added with `git add -N` at their working-tree content),
   or `HEAD` on a clean tree, or with `--untracked` a tree that also holds the
-  untracked, non-ignored files. It reaches the container as a tar stream on
+  untracked, non-ignored files. Files named with `--ignored` are added to it,
+  even if git ignores them. It reaches the container as a tar stream on
   stdin, made with no git content filter in the archive step. With a base, the
   stream also carries the base's history, and inside the container HEAD is
   the host's HEAD commit, with the snapshot committed on top of it when the
