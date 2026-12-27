@@ -33,7 +33,7 @@ has the whole list.
 - Configure: [Set up a repo](#set-up-a-repo), [An outside configuration](#an-outside-configuration), [Serving a dev server](#serving-a-dev-server), [Machine configuration](#machine-configuration)
 - Before you rely on it: [Platforms and the Docker engine](#platforms-and-the-docker-engine), [Release candidates](#release-candidates), [Disk](#disk), [Proxy settings](#proxy-settings), [Secrets](#secrets), [What athanor doesn't protect you from](#what-athanor-doesnt-protect-you-from)
 
-https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
+https://github.com/user-attachments/assets/NEW-FILM-ADDRESS
 
 ## How a run works
 
@@ -41,9 +41,8 @@ https://github.com/user-attachments/assets/fe6e53ff-80d2-4444-8bc9-9d539f71e38a
   <img src="docs/images/parallel-runs.svg" width="100%" alt="Sessions A and B each send a snapshot of their work, take one of two run slots and test at the same time in fresh containers with their own ports and no host folders, each getting its own exit code back. A third session runs at once only with maxRuns set to 3, and a fourth waits for a free slot. Every container starts from one test image, built once from the Dockerfile.">
 </p>
 
-The film above tells the same story in a minute. It was made before test runs
-had the network, so its "no network" labels are out of date. Its voiceover
-script, which is also its transcript (cues in
+The film above tells the same story in a minute. Its voiceover script, which is
+also its transcript (cues in
 [parallel-runs.vtt](docs/brand/film/parallel-runs.vtt)):
 
 > Four agent sessions on one machine start their tests at once. The machine
