@@ -328,18 +328,21 @@ test('C15 with --json, stdout holds exactly one JSON object and everything else 
   assert.deepEqual(Object.keys(JSON.parse(p.stdout)).sort(), ['dryRun', 'kept', 'removed', 'schema']);
 });
 
-test('M16 outputs come out of a real container: files land, a link is skipped, a missing output is named', async (t) => {
+test('M16 outputs come out of a real container: files land, a hard link lands as a file, a symbolic link is skipped, a missing output is named', async (t) => {
   isolate(t);
   const long = `out/${'d'.repeat(40)}/${'e'.repeat(40)}/${'f'.repeat(40)}.txt`;
   const script = [
-    `mkdir -p out/sub "$(dirname ${long})"`,
+    `mkdir -p out/sub out2/sub "$(dirname ${long})"`,
+    'echo deep > out2/sub/a.txt',
+    'ln out2/sub/a.txt out2/sub/b.txt',
     `echo '{"ok":true}' > out/report.json`,
     'echo nested > out/sub/a.txt',
     `echo long > ${long}`,
+    'ln out/sub/a.txt out/sub/b.txt',
     'ln -s /etc/passwd out/link',
   ].join('; ');
   const repo = makeRepo(t, {
-    athanor: { ...config, commands: { test: ['true'], report: { argv: ['sh', '-c', script], outputs: ['out', 'absent'] } } },
+    athanor: { ...config, commands: { test: ['true'], report: { argv: ['sh', '-c', script], outputs: ['out', 'out2/sub', 'absent'] } } },
     files: FIXTURE,
   });
   const dir = join(tempDir(t, 'athanor-out-'), 'report');
@@ -349,8 +352,10 @@ test('M16 outputs come out of a real container: files land, a link is skipped, a
   assert.equal(readFileSync(join(dir, 'out', 'report.json'), 'utf8'), '{"ok":true}\n');
   assert.equal(readFileSync(join(dir, 'out', 'sub', 'a.txt'), 'utf8'), 'nested\n');
   assert.equal(readFileSync(join(dir, ...long.split('/')), 'utf8'), 'long\n');
+  assert.equal(readFileSync(join(dir, 'out', 'sub', 'b.txt'), 'utf8'), 'nested\n');
+  for (const name of ['a.txt', 'b.txt']) assert.equal(readFileSync(join(dir, 'out2', 'sub', name), 'utf8'), 'deep\n');
   assert.equal(existsSync(join(dir, 'out', 'link')), false, 'the link is skipped');
-  assert.deepEqual(result.outputs, { dir, files: 3, bytes: 12 + 7 + 5, skipped: 1, missing: ['absent'] });
+  assert.deepEqual(result.outputs, { dir, files: 6, bytes: 12 + 7 + 7 + 5 + 5 + 5, skipped: 1, missing: ['absent'] });
   const left = docker(['ps', '-a', '--filter', `name=^${prefix}-slot-`, '--format', '{{.Names}}']);
   assert.equal(left.stdout.trim(), '', 'no athanor container is left');
 });
