@@ -132,6 +132,18 @@ test('C31 U3 a repo value above a machine ceiling exits 125 naming the key and t
       assertSetupError(result, calls, row.says);
     });
   }
+
+  await t.test('a value equal to its ceiling runs', async (t) => {
+    const home = isolate(t);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ maxMemory: '10g', maxCpus: 4, maxTimeoutMinutes: 45 }));
+    const repo = makeRepo(t, { athanor: { ...baseConfig, memory: '10g', cpus: 4, timeoutMinutes: 45 } });
+    const { result, calls } = await runIn(t, repo);
+    assert.equal(result.outcome, 'pass', JSON.stringify(result));
+    const a = callsOf(calls, 'run')[0].args;
+    assert.equal(a[a.indexOf('--memory') + 1], '10g');
+    assert.equal(a[a.indexOf('--cpus') + 1], '4');
+    assert.ok(a.includes('ATHANOR_GRACE_LIMIT=2760'), '45 minutes plus 60 seconds');
+  });
 });
 
 test('U4 U5 maxCpus caps a run with no cpus; with no maxCpus a repo cpus has no ceiling', async (t) => {
