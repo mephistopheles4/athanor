@@ -66,7 +66,10 @@ points.
 **The tar.** athanor reads `x` headers (`path`, `linkpath`, `size`) and the GNU
 long name and long link headers (`L` and `K`), each up to 1 MiB. A size too
 large for the header's octal field must come in an `x` header. The stream ends
-with two blocks of zeros and nothing but zeros after them.
+with two blocks of zeros and nothing but zeros after them. An entry whose name
+is longer than 4,096 bytes, Linux's own limit on a path, ends the copy, and the
+message does not quote it. Docker sends no tar these rules refuse, as far as is
+known.
 
 **What it costs.** Reading hard links takes a few more lines than skipping
 them, and saves a report from losing a file. Header records count toward no
@@ -77,8 +80,9 @@ where `maxOutputMegabytes` used to measure the whole stream. A hard-linked file
 is copied, so it counts in `outputs.files` and `outputs.bytes` where it used to
 count in `outputs.skipped`. Some copies that ended well before are refused now:
 
-- one whose hard-linked files push it past the size limit, or have a name the
-  rules refuse;
+- one with a hard-linked file that pushes it past the size or time limit, that
+  the disk has no room for, or whose name the rules or the host refuse, a name
+  that differs from another only in case included;
 - one holding a name that is not UTF-8, which used to land with the bad bytes
   replaced;
 - one where the disk took only part of a file, which used to count as copied.
