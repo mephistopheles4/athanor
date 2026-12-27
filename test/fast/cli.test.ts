@@ -60,6 +60,12 @@ test('RN6 --docker-option takes one Docker option each time it is given, and the
   const refused = await cli(['run', '--docker-option', '--tty'], { cwd: makeRepo(t, { athanor: baseConfig }), env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
   assert.equal(refused.code, 125);
   assert.match(refused.stderr, /--tty in the command line would break the run/);
+  for (const after of [[], ['test']]) {
+    const slip = await cli(['run', '--docker-option', '--env', 'TOKEN=hush', ...after], { cwd: makeRepo(t, { athanor: baseConfig }), env: { ATHANOR_HOME: tempDir(t, 'athanor-home-') } });
+    assert.equal(slip.code, 125);
+    assert.match(slip.stderr, /TOKEN=\.\.\./);
+    assert.doesNotMatch(slip.stderr, /hush/);
+  }
 });
 
 // NX1: every exit-125 path prints the message line, then a NEXT: line with
