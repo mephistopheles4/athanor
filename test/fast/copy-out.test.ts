@@ -207,7 +207,8 @@ test('M12 outputs are copied by the container\'s ID, after its exit is read and 
 
     const calls = c.docker.calls().filter((k) => !k.finished);
     const ran = callsOf(calls, 'run')[0]!;
-    const after = calls.slice(calls.indexOf(ran) + 1);
+    // Up to the container's removal; the daily clean-up may call Docker after it.
+    const after = calls.slice(calls.indexOf(ran) + 1, calls.indexOf(callsOf(calls, 'rm').at(-1)!) + 1);
     assert.deepEqual(after.map((k) => k.args[0]), ['inspect', 'cp', 'cp', 'cp', 'rm']);
     const id = after.at(-1)!.args.at(-1)!;
     assert.match(id, /^[0-9a-f]{64}$/, 'the container is removed by its ID');
