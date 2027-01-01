@@ -4,7 +4,8 @@ athanor runs its own fast tier, its type checks and its source check in its own
 container, from `athanor.json` and `test/container/Dockerfile`. A PreToolUse
 hook in `.claude/settings.json` refuses an agent session's host run of
 `node test/run.mjs fast` while athanor is installed. When athanor can't run,
-the session names why with `--host-fallback=<reason>`, which the runner prints.
+the session names why with `--host-fallback=<reason>`, which the runner prints
+(no longer: [ADR 0053](0053-when-athanor-cant-run-the-tests-stay-off-the-host.md)).
 The model is the-pact's hook (its ADR 0104); grimoire, stacks and
 aymandiab.com hold the same rule.
 
@@ -44,11 +45,3 @@ aymandiab.com hold the same rule.
   it. If the hook's PATH lacks npm's global folder, as with a version
   manager's own shim alone, it finds nothing and stays silent.
 - It adds a Node start to every shell call an agent makes in this repo.
-
-## Amendment, 2027-01-01: no host run when athanor can't run
-
-The pact's athanor hook now refuses a host test run whatever reason it gives.
-So the guide and this hook's refusal no longer offer one: a session starts
-Docker, runs a smaller part or raises the limit, or leaves the run to CI
-(ATH-56). The runner's `--host-fallback=<reason>` stays, for a machine without
-the pact.

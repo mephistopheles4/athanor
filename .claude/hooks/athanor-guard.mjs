@@ -28,9 +28,9 @@ import { pathToFileURL } from 'node:url';
 // The refusal. Fixed text: nothing from the command is echoed into it, so a
 // token in the command cannot come back out through it.
 const REFUSAL = [
-  'Run the fast tier through athanor: `athanor run fast` (add `--untracked` for new files not yet added to git).',
+  'An agent session doesn\'t run the fast tier on the host. NEXT: run it through athanor, `athanor run fast` (add `--untracked` for new files not yet added to git).',
   "When athanor can't run it, the run doesn't move to the host. With Docker down, start Docker; if it won't start, push and leave the run to CI.",
-  'After exit 124 or 137, run a smaller part, or raise `timeoutMinutes` or `memory` in athanor.json. After 125, do what its message says, then leave the run to CI.',
+  'After exit 124 or 137, run a smaller part, or raise `timeoutMinutes` or `memory` in athanor.json. After 125, do what its message says; if that doesn\'t help, leave the run to CI.',
   'The docker tier runs on the host as it is. AGENTS.md, "Running the tests", has the rest.',
 ].join(' ');
 

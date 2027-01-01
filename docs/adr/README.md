@@ -27,7 +27,7 @@ changed one gets a new record that names the one it replaces.
 | [0020](0020-the-archive-step-carries-the-tree-as-committed.md) | The archive step carries the tree as committed (amended by 0037, superseded in part by 0038) |
 | [0021](0021-docker-off-this-machine-refused-by-default.md) | A Docker engine or builder off this machine is refused by default (superseded in part by 0038) |
 | [0023](0023-a-named-command-carries-its-own-limits-arguments-and-outputs.md) | A named command carries its own limits, arguments and outputs (extends 0003, 0007 and 0009; superseded in part by 0038; amended by 0050) |
-| [0024](0024-a-hook-holds-agent-fast-runs-to-athanor.md) | A hook holds an agent's fast runs to athanor (superseded in part by 0038) |
+| [0024](0024-a-hook-holds-agent-fast-runs-to-athanor.md) | A hook holds an agent's fast runs to athanor (superseded in part by 0038 and 0053) |
 | [0028](0028-a-command-can-raise-its-process-limit-up-to-a-machine-ceiling.md) | A command can raise its process limit, up to a machine ceiling (extends 0009 and 0023) |
 | [0029](0029-a-github-release-is-made-by-hand-after-the-version-is-live.md) | A GitHub release is made by hand, after the version is live (extends 0019, extended by 0031; superseded by 0045) |
 | [0030](0030-oomkilled-means-some-process-was-killed-not-the-test.md) | OOMKilled means some process was killed, not the test (extends 0003, 0016 and 0023) |
@@ -43,7 +43,7 @@ changed one gets a new record that names the one it replaces.
 | [0040](0040-two-node-lines-the-floor-and-the-newest-lts.md) | Two Node lines: the floor and the newest LTS |
 | [0041](0041-no-word-caps-on-docs.md) | No word caps on docs (amends 0036) |
 | [0042](0042-a-snapshots-git-calls-take-the-hosts-git-settings.md) | A snapshot's git calls take the host's git settings (amends 0007; amended by 0048) |
-| [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011) |
+| [0043](0043-a-runs-details-live-in-a-run-file-and-slots-go-in-arrival-order.md) | A run's details live in a run file, and slots go in arrival order (extends 0004 and 0011; superseded in part by 0053) |
 | [0044](0044-specs-describe-athanor-today.md) | Specs describe athanor today |
 | [0045](0045-merging-the-release-pull-request-is-the-release.md) | Merging the release pull request is the release (amends 0031 and 0035; supersedes 0029) |
 | [0046](0046-a-test-run-has-the-network.md) | A test run has the network (supersedes parts of 0016 and 0038; superseded in part by 0051) |
@@ -53,3 +53,4 @@ changed one gets a new record that names the one it replaces.
 | [0050](0050-what-a-copy-of-outputs-keeps-counts-and-refuses.md) | What a copy of outputs keeps, counts and refuses (amends 0023) |
 | [0051](0051-a-run-takes-any-docker-option-but-seven.md) | A run takes any Docker option but seven (supersedes 0016 and 0046 in part; superseded in part by 0052) |
 | [0052](0052-a-server-takes-any-docker-option-but-those-that-break-it.md) | A server takes any Docker option but those that break it (supersedes 0034 and 0051 in part) |
+| [0053](0053-when-athanor-cant-run-the-tests-stay-off-the-host.md) | When athanor can't run, the tests stay off the host (supersedes 0024 and 0043 in part) |
