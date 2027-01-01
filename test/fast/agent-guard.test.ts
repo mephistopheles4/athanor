@@ -51,7 +51,8 @@ test('H1 a host run of the fast tier is refused while athanor is on the machine'
     const out = JSON.parse(runHook(call(command!, tool), path));
     assert.equal(out.hookSpecificOutput.permissionDecision, 'deny', command);
     assert.match(out.hookSpecificOutput.permissionDecisionReason, /athanor run fast/);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /--host-fallback=/);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /leave the run to CI/);
+    assert.doesNotMatch(out.hookSpecificOutput.permissionDecisionReason, /--host-fallback/);
   }
   // A relative PATH entry counts from the working folder.
   const here = tempDir(t);

@@ -44,3 +44,11 @@ aymandiab.com hold the same rule.
   it. If the hook's PATH lacks npm's global folder, as with a version
   manager's own shim alone, it finds nothing and stays silent.
 - It adds a Node start to every shell call an agent makes in this repo.
+
+## Amendment, 2027-01-01: no host run when athanor can't run
+
+The pact's athanor hook now refuses a host test run whatever reason it gives.
+So the guide and this hook's refusal no longer offer one: a session starts
+Docker, runs a smaller part or raises the limit, or leaves the run to CI
+(ATH-56). The runner's `--host-fallback=<reason>` stays, for a machine without
+the pact.

@@ -65,12 +65,22 @@ repo's own `athanor.json`: `athanor run fast` for the fast tier,
 check; add `--untracked` for new files not yet added to git. The docker tier
 stays on the host, `node test/run.mjs docker`: it needs a Docker engine,
 which never reaches the container. A hook in `.claude/settings.json` refuses
-a host `node test/run.mjs fast` while athanor is installed. When athanor
-can't run (no Docker, or a run that ends 124, 125 or 137), rerun on the host
-with `--host-fallback='<reason>'`, the reason short and in plain words, and
-name the fallback in your report. A change to `.claude/settings.json` or
-`.claude/hooks/` runs on the next shell call of every agent session that
-checks it out.
+a host `node test/run.mjs fast` while athanor is installed. A change to
+`.claude/settings.json` or `.claude/hooks/` runs on the next shell call of
+every agent session that checks it out.
+
+When athanor can't run the tests, they don't move to the host. The pact's own
+athanor hook, on a machine that has it, refuses a host run whatever reason it
+gives:
+
+- **Docker is down:** start it. If it won't start, push and leave the run to CI.
+- **Exit 124 (too long) or 137 (out of memory):** run a smaller part, or raise
+  `timeoutMinutes` or `memory` in `athanor.json`.
+- **Exit 125:** do what the message says. If that doesn't help, leave the run
+  to CI.
+
+For one file of the docker tier, give the runner its name,
+`node test/run.mjs docker <file>`: the pact's hook refuses `node --test`.
 
 Run `npm ci --ignore-scripts` first, once per worktree: it installs the
 compiler from the lockfile (ADR 0018) and runs no package's install scripts,

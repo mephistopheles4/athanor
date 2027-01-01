@@ -12,7 +12,7 @@ Each claim names the tests titled by its id, or how it is checked without one. T
 
 ## The test runner and the agent hook
 
-**H1.** While athanor is installed, the agent hook refuses a host `node test/run.mjs fast` from Bash or PowerShell, also after `;`, `&&`, PowerShell's `&` or `nohup`, or with a backslash path, and finds athanor through a relative PATH entry too. The refusal names `athanor run fast` and `--host-fallback=`. Test: [`agent-guard.test.ts`](../../test/fast/agent-guard.test.ts).
+**H1.** While athanor is installed, the agent hook refuses a host `node test/run.mjs fast` from Bash or PowerShell, also after `;`, `&&`, PowerShell's `&` or `nohup`, or with a backslash path, and finds athanor through a relative PATH entry too. The refusal names `athanor run fast` and what to do when athanor can't run it, and offers no host run. Test: [`agent-guard.test.ts`](../../test/fast/agent-guard.test.ts).
 
 **H2.** The hook stays silent, and so leaves the call to the owner's own rules, when athanor is missing, for the docker tier, a fast run with a named `--host-fallback=`, `athanor run fast`, a command that only quotes the runner, other commands and tools, and input that is not JSON. Test: [`agent-guard.test.ts`](../../test/fast/agent-guard.test.ts).
 
