@@ -30,7 +30,7 @@ limit.
 - **Giving up is its own exit.** `--max-wait` or `ATHANOR_MAX_WAIT` ends a run
   that got no slot with exit 75 and outcome `busy`. It never uses 124, which
   means the time limit ended a test, nor 125, which is a Docker or image fault
-  and allows an agent's host fallback.
+  and allowed an agent's host fallback until [ADR 0053](0053-when-athanor-cant-run-the-tests-stay-off-the-host.md).
 - **Show, don't stop.** `status` flags a live run whose parent process has
   ended, and a container on a free slot, each with a `NEXT:` line. athanor
   stops and removes nothing on its own: a parent pid is a weak sign.

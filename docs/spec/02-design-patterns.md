@@ -421,10 +421,12 @@ reads it and that every package resolves from the public registry, then runs
 `athanor.json` runs the fast tier, both type checks and the source check in an
 image from `test/container/Dockerfile`. A PreToolUse hook reads each Bash and
 PowerShell call as data and refuses a host fast run while athanor is on PATH,
-naming `athanor run fast` and `--host-fallback='<reason>'`, which the runner
-takes on the fast tier alone. It fails open, never allows explicitly, and on
-Windows runs `bin/athanor.mjs` in place of the `.cmd` shim.
-[ADR 0024](../adr/0024-a-hook-holds-agent-fast-runs-to-athanor.md)
+naming `athanor run fast` and what to do when athanor can't run it. The runner
+still takes `--host-fallback='<reason>'` on the fast tier alone. The hook
+fails open, never allows explicitly, and on Windows runs `bin/athanor.mjs` in
+place of the `.cmd` shim.
+[ADR 0024](../adr/0024-a-hook-holds-agent-fast-runs-to-athanor.md),
+[ADR 0053](../adr/0053-when-athanor-cant-run-the-tests-stay-off-the-host.md)
 
 ## Workflows read as lines
 

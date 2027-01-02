@@ -1,7 +1,7 @@
 // The agent test hook (ADR 0024): .claude/hooks/athanor-guard.mjs refuses a
 // host run of the fast tier while athanor is on the machine, and the runner
-// takes --host-fallback=<reason> as the named way out. Claims H1 to H4 are in
-// the PR that added the hook.
+// still takes --host-fallback=<reason>, for a machine without the pact (ADR
+// 0053). Claims H1 to H4 are in the PR that added the hook.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -50,8 +50,9 @@ test('H1 a host run of the fast tier is refused while athanor is on the machine'
   ]) {
     const out = JSON.parse(runHook(call(command!, tool), path));
     assert.equal(out.hookSpecificOutput.permissionDecision, 'deny', command);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /athanor run fast/);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /--host-fallback=/);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /NEXT: .*athanor run fast/);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /leave the run to CI/);
+    assert.doesNotMatch(out.hookSpecificOutput.permissionDecisionReason, /--host-fallback/);
   }
   // A relative PATH entry counts from the working folder.
   const here = tempDir(t);

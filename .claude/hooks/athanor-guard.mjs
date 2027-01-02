@@ -2,11 +2,11 @@
 // The hook behind .claude/settings.json (ADR 0024). Claude Code runs it before
 // every Bash and PowerShell call in this repo, with the call as JSON on
 // standard input. AGENTS.md sends a session's fast tier through athanor:
-// `athanor run fast`. The host runs the fast tier only when athanor can't, so
-// this refuses a host `node test/run.mjs fast` while athanor is on the
-// machine, and says how to name the fallback: `--host-fallback=<reason>` on
-// the same command, which the runner prints. The docker tier needs Docker on
-// the host and passes as it is. Ported from the-pact's hook (its ADR 0104).
+// `athanor run fast`. This refuses a host `node test/run.mjs fast` while
+// athanor is on the machine, and says what to do when athanor can't run it. A
+// run that names a reason with `--host-fallback=<reason>` passes here, but the
+// pact's own hook refuses it. The docker tier needs Docker on the host and
+// passes as it is. Ported from the-pact's hook (its ADR 0104).
 //
 // It reads the command as data, never runs it, and never changes it. It runs
 // one program, athanor's `--version`, with no shell (ADR 0002), and only when
@@ -28,9 +28,9 @@ import { pathToFileURL } from 'node:url';
 // The refusal. Fixed text: nothing from the command is echoed into it, so a
 // token in the command cannot come back out through it.
 const REFUSAL = [
-  'Run the fast tier through athanor: `athanor run fast` (add `--untracked` for new files not yet added to git).',
-  'A host run of the fast tier is the fallback only when athanor can\'t run it (no Docker, or a run that ends 124, 125 or 137).',
-"If that is why you are here, rerun the same command with `--host-fallback='<reason>'`, the reason quoted, so PowerShell keeps it one argument, and short, in your own plain words (no path, token or pasted error text), and say in your report that you used the fallback.",
+  'An agent session doesn\'t run the fast tier on the host. NEXT: run it through athanor, `athanor run fast` (add `--untracked` for new files not yet added to git).',
+  "When athanor can't run it, the run doesn't move to the host. With Docker down, start Docker; if it won't start, push and leave the run to CI.",
+  'After exit 124 or 137, run a smaller part, or raise `timeoutMinutes` or `memory` in athanor.json. After 125, do what its message says; if that doesn\'t help, leave the run to CI.',
   'The docker tier runs on the host as it is. AGENTS.md, "Running the tests", has the rest.',
 ].join(' ');
 
